@@ -5,6 +5,7 @@ import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import com.nocodecrafter.mi_mod.mechanics.PlayerMechanics;
 import com.nocodecrafter.mi_mod.mechanics.SpecialCreatureManager;
+import com.nocodecrafter.mi_mod.mechanics.SpawnControlManager;
 import com.nocodecrafter.mi_mod.network.StageEditorPayload;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
@@ -27,6 +28,7 @@ public class MiModMod implements ModInitializer {
     public void onInitialize() {
         PayloadTypeRegistry.playS2C().register(StageEditorPayload.TYPE, StageEditorPayload.STREAM_CODEC);
         ConfigManager.loadGlobal();
+        SpawnControlManager.init();
         ProgressionManager.init();
         MobMechanics.init();
         SpecialCreatureManager.init();
