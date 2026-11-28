@@ -126,6 +126,13 @@ public final class ConfigManager {
         write(activeGeneralPath, general);
     }
 
+    public static void addSpecialCreature(SpecialCreatureConfig creature) {
+        specialCreatures = new ArrayList<>(specialCreatures);
+        specialCreatures.removeIf(existing -> existing.id.equalsIgnoreCase(creature.id));
+        specialCreatures.add(creature);
+        saveSpecialCreatures();
+    }
+
     public static void saveSpecialCreatures() {
         if (activeSpecialCreaturesPath == null) activeSpecialCreaturesPath = globalDir().resolve("special_creatures.json");
         SpecialCreaturesFile file = new SpecialCreaturesFile();
@@ -181,6 +188,7 @@ public final class ConfigManager {
         if (g.mechanics == null) g.mechanics = new GeneralConfig.Mechanics();
         if (g.permadeath == null) g.permadeath = new GeneralConfig.Permadeath();
         if (g.excludedMobs == null) g.excludedMobs = new ArrayList<>();
+        if (g.disabledMobSpawns == null) g.disabledMobSpawns = new ArrayList<>();
         if (g.progressionSpeed < 0) g.progressionSpeed = 0;
         if (g.permadeath.livesPerPlayer < 1) g.permadeath.livesPerPlayer = 1;
         if (g.permadeath.mode == null) g.permadeath.mode = "SPECTATOR";
@@ -199,6 +207,7 @@ public final class ConfigManager {
                 if (l.color == null) l.color = "WHITE";
                 if (l.worldDifficulty == null) l.worldDifficulty = "";
                 if (l.mobEffects == null) l.mobEffects = new ArrayList<>();
+                if (l.mobOverrides == null) l.mobOverrides = new java.util.LinkedHashMap<>();
                 if (l.unlockedMechanics == null) l.unlockedMechanics = new ArrayList<>();
                 if (l.unlockedCreatures == null) l.unlockedCreatures = new ArrayList<>();
                 if (l.unlockedEvents == null) l.unlockedEvents = new ArrayList<>();
