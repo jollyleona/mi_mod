@@ -38,6 +38,9 @@ public final class DifficultyCommand {
                 .executes(DifficultyCommand::info)
                 .then(Commands.literal("info").executes(DifficultyCommand::info))
                 .then(Commands.literal("niveles").executes(DifficultyCommand::levels))
+                .then(Commands.literal("cantidad").requires(s -> s.hasPermission(2))
+                        .then(Commands.argument("n", IntegerArgumentType.integer(1, 20))
+                                .executes(DifficultyCommand::resizeLevels)))
                 .then(Commands.literal("nivel").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("indice", IntegerArgumentType.integer(0))
                                 .then(Commands.argument("campo", StringArgumentType.word())
@@ -116,6 +119,68 @@ public final class DifficultyCommand {
                         }))));
     }
 
+
+    private static int resizeLevels(CommandContext<CommandSourceStack> ctx) {
+        int requested = IntegerArgumentType.getInteger(ctx, "n");
+        List<LevelConfig> levels = new java.util.ArrayList<>(ConfigManager.levels());
+        int previous = levels.size();
+        if (requested == previous) {
+            ok(ctx, "La progresión ya tiene " + previous + " etapas.");
+            return 1;
+        }
+        if (requested < previous) {
+            levels.subList(requested, previous).clear();
+        } else {
+            while (levels.size() < requested) {
+                LevelConfig previousLevel = levels.get(levels.size() - 1);
+                LevelConfig next = copyLevel(previousLevel);
+                int count = levels.size();
+                int interval = count > 1
+                        ? Math.max(5, previousLevel.startDay - levels.get(count - 2).startDay)
+                        : 10;
+                next.name = "Etapa " + (count + 1);
+                next.description = "La amenaza aumenta.";
+                next.startDay = previousLevel.startDay + interval;
+                next.mobHealthMultiplier = Math.max(1.0, previousLevel.mobHealthMultiplier * 1.15);
+                next.mobDamageMultiplier = Math.max(1.0, previousLevel.mobDamageMultiplier * 1.15);
+                next.mobSpeedMultiplier = Math.max(1.0, previousLevel.mobSpeedMultiplier * 1.05);
+                next.extraMobChance = Math.min(0.95, previousLevel.extraMobChance + 0.05);
+                next.playerMaxHealth = Math.max(2, previousLevel.playerMaxHealth - 1);
+                next.unlockedMechanics.clear();
+                next.unlockedCreatures.clear();
+                next.unlockedEvents.clear();
+                levels.add(next);
+            }
+        }
+        // Replace the active definitions and persist them.
+        ConfigManager.replaceLevels(levels);
+        ConfigManager.saveLevels();
+        ProgressionManager.refresh(ctx.getSource().getServer(), true);
+        ok(ctx, "Cantidad de etapas actualizada: " + requested + ". "
+                + (requested > previous ? "Las nuevas etapas aumentan gradualmente la dificultad." : "Se han eliminado las últimas etapas."));
+        return 1;
+    }
+
+    private static LevelConfig copyLevel(LevelConfig source) {
+        LevelConfig copy = new LevelConfig();
+        copy.name = source.name;
+        copy.description = source.description;
+        copy.startDay = source.startDay;
+        copy.color = source.color;
+        copy.mobHealthMultiplier = source.mobHealthMultiplier;
+        copy.mobDamageMultiplier = source.mobDamageMultiplier;
+        copy.mobSpeedMultiplier = source.mobSpeedMultiplier;
+        copy.extraMobChance = source.extraMobChance;
+        copy.playerMaxHealth = source.playerMaxHealth;
+        copy.naturalRegeneration = source.naturalRegeneration;
+        copy.worldDifficulty = source.worldDifficulty;
+        if (source.mobEffects != null) {
+            for (LevelConfig.EffectEntry effect : source.mobEffects) {
+                if (effect != null) copy.mobEffects.add(new LevelConfig.EffectEntry(effect.effect, effect.amplifier));
+            }
+        }
+        return copy;
+    }
 
     private static int editLevel(CommandContext<CommandSourceStack> ctx) {
         int index = IntegerArgumentType.getInteger(ctx, "indice");
