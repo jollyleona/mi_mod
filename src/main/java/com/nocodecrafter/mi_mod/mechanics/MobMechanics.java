@@ -71,8 +71,13 @@ public final class MobMechanics {
         double oldMaxHealth = mob.getMaxHealth();
         float oldHealth = mob.getHealth();
 
+        String mobId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        LevelConfig.MobOverride override = lvl.mobOverrides == null ? null : lvl.mobOverrides.get(mobId);
+        double healthMultiplier = override == null ? lvl.mobHealthMultiplier : override.healthMultiplier;
+        double damageMultiplier = override == null ? lvl.mobDamageMultiplier : override.damageMultiplier;
+        double speedMultiplier = override == null ? lvl.mobSpeedMultiplier : override.speedMultiplier;
         applyModifier(mob, Attributes.MAX_HEALTH, HEALTH_ID,
-                mechanics.mobHealth ? lvl.mobHealthMultiplier : 1.0);
+                mechanics.mobHealth ? healthMultiplier : 1.0);
         double newMaxHealth = mob.getMaxHealth();
         if (mechanics.mobHealth && oldMaxHealth > 0 && newMaxHealth > oldMaxHealth) {
             mob.setHealth((float) Math.min(newMaxHealth, oldHealth * newMaxHealth / oldMaxHealth));
@@ -80,9 +85,9 @@ public final class MobMechanics {
             mob.setHealth((float) newMaxHealth);
         }
         applyModifier(mob, Attributes.ATTACK_DAMAGE, DAMAGE_ID,
-                mechanics.mobDamage ? lvl.mobDamageMultiplier : 1.0);
+                mechanics.mobDamage ? damageMultiplier : 1.0);
         applyModifier(mob, Attributes.MOVEMENT_SPEED, SPEED_ID,
-                mechanics.mobSpeed ? lvl.mobSpeedMultiplier : 1.0);
+                mechanics.mobSpeed ? speedMultiplier : 1.0);
 
         if (mechanics.mobEffects && lvl.mobEffects != null) {
             for (LevelConfig.EffectEntry effect : lvl.mobEffects) {
