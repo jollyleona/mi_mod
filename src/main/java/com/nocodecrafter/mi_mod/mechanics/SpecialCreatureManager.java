@@ -146,7 +146,7 @@ public final class SpecialCreatureManager {
                         }
                     }
                 } else if ("low_health_rage".equals(config.ability) && mob.getHealth() <= mob.getMaxHealth() * 0.5f) {
-                    mob.addEffect(new MobEffectInstance(net.minecraft.world.effect.MobEffects.SPEED, 60, 1, true, false));
+                    mob.addEffect(new MobEffectInstance(net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED, 60, 1, true, false));
                 }
             }
         }
