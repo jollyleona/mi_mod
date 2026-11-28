@@ -230,29 +230,39 @@ public final class DifficultyConfigScreen extends Screen {
         graphics.drawCenteredString(font, "Etapa " + (selectedLevel + 1) + " de " + levels.size()
                 + " · Índice de comandos: " + selectedLevel, width / 2, 57, 0xFFCC55);
 
+        int x = width / 2 - 190;
         if (tab == 0) {
-            graphics.drawString(font, "ETAPA: ajustes generales y desbloqueos acumulativos.", width / 2 - 190, 73, 0xCCCCCC);
-            drawLabels(graphics, new String[][]{
-                    {"Nombre", "Descripción"}, {"Día inicial", "Color", "Vida global", "Daño global"},
-                    {"Velocidad global", "Prob. mob extra", "Vida jugador", "Regeneración"},
-                    {"Dificultad del mundo", "IDs de mecánicas"}, {"IDs de criaturas", "IDs de eventos"}
-            }, width / 2 - 190, 77);
+            graphics.drawString(font, "ETAPA: ajustes generales y desbloqueos acumulativos.", x, 73, 0xCCCCCC);
+            label(graphics, "Nombre", x, 89); label(graphics, "Descripción", x + 195, 89);
+            label(graphics, "Día inicial", x, 131); label(graphics, "Color", x + 95, 131);
+            label(graphics, "Vida global", x + 195, 131); label(graphics, "Daño global", x + 290, 131);
+            label(graphics, "Velocidad global", x, 173); label(graphics, "Prob. extra 0-1", x + 95, 173);
+            label(graphics, "Vida jugador", x + 195, 173); label(graphics, "Regeneración true/false", x + 290, 173);
+            label(graphics, "Dificultad del mundo", x, 215); label(graphics, "IDs de mecánicas", x + 195, 215);
+            label(graphics, "IDs de criaturas", x, 257); label(graphics, "IDs de eventos", x + 195, 257);
+            graphics.drawString(font, "Multiplicadores: 1.0 = normal · 1.5 = +50% · 2.0 = doble", x, height - 52, 0xAAAAAA);
         } else if (tab == 1) {
             graphics.drawCenteredString(font, "MOBS Y APARICIONES", width / 2, 80, 0xFFCC55);
-            graphics.drawString(font, "Un ID afecta solo a ese mob; separa varios IDs con comas.", width / 2 - 190, 96, 0xCCCCCC);
-            graphics.drawString(font, "'all' cambia el valor general. Las excepciones individuales tienen prioridad.", width / 2 - 190, 108, 0xCCCCCC);
-            graphics.drawString(font, "Bloqueo = no generar nuevos mobs naturalmente; nunca borra los existentes.", width / 2 - 190, 222, 0xFFAA77);
-            graphics.drawString(font, "IDs especiales desbloqueados en esta etapa:", width / 2 - 190, 270, 0xCCCCCC);
+            graphics.drawString(font, "Pon 'all' para todos o uno/varios IDs separados por comas.", x, 96, 0xCCCCCC);
+            label(graphics, "Objetivo: all o IDs (ej. minecraft:zombie,minecraft:skeleton)", x, 114);
+            label(graphics, "Velocidad", x, 162); label(graphics, "Lista de mobs que no aparecerán naturalmente", x + 195, 162);
+            label(graphics, "IDs especiales desbloqueados en esta etapa", x, 210);
+            graphics.drawString(font, "El bloqueo impide nuevas apariciones naturales; no elimina mobs existentes.", x, 251, 0xFFAA77);
+            graphics.drawString(font, "Reinicia el mundo/servidor para aplicar cambios de aparición.", x, 263, 0xFFAA77);
         } else {
             graphics.drawCenteredString(font, "CREAR UNA CRIATURA ESPECIAL", width / 2, 80, 0xFFCC55);
-            graphics.drawString(font, "Define una variante de un mob existente; no crea un modelo nuevo.", width / 2 - 190, 96, 0xCCCCCC);
-            graphics.drawString(font, "Después debes desbloquear su ID en la pestaña Mobs.", width / 2 - 190, 108, 0xCCCCCC);
+            graphics.drawString(font, "Define una variante de un mob existente; no crea un modelo nuevo.", x, 96, 0xCCCCCC);
+            graphics.drawString(font, "Después desbloquea su ID en la pestaña Mobs para que pueda aparecer.", x, 108, 0xCCCCCC);
+            label(graphics, "ID único (sin espacios)", x, 114); label(graphics, "Nombre visible", x + 195, 114);
+            label(graphics, "Mobs base (IDs separados por comas)", x, 162);
+            label(graphics, "Probabilidad 0-1", x, 210); label(graphics, "Vida x", x + 95, 210);
+            label(graphics, "Daño x", x + 195, 210); label(graphics, "Velocidad x", x + 290, 210);
+            label(graphics, "Habilidad integrada", x, 258);
         }
         super.render(graphics, mouseX, mouseY, delta);
     }
 
-    private void drawLabels(GuiGraphics graphics, String[][] labels, int x, int y) {
-        // Field hints remain visible inside each input; this legend explains the units and expected values.
-        graphics.drawString(font, "Multiplicadores: 1.0 = normal · 1.5 = +50% · 2.0 = doble", x, height - 52, 0xAAAAAA);
+    private void label(GuiGraphics graphics, String text, int x, int y) {
+        graphics.drawString(font, text, x, y, 0xAAAAAA);
     }
 }
