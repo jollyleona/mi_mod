@@ -1,5 +1,6 @@
 package com.nocodecrafter.mi_mod.command;
 
+import com.google.gson.Gson;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -13,6 +14,8 @@ import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
 import com.nocodecrafter.mi_mod.progression.ProgressData;
 import com.nocodecrafter.mi_mod.progression.ProgressionManager;
 import com.nocodecrafter.mi_mod.update.ModUpdater;
+import com.nocodecrafter.mi_mod.network.StageEditorPayload;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -125,12 +128,24 @@ public final class DifficultyCommand {
                                             return setTimelapse(ctx, true, clock);
                                         }))))
                 .then(Commands.literal("settings")
+                        .executes(ctx -> openStageEditor(ctx, ProgressionManager.currentIndex(ctx.getSource().getServer())))
                         .then(Commands.argument("indice", IntegerArgumentType.integer(0))
-                                .executes(ctx -> showStageInfo(ctx, IntegerArgumentType.getInteger(ctx, "indice")))
+                                .executes(ctx -> openStageEditor(ctx, IntegerArgumentType.getInteger(ctx, "indice")))
                                 .then(Commands.argument("campo", StringArgumentType.word())
                                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("name", "description", "day", "color", "health", "damage", "speed", "extra", "playerHealth", "regeneration", "difficulty", "mechanics", "creatures", "events"), b))
-                                        .then(Commands.argument("valor", StringArgumentType.word())
+                                        .then(Commands.argument("valor", StringArgumentType.greedyString())
                                                 .executes(DifficultyCommand::editLevel)))));
+    }
+
+    private static int openStageEditor(CommandContext<CommandSourceStack> ctx, int index) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        List<LevelConfig> levels = ConfigManager.levels();
+        if (index < 0 || index >= levels.size()) {
+            ctx.getSource().sendFailure(Component.literal("Stage index out of range."));
+            return 0;
+        }
+        ServerPlayNetworking.send(player, new StageEditorPayload(index, new Gson().toJson(levels)));
+        return 1;
     }
 
     private static int setStage(CommandContext<CommandSourceStack> ctx) {
