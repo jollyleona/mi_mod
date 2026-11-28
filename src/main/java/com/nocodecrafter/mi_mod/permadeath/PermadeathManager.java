@@ -44,7 +44,9 @@ public final class PermadeathManager {
     }
 
     public static int livesLeft(MinecraftServer server, UUID id) {
-        int deaths = ProgressData.get(server).deaths.getOrDefault(id, 0);
+        ProgressData data = ProgressData.get(server);
+        if (data.lifeOverrides.containsKey(id)) return Math.max(0, data.lifeOverrides.get(id));
+        int deaths = data.deaths.getOrDefault(id, 0);
         return Math.max(0, ConfigManager.general().permadeath.livesPerPlayer - deaths);
     }
 
@@ -56,6 +58,7 @@ public final class PermadeathManager {
         ProgressData data = ProgressData.get(server);
         if (data.eliminated.contains(player.getUUID())) return;
 
+        if (data.lifeOverrides.containsKey(player.getUUID())) data.lifeOverrides.put(player.getUUID(), Math.max(0, data.lifeOverrides.get(player.getUUID()) - 1));
         data.deaths.merge(player.getUUID(), 1, Integer::sum);
         data.setDirty();
         if (cfg.lightningOnDeath && player.level() instanceof ServerLevel level) {
@@ -106,11 +109,23 @@ public final class PermadeathManager {
         }
     }
 
+    public static void setLives(MinecraftServer server, GameProfile profile, int amount) {
+        ProgressData data = ProgressData.get(server);
+        data.lifeOverrides.put(profile.getId(), Math.max(0, amount));
+        if (amount > 0) data.eliminated.remove(profile.getId()); else data.eliminated.add(profile.getId());
+        data.setDirty();
+    }
+
+    public static void addLives(MinecraftServer server, GameProfile profile, int amount) {
+        setLives(server, profile, Math.min(1000, livesLeft(server, profile.getId()) + Math.max(0, amount)));
+    }
+
     /** Gives a player their lives back, lifts the ban and returns them to survival if online. */
     public static void revive(MinecraftServer server, GameProfile profile) {
         ProgressData data = ProgressData.get(server);
         data.eliminated.remove(profile.getId());
         data.deaths.remove(profile.getId());
+        data.lifeOverrides.remove(profile.getId());
         data.setDirty();
         server.getPlayerList().getBans().remove(profile);
         ServerPlayer p = server.getPlayerList().getPlayer(profile.getId());
