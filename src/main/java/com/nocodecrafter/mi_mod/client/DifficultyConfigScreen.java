@@ -1,6 +1,9 @@
 package com.nocodecrafter.mi_mod.client;
 
-import com.nocodecrafter.mi_mod.config.GeneralConfig;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonParser;
+import com.nocodecrafter.mi_mod.config.LevelConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -11,142 +14,124 @@ import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Client editor. All changes are sent to the authoritative server through permission-checked commands. */
+/** Server-backed editor for the stage selected with /dm stage settings. */
 public final class DifficultyConfigScreen extends Screen {
+    private final List<LevelConfig> levels = new ArrayList<>();
     private int selectedLevel;
-    private final List<EditBox> fields = new ArrayList<>();
-    private EditBox name, description, day, color, health, damage, speed, extra, playerHealth;
-    private EditBox mechanics, creatures, events, regeneration, difficulty, stageCount;
-    private int page;
+    private EditBox name, description, day, color, health, damage, speed, extra;
+    private EditBox playerHealth, regeneration, difficulty, mechanics, creatures, events;
 
-    public DifficultyConfigScreen() {
-        super(Component.translatable("screen.mi_mod.config"));
+    public DifficultyConfigScreen(int selectedIndex, String levelsJson) {
+        super(Component.literal("mi_mod · Stage settings"));
+        try {
+            JsonArray array = JsonParser.parseString(levelsJson).getAsJsonArray();
+            for (var element : array) {
+                LevelConfig level = new Gson().fromJson(element, LevelConfig.class);
+                if (level != null) levels.add(level);
+            }
+        } catch (Exception ignored) {
+            // The screen will show a readable error if the server data cannot be parsed.
+        }
+        selectedLevel = Math.max(0, Math.min(selectedIndex, Math.max(0, levels.size() - 1)));
     }
 
     @Override
     protected void init() {
-        fields.clear();
-        int left = width / 2 - 190;
-        int top = 62;
-        if (page == 0) {
-            name = field(left, top, 180, "Nombre (sin espacios; usa _)");
-            description = field(left + 195, top, 185, "Descripción (usa _)");
-            day = field(left, top + 48, 85, "Día inicial");
-            color = field(left + 95, top + 48, 85, "Color");
-            health = field(left + 195, top + 48, 85, "Vida mob");
-            damage = field(left + 290, top + 48, 90, "Daño mob");
-            speed = field(left, top + 96, 85, "Velocidad");
-            extra = field(left + 95, top + 96, 85, "Extra (0-1)");
-            playerHealth = field(left + 195, top + 96, 85, "Vida jugador");
-            regeneration = field(left + 290, top + 96, 90, "Regeneración true/false");
-            difficulty = field(left, top + 144, 180, "Dificultad: EASY/NORMAL/HARD/ninguna");
-            addRenderableWidget(Button.builder(Component.literal("Anterior"), b -> changeLevel(-1)).bounds(left, top + 195, 90, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("Siguiente"), b -> changeLevel(1)).bounds(left + 96, top + 195, 90, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("Guardar nivel"), b -> saveLevel()).bounds(left + 195, top + 195, 185, 20).build());
-        } else if (page == 1) {
-            mechanics = field(left, top, 380, "Desbloqueos de mecánicas (id1,id2; - para vaciar)");
-            events = field(left, top + 75, 380, "Desbloqueos de eventos (id1,id2)");
-            addRenderableWidget(Button.builder(Component.literal("Guardar desbloqueos"), b -> saveUnlocks()).bounds(left, top + 125, 180, 20).build());
-        } else if (page == 2) {
-            int y = top;
-            for (String mechanic : GeneralConfig.Mechanics.NAMES) {
-                final String id = mechanic;
-                addRenderableWidget(Button.builder(Component.literal("Activar " + id), b -> send("dm mecanica " + id + " true"))
-                        .bounds(left, y, 185, 20).build());
-                addRenderableWidget(Button.builder(Component.literal("Desactivar " + id), b -> send("dm mecanica " + id + " false"))
-                        .bounds(left + 195, y, 185, 20).build());
-                y += 30;
-            }
-        } else if (page == 3) {
-            creatures = field(left, top + 85, 380, "IDs: stalker,armored,infected,frenzied");
-            addRenderableWidget(Button.builder(Component.literal("Guardar criaturas del nivel"), b -> sendField("criaturas", creatures, "-"))
-                    .bounds(left, top + 130, 220, 20).build());
-        } else {
-            stageCount = field(left, top + 35, 120, "Etapas (1-20)");
-            addRenderableWidget(Button.builder(Component.literal("Aplicar cantidad"), b -> {
-                String value = stageCount.getValue().trim();
-                if (value.matches("\\d{1,2}")) send("dm cantidad " + value);
-            }).bounds(left, top + 80, 150, 20).build());
+        clearWidgets();
+        if (levels.isEmpty()) {
+            addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
+                    .bounds(width / 2 - 40, height - 32, 80, 20).build());
+            return;
         }
-        int navY = height - 42;
-        int navLeft = width / 2 - 235;
-        addRenderableWidget(Button.builder(Component.literal("Niveles"), b -> setPage(0)).bounds(navLeft, navY, 90, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Desbloq."), b -> setPage(1)).bounds(navLeft + 95, navY, 90, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Mecánicas"), b -> setPage(2)).bounds(navLeft + 190, navY, 90, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Criaturas"), b -> setPage(3)).bounds(navLeft + 285, navY, 90, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Etapas"), b -> setPage(4)).bounds(navLeft + 380, navY, 90, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose()).bounds(width - 90, 8, 80, 20).build());
+
+        int left = width / 2 - 190;
+        int top = 65;
+        name = field(left, top, 180, "Stage name", levels.get(selectedLevel).name);
+        description = field(left + 195, top, 185, "Description (_ = spaces)", levels.get(selectedLevel).description);
+        day = field(left, top + 39, 85, "Start day", Integer.toString(levels.get(selectedLevel).startDay));
+        color = field(left + 95, top + 39, 85, "Color", levels.get(selectedLevel).color);
+        health = field(left + 195, top + 39, 85, "Mob health", Double.toString(levels.get(selectedLevel).mobHealthMultiplier));
+        damage = field(left + 290, top + 39, 90, "Mob damage", Double.toString(levels.get(selectedLevel).mobDamageMultiplier));
+        speed = field(left, top + 78, 85, "Mob speed", Double.toString(levels.get(selectedLevel).mobSpeedMultiplier));
+        extra = field(left + 95, top + 78, 85, "Extra mobs (0-1)", Double.toString(levels.get(selectedLevel).extraMobChance));
+        playerHealth = field(left + 195, top + 78, 85, "Player health", Integer.toString(levels.get(selectedLevel).playerMaxHealth));
+        regeneration = field(left + 290, top + 78, 90, "Regen true/false", Boolean.toString(levels.get(selectedLevel).naturalRegeneration));
+        difficulty = field(left, top + 117, 180, "World difficulty (none/easy/normal/hard)",
+                levels.get(selectedLevel).worldDifficulty == null || levels.get(selectedLevel).worldDifficulty.isBlank()
+                        ? "none" : levels.get(selectedLevel).worldDifficulty);
+        mechanics = field(left, top + 156, 380, "Mechanic IDs (comma separated)", String.join(",", levels.get(selectedLevel).unlockedMechanics));
+        creatures = field(left, top + 195, 180, "Creature IDs", String.join(",", levels.get(selectedLevel).unlockedCreatures));
+        events = field(left + 195, top + 195, 185, "Event IDs", String.join(",", levels.get(selectedLevel).unlockedEvents));
+
+        int buttonY = height - 34;
+        addRenderableWidget(Button.builder(Component.literal("Previous"), b -> changeStage(-1))
+                .bounds(left, buttonY, 90, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Next"), b -> changeStage(1))
+                .bounds(left + 96, buttonY, 90, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Save changes"), b -> save())
+                .bounds(left + 195, buttonY, 110, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
+                .bounds(width - 90, 8, 80, 20).build());
     }
 
-    private EditBox field(int x, int y, int w, String hint) {
+    private EditBox field(int x, int y, int w, String hint, String value) {
         EditBox box = new EditBox(font, x, y, w, 20, Component.literal(hint));
         box.setHint(Component.literal(hint));
+        box.setValue(value == null ? "" : value);
         addRenderableWidget(box);
-        fields.add(box);
         return box;
     }
 
-    private void setPage(int value) { page = value; clearWidgets(); init(); }
-    private void changeLevel(int delta) { selectedLevel = Math.max(0, selectedLevel + delta); clearWidgets(); init(); }
-
-    private void saveLevel() {
-        sendField("nombre", name, "Nivel");
-        sendField("descripcion", description, "Sin_descripcion");
-        sendField("dia", day, "0");
-        sendField("color", color, "WHITE");
-        sendField("vida", health, "1.0");
-        sendField("danio", damage, "1.0");
-        sendField("velocidad", speed, "1.0");
-        sendField("extra", extra, "0.0");
-        sendField("vidaJugador", playerHealth, "20");
-        sendField("regeneracion", regeneration, "true");
-        sendField("dificultad", difficulty, "ninguna");
+    private void changeStage(int delta) {
+        save();
+        selectedLevel = Math.max(0, Math.min(levels.size() - 1, selectedLevel + delta));
+        clearWidgets();
+        init();
     }
 
-    private void saveUnlocks() {
-        sendField("mecanicas", mechanics, "-");
-        sendField("eventos", events, "-");
+    private void save() {
+        if (Minecraft.getInstance().player == null || Minecraft.getInstance().player.connection == null) return;
+        send("name", textValue(name));
+        send("description", textValue(description));
+        send("day", day.getValue());
+        send("color", color.getValue());
+        send("health", health.getValue());
+        send("damage", damage.getValue());
+        send("speed", speed.getValue());
+        send("extra", extra.getValue());
+        send("playerHealth", playerHealth.getValue());
+        send("regeneration", regeneration.getValue());
+        send("difficulty", difficulty.getValue());
+        send("mechanics", listValue(mechanics));
+        send("creatures", listValue(creatures));
+        send("events", listValue(events));
     }
 
-    private void sendField(String key, EditBox box, String fallback) {
-        String value = box.getValue().trim();
-        if (value.isEmpty()) return;
-        if (key.equals("mecanicas") || key.equals("criaturas") || key.equals("eventos")) {
-            value = value.replace(" ", "");
-        } else {
-            value = value.replace(' ', '_');
-        }
-        send("dm nivel " + selectedLevel + " " + key + " " + value);
+    private String textValue(EditBox box) {
+        return box.getValue().trim().replace(' ', '_');
     }
 
-    private void send(String command) {
-        Minecraft client = Minecraft.getInstance();
-        if (client.player != null && client.player.connection != null) {
-            client.player.connection.sendCommand(command);
-        }
+    private String listValue(EditBox box) {
+        String value = box.getValue().trim().replace(" ", "");
+        return value.isEmpty() ? "-" : value;
+    }
+
+    private void send(String field, String value) {
+        if (value == null || value.isBlank()) return;
+        Minecraft.getInstance().player.connection.sendCommand(
+                "dm stage settings " + selectedLevel + " " + field + " " + value);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         renderBackground(graphics, mouseX, mouseY, delta);
         graphics.drawCenteredString(font, title, width / 2, 18, 0xFFFFFF);
-        graphics.drawCenteredString(font, Component.literal("Editor de dm · Nivel seleccionado: " + (selectedLevel + 1)), width / 2, 38, 0xAAAAAA);
-        if (page == 0) {
-            graphics.drawString(font, "Rellena solo los campos que quieras cambiar y pulsa Guardar nivel.", width / 2 - 190, 48, 0xCCCCCC);
-        } else if (page == 1) {
-            graphics.drawString(font, "Escribe IDs separados por comas; usa - para vaciar una lista.", width / 2 - 190, 48, 0xCCCCCC);
-        } else if (page == 2) {
-            graphics.drawString(font, "Los cambios se aplican en el servidor; necesitas permisos de administrador.", width / 2 - 190, 48, 0xCCCCCC);
-        } else if (page == 3) {
-            graphics.drawString(font, "stalker: más velocidad (zombi, husk, ahogado).", width / 2 - 190, 50, 0xCCCCCC);
-            graphics.drawString(font, "armored: más vida y resistencia (zombi, husk, esqueleto).", width / 2 - 190, 63, 0xCCCCCC);
-            graphics.drawString(font, "infected: aura de veneno (zombi, ahogado, araña de cueva).", width / 2 - 190, 76, 0xCCCCCC);
-            graphics.drawString(font, "frenzied: más daño y furia al tener poca vida.", width / 2 - 190, 89, 0xCCCCCC);
-            graphics.drawString(font, "Los desbloqueos se acumulan desde los niveles anteriores.", width / 2 - 190, 102, 0xCCCCCC);
+        if (levels.isEmpty()) {
+            graphics.drawCenteredString(font, "Could not load stage settings from the server.", width / 2, height / 2, 0xFF5555);
         } else {
-            graphics.drawString(font, "Aumentar crea nuevas etapas más difíciles a partir de la última.", width / 2 - 190, 112, 0xCCCCCC);
-            graphics.drawString(font, "Reducir elimina las últimas etapas. Rango permitido: 1-20.", width / 2 - 190, 128, 0xCCCCCC);
-            graphics.drawString(font, "Solo administradores pueden aplicar este cambio.", width / 2 - 190, 144, 0xCCCCCC);
+            graphics.drawCenteredString(font, "Stage " + selectedLevel + " / " + (levels.size() - 1)
+                    + " · " + levels.get(selectedLevel).name, width / 2, 39, 0xFFCC55);
+            graphics.drawString(font, "Edit the fields and press Save changes. Lists accept comma-separated IDs.", width / 2 - 190, 52, 0xCCCCCC);
         }
         super.render(graphics, mouseX, mouseY, delta);
     }
