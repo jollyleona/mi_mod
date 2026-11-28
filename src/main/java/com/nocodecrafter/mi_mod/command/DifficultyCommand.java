@@ -36,21 +36,37 @@ public final class DifficultyCommand {
     public static void register(CommandDispatcher<CommandSourceStack> d) {
         // Public commands for regular players: read progression status and toggle their own HUD.
         d.register(Commands.literal("mod")
-                .executes(DifficultyCommand::info)
-                .then(Commands.literal("info").executes(DifficultyCommand::info))
-                .then(Commands.literal("niveles").executes(DifficultyCommand::levels))
+                .then(Commands.literal("stage").executes(DifficultyCommand::levels))
                 .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud)));
 
         // Administrative command tree: every /dm subcommand requires operator permission.
         d.register(Commands.literal("dm").requires(s -> s.hasPermission(2))
-                .then(Commands.literal("cantidad").requires(s -> s.hasPermission(2))
-                        .then(Commands.argument("n", IntegerArgumentType.integer(1, 20))
-                                .executes(DifficultyCommand::resizeLevels)))
-                .then(Commands.literal("nivel").requires(s -> s.hasPermission(2))
-                        .then(Commands.argument("indice", IntegerArgumentType.integer(0))
-                                .then(Commands.argument("campo", StringArgumentType.word())
-                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("nombre", "descripcion", "dia", "color", "vida", "danio", "velocidad", "extra", "vidaJugador", "regeneracion", "dificultad", "mecanicas", "criaturas", "eventos"), b))
-                                        .then(Commands.argument("valor", StringArgumentType.word()).executes(DifficultyCommand::editLevel)))))
+                .then(Commands.literal("stage").requires(s -> s.hasPermission(2))
+                        .then(Commands.literal("info").executes(ctx -> showStageInfo(ctx, ProgressionManager.currentIndex(ctx.getSource().getServer())))
+                                .then(Commands.argument("indice", IntegerArgumentType.integer(0))
+                                        .executes(ctx -> showStageInfo(ctx, IntegerArgumentType.getInteger(ctx, "indice")))))
+                        .then(Commands.literal("set")
+                                .then(Commands.argument("indice", IntegerArgumentType.integer(0))
+                                        .executes(DifficultyCommand::setStage)))
+                        .then(Commands.literal("timelapse")
+                                .then(Commands.literal("manual").executes(ctx -> setTimelapse(ctx, false, "days")))
+                                .then(Commands.literal("automatic")
+                                        .then(Commands.argument("clock", StringArgumentType.word())
+                                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("days", "worldtime"), b))
+                                                .executes(ctx -> {
+                                                    String clock = StringArgumentType.getString(ctx, "clock").toLowerCase(Locale.ROOT);
+                                                    if (!clock.equals("days") && !clock.equals("worldtime")) {
+                                                        ctx.getSource().sendFailure(Component.literal("Opciones válidas: days, worldtime"));
+                                                        return 0;
+                                                    }
+                                                    return setTimelapse(ctx, true, clock);
+                                                })))))
+                        .then(Commands.literal("settings")
+                                .then(Commands.argument("indice", IntegerArgumentType.integer(0))
+                                        .executes(ctx -> showStageInfo(ctx, IntegerArgumentType.getInteger(ctx, "indice")))
+                                        .then(Commands.argument("campo", StringArgumentType.word())
+                                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("nombre", "descripcion", "dia", "color", "vida", "danio", "velocidad", "extra", "vidaJugador", "regeneracion", "dificultad", "mecanicas", "criaturas", "eventos"), b))
+                                                .then(Commands.argument("valor", StringArgumentType.word()).executes(DifficultyCommand::editLevel))))))
                 .then(Commands.literal("recargar").requires(s -> s.hasPermission(2)).executes(DifficultyCommand::reload))
                 .then(Commands.literal("reload").requires(s -> s.hasPermission(2)).executes(DifficultyCommand::reload))
                 .then(Commands.literal("dia").requires(s -> s.hasPermission(2))
@@ -117,6 +133,56 @@ public final class DifficultyCommand {
                         }))));
     }
 
+
+
+    private static int setStage(CommandContext<CommandSourceStack> ctx) {
+        int index = IntegerArgumentType.getInteger(ctx, "indice");
+        List<LevelConfig> levels = ConfigManager.levels();
+        if (index < 0 || index >= levels.size()) {
+            ctx.getSource().sendFailure(Component.literal("Etapa fuera de rango. Usa un índice entre 0 y " + (levels.size() - 1) + "."));
+            return 0;
+        }
+        ProgressData data = ProgressData.get(ctx.getSource().getServer());
+        data.automaticProgression = false;
+        data.manualLevelIndex = index;
+        data.setDirty();
+        ProgressionManager.refresh(ctx.getSource().getServer(), true);
+        ok(ctx, "Etapa manual establecida: " + (index + 1) + " - " + levels.get(index).name + ".");
+        return 1;
+    }
+
+    private static int setTimelapse(CommandContext<CommandSourceStack> ctx, boolean automatic, String clock) {
+        ProgressData data = ProgressData.get(ctx.getSource().getServer());
+        data.automaticProgression = automatic;
+        if (automatic) data.progressionClock = clock;
+        data.setDirty();
+        ProgressionManager.refresh(ctx.getSource().getServer(), true);
+        ok(ctx, automatic
+                ? "Progresión automática activada. Reloj: " + (clock.equals("days") ? "días de Minecraft" : "tiempo total del mundo") + "."
+                : "Progresión manual activada. Las etapas solo cambiarán con /dm stage set.");
+        return 1;
+    }
+
+    private static int showStageInfo(CommandContext<CommandSourceStack> ctx, int index) {
+        List<LevelConfig> levels = ConfigManager.levels();
+        if (index < 0 || index >= levels.size()) {
+            ctx.getSource().sendFailure(Component.literal("Etapa fuera de rango. Hay " + levels.size() + " etapas; usa índices de 0 a " + (levels.size() - 1) + "."));
+            return 0;
+        }
+        LevelConfig l = levels.get(index);
+        MutableComponent msg = Component.literal("=== Etapa " + (index + 1) + ": " + l.name + " ===\\n").withStyle(ChatFormatting.GOLD);
+        msg.append(Component.literal("Descripción: " + l.description + "\\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Día de inicio: " + l.startDay + " · Color: " + l.color + "\\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal(String.format(Locale.ROOT, "Vida x%.2f · Daño x%.2f · Velocidad x%.2f · Extra %d%%\\n",
+                l.mobHealthMultiplier, l.mobDamageMultiplier, l.mobSpeedMultiplier, Math.round(l.extraMobChance * 100))).withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Vida máxima jugador: " + l.playerMaxHealth + " · Regeneración: " + onOff(l.naturalRegeneration) + "\\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Dificultad: " + (l.worldDifficulty == null || l.worldDifficulty.isBlank() ? "sin cambios" : l.worldDifficulty) + "\\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Mecánicas: " + String.join(", ", l.unlockedMechanics) + "\\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Criaturas: " + String.join(", ", l.unlockedCreatures) + "\\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Eventos: " + String.join(", ", l.unlockedEvents)).withStyle(ChatFormatting.GRAY));
+        ctx.getSource().sendSuccess(() -> msg, false);
+        return 1;
+    }
 
     private static int reload(CommandContext<CommandSourceStack> ctx) {
         MinecraftServer server = ctx.getSource().getServer();
