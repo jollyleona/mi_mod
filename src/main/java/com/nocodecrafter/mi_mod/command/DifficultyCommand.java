@@ -30,7 +30,17 @@ public final class DifficultyCommand {
     private DifficultyCommand() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        d.register(Commands.literal("mod").then(Commands.literal("stage").executes(DifficultyCommand::levels))
+        d.register(Commands.literal("mod").then(Commands.literal("stage")
+                .executes(DifficultyCommand::levels)
+                .then(Commands.argument("index", IntegerArgumentType.integer(0)).executes(ctx -> {
+                    int index = IntegerArgumentType.getInteger(ctx, "index");
+                    int current = ProgressionManager.currentIndex(ctx.getSource().getServer());
+                    if (index > current) {
+                        ctx.getSource().sendFailure(Component.literal("That stage has not been unlocked yet."));
+                        return 0;
+                    }
+                    return showStageInfo(ctx, index);
+                })))
                 .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud)));
         d.register(Commands.literal("dm").requires(s -> s.hasPermission(2)).then(stageCommand())
                 .then(Commands.literal("day")
