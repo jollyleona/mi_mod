@@ -69,10 +69,12 @@ public final class DifficultyConfigScreen extends Screen {
             }).bounds(left, top + 80, 150, 20).build());
         }
         int navY = height - 42;
-        addRenderableWidget(Button.builder(Component.literal("Niveles"), b -> setPage(0)).bounds(width / 2 - 190, navY, 120, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Desbloqueos"), b -> setPage(1)).bounds(width / 2 - 60, navY, 120, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Mecánicas"), b -> setPage(2)).bounds(width / 2 + 70, navY, 105, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Criaturas"), b -> setPage(3)).bounds(width / 2 + 180, navY, 100, 20).build());
+        int navLeft = width / 2 - 235;
+        addRenderableWidget(Button.builder(Component.literal("Niveles"), b -> setPage(0)).bounds(navLeft, navY, 90, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Desbloq."), b -> setPage(1)).bounds(navLeft + 95, navY, 90, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Mecánicas"), b -> setPage(2)).bounds(navLeft + 190, navY, 90, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Criaturas"), b -> setPage(3)).bounds(navLeft + 285, navY, 90, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Etapas"), b -> setPage(4)).bounds(navLeft + 380, navY, 90, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose()).bounds(width - 90, 8, 80, 20).build());
     }
 
