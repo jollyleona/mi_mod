@@ -58,7 +58,7 @@ public final class ProgressionManager {
     /** Day number with the speed multiplier, without the admin offset. */
     public static long baseDay(MinecraftServer server) {
         double speed = ConfigManager.general().progressionSpeed;
-        long ticks = ConfigManagerClock.useWorldTime(server) ? server.overworld().getGameTime() : server.overworld().getDayTime();
+        long ticks = ProgressData.get(server).progressionClock.equals("worldtime") ? server.overworld().getGameTime() : server.overworld().getDayTime();
         return (long) Math.floor(ticks / 24000.0 * speed);
     }
 
