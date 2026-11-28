@@ -160,6 +160,13 @@ public final class ConfigManager {
         return result.isEmpty() ? SpecialCreaturesFile.defaults().creatures : List.copyOf(result);
     }
 
+    /** Replaces the active level definitions after validating and sorting them. */
+    public static void replaceLevels(List<LevelConfig> newLevels) {
+        LevelsFile file = new LevelsFile();
+        file.levels = new ArrayList<>(newLevels);
+        levels = sanitize(file);
+    }
+
     /** Saves levels to the same file from which the active server configuration was loaded. */
     public static void saveLevels() {
         if (activeLevelsPath == null) activeLevelsPath = globalDir().resolve("levels.json");
