@@ -163,15 +163,15 @@ public final class DifficultyCommand {
             return 0;
         }
         LevelConfig l = levels.get(index);
-        MutableComponent msg = Component.literal("=== Etapa " + (index + 1) + ": " + l.name + " ===\\n").withStyle(ChatFormatting.GOLD);
-        msg.append(Component.literal("Descripción: " + l.description + "\\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Día de inicio: " + l.startDay + " · Color: " + l.color + "\\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal(String.format(Locale.ROOT, "Vida x%.2f · Daño x%.2f · Velocidad x%.2f · Extra %d%%\\n",
+        MutableComponent msg = Component.literal("=== Etapa " + (index + 1) + ": " + l.name + " ===\n").withStyle(ChatFormatting.GOLD);
+        msg.append(Component.literal("Descripción: " + l.description + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Día de inicio: " + l.startDay + " · Color: " + l.color + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal(String.format(Locale.ROOT, "Vida x%.2f · Daño x%.2f · Velocidad x%.2f · Extra %d%%\n",
                 l.mobHealthMultiplier, l.mobDamageMultiplier, l.mobSpeedMultiplier, Math.round(l.extraMobChance * 100))).withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Vida máxima jugador: " + l.playerMaxHealth + " · Regeneración: " + onOff(l.naturalRegeneration) + "\\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Dificultad: " + (l.worldDifficulty == null || l.worldDifficulty.isBlank() ? "sin cambios" : l.worldDifficulty) + "\\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Mecánicas: " + String.join(", ", l.unlockedMechanics) + "\\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Criaturas: " + String.join(", ", l.unlockedCreatures) + "\\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Vida máxima jugador: " + l.playerMaxHealth + " · Regeneración: " + onOff(l.naturalRegeneration) + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Dificultad: " + (l.worldDifficulty == null || l.worldDifficulty.isBlank() ? "sin cambios" : l.worldDifficulty) + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Mecánicas: " + String.join(", ", l.unlockedMechanics) + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Criaturas: " + String.join(", ", l.unlockedCreatures) + "\n").withStyle(ChatFormatting.GRAY));
         msg.append(Component.literal("Eventos: " + String.join(", ", l.unlockedEvents)).withStyle(ChatFormatting.GRAY));
         ctx.getSource().sendSuccess(() -> msg, false);
         return 1;
