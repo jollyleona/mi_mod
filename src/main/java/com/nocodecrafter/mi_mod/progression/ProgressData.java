@@ -21,6 +21,9 @@ public class ProgressData extends SavedData {
 
     public long dayOffset = 0;
     public int lastLevel = -1;
+    public boolean automaticProgression = true;
+    public String progressionClock = "days";
+    public int manualLevelIndex = 0;
     public final Map<UUID, Integer> deaths = new HashMap<>();
     public final Set<UUID> eliminated = new HashSet<>();
     public final Set<UUID> hudHidden = new HashSet<>();
@@ -33,6 +36,9 @@ public class ProgressData extends SavedData {
         ProgressData d = new ProgressData();
         d.dayOffset = tag.getLong("dayOffset");
         d.lastLevel = tag.contains("lastLevel") ? tag.getInt("lastLevel") : -1;
+        d.automaticProgression = !tag.contains("automaticProgression") || tag.getBoolean("automaticProgression");
+        d.progressionClock = tag.contains("progressionClock") ? tag.getString("progressionClock") : "days";
+        d.manualLevelIndex = Math.max(0, tag.getInt("manualLevelIndex"));
         CompoundTag deaths = tag.getCompound("deaths");
         for (String key : deaths.getAllKeys()) {
             try {
@@ -64,6 +70,9 @@ public class ProgressData extends SavedData {
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
         tag.putLong("dayOffset", dayOffset);
         tag.putInt("lastLevel", lastLevel);
+        tag.putBoolean("automaticProgression", automaticProgression);
+        tag.putString("progressionClock", progressionClock);
+        tag.putInt("manualLevelIndex", manualLevelIndex);
         CompoundTag deathsTag = new CompoundTag();
         deaths.forEach((id, n) -> deathsTag.putInt(id.toString(), n));
         tag.put("deaths", deathsTag);
