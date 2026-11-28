@@ -76,13 +76,6 @@ public final class DifficultyCommand {
                             ok(ctx, "Día de progresión fijado en " + day + ".");
                             return 1;
                         })))
-                .then(Commands.literal("velocidad").requires(s -> s.hasPermission(2))
-                        .then(Commands.argument("valor", DoubleArgumentType.doubleArg(0, 100)).executes(ctx -> {
-                            double v = DoubleArgumentType.getDouble(ctx, "valor");
-                            ProgressionManager.setSpeed(ctx.getSource().getServer(), v);
-                            ok(ctx, "Velocidad de progresión: x" + v + " (guardado en general.json).");
-                            return 1;
-                        })))
                 .then(Commands.literal("mecanica").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("nombre", StringArgumentType.word())
                                 .suggests((ctx, b) -> SharedSuggestionProvider.suggest(GeneralConfig.Mechanics.NAMES, b))
