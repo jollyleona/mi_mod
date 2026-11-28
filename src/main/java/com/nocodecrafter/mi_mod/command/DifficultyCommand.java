@@ -185,7 +185,7 @@ public final class DifficultyCommand {
 
     private static int editMobOverride(CommandContext<CommandSourceStack> ctx) {
         int index = IntegerArgumentType.getInteger(ctx, "indice");
-        String entity = StringArgumentType.getString(ctx, "entity");
+        String rawTargets = StringArgumentType.getString(ctx, "entity");
         double health = DoubleArgumentType.getDouble(ctx, "health");
         double damage = DoubleArgumentType.getDouble(ctx, "damage");
         double speed = DoubleArgumentType.getDouble(ctx, "speed");
@@ -195,20 +195,30 @@ public final class DifficultyCommand {
             return 0;
         }
         LevelConfig level = levels.get(index);
-        if (entity.equalsIgnoreCase("all")) {
+        if (rawTargets.equalsIgnoreCase("all")) {
             level.mobHealthMultiplier = health;
             level.mobDamageMultiplier = damage;
             level.mobSpeedMultiplier = speed;
-            ok(ctx, "Multiplicadores generales actualizados para todos los mobs (salvo los que tengan una excepción individual).");
+            ok(ctx, "Multiplicadores generales actualizados para todos los mobs (salvo las excepciones individuales).");
         } else {
-            ResourceLocation key = ResourceLocation.tryParse(entity);
-            if (key == null || BuiltInRegistries.ENTITY_TYPE.getOptional(key).isEmpty()) {
-                ctx.getSource().sendFailure(Component.literal("Mob desconocido: " + entity + ". Usa un ID como minecraft:zombie o all."));
+            List<String> targets = parseIds(rawTargets);
+            if (targets.isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("Indica al menos un ID de mob o 'all'."));
                 return 0;
             }
+            for (String target : targets) {
+                ResourceLocation key = ResourceLocation.tryParse(target);
+                if (key == null || BuiltInRegistries.ENTITY_TYPE.getOptional(key).isEmpty()) {
+                    ctx.getSource().sendFailure(Component.literal("Mob desconocido: " + target + ". Usa IDs como minecraft:zombie,minecraft:skeleton o all."));
+                    return 0;
+                }
+            }
             if (level.mobOverrides == null) level.mobOverrides = new java.util.LinkedHashMap<>();
-            level.mobOverrides.put(key.toString(), new LevelConfig.MobOverride(health, damage, speed));
-            ok(ctx, "Configuración individual guardada para " + key + ". Los demás mobs no cambian.");
+            for (String target : targets) {
+                ResourceLocation key = ResourceLocation.tryParse(target);
+                level.mobOverrides.put(key.toString(), new LevelConfig.MobOverride(health, damage, speed));
+            }
+            ok(ctx, "Configuración individual aplicada a " + targets.size() + " tipo(s) de mob. Los demás no cambian.");
         }
         ConfigManager.saveLevels();
         ProgressionManager.refresh(ctx.getSource().getServer(), true);
