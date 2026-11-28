@@ -161,10 +161,10 @@ public final class DifficultyCommand {
             return 0;
         }
         LevelConfig l = levels.get(index);
-        MutableComponent msg = Component.literal("=== Etapa " + (index + 1) + ": " + l.name + " ===\n").withStyle(ChatFormatting.GOLD);
+        MutableComponent msg = Component.literal("=== Stage " + index + ": " + l.name + " ===\n").withStyle(ChatFormatting.GOLD);
         msg.append(Component.literal("Description: " + l.description + "\n").withStyle(ChatFormatting.GRAY));
         msg.append(Component.literal("Start day: " + l.startDay + " · Color: " + l.color + "\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal(String.format(Locale.ROOT, "Vida x%.2f · Daño x%.2f · Velocidad x%.2f · Extra %d%%\n",
+        msg.append(Component.literal(String.format(Locale.ROOT, "Health x%.2f · Damage x%.2f · Speed x%.2f · Extra %d%%\n",
                 l.mobHealthMultiplier, l.mobDamageMultiplier, l.mobSpeedMultiplier, Math.round(l.extraMobChance * 100))).withStyle(ChatFormatting.GRAY));
         msg.append(Component.literal("Player max health: " + l.playerMaxHealth + " · Regeneration: " + onOff(l.naturalRegeneration) + "\n").withStyle(ChatFormatting.GRAY));
         msg.append(Component.literal("Difficulty: " + (l.worldDifficulty == null || l.worldDifficulty.isBlank() ? "unchanged" : l.worldDifficulty) + "\n").withStyle(ChatFormatting.GRAY));
