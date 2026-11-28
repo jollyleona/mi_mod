@@ -2,6 +2,8 @@ package com.nocodecrafter.mi_mod.config;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** One difficulty level inside levels.json. */
 public class LevelConfig {
@@ -14,6 +16,18 @@ public class LevelConfig {
     public double mobSpeedMultiplier = 1.0;
     public double extraMobChance = 0.0;
     public List<EffectEntry> mobEffects = new ArrayList<>();
+    /** Per-entity multipliers; absent entries use the stage-wide values above. */
+    public Map<String, MobOverride> mobOverrides = new LinkedHashMap<>();
+
+    public static class MobOverride {
+        public double healthMultiplier = 1.0;
+        public double damageMultiplier = 1.0;
+        public double speedMultiplier = 1.0;
+        public MobOverride() {}
+        public MobOverride(double health, double damage, double speed) {
+            this.healthMultiplier = health; this.damageMultiplier = damage; this.speedMultiplier = speed;
+        }
+    }
     public int playerMaxHealth = 20;
     public boolean naturalRegeneration = true;
     public String worldDifficulty = "";
