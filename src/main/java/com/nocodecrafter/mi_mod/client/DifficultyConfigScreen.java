@@ -24,8 +24,9 @@ public final class DifficultyConfigScreen extends Screen {
     private EditBox playerHealth, regeneration, difficulty, mechanics, creatures, events;
     private EditBox mobTarget, mobHealth, mobDamage, mobSpeed, blockedSpawns, unlockedSpecials;
     private EditBox specialId, specialName, specialBases, specialWeight, specialHealth, specialDamage, specialSpeed, specialAbility;
+    private final List<String> blockedSpawnIds = new ArrayList<>();
 
-    public DifficultyConfigScreen(int selectedIndex, String levelsJson) {
+    public DifficultyConfigScreen(int selectedIndex, String levelsJson, String blockedSpawnsJson) {
         super(Component.literal("mi_mod · Editor de etapas"));
         try {
             JsonArray array = JsonParser.parseString(levelsJson).getAsJsonArray();
@@ -36,6 +37,10 @@ public final class DifficultyConfigScreen extends Screen {
         } catch (Exception ignored) {
             // A readable error is shown if the server data cannot be parsed.
         }
+        try {
+            var blocked = JsonParser.parseString(blockedSpawnsJson).getAsJsonArray();
+            for (var element : blocked) if (element.isJsonPrimitive()) blockedSpawnIds.add(element.getAsString());
+        } catch (Exception ignored) {}
         selectedLevel = Math.max(0, Math.min(selectedIndex, Math.max(0, levels.size() - 1)));
     }
 
@@ -70,7 +75,7 @@ public final class DifficultyConfigScreen extends Screen {
 
     private void initStageTab() {
         int x = width / 2 - 190;
-        int y = 88;
+        int y = 100;
         LevelConfig l = levels.get(selectedLevel);
         name = field(x, y, 180, "Nombre de la etapa", l.name);
         description = field(x + 195, y, 185, "Descripción corta", l.description);
@@ -100,11 +105,11 @@ public final class DifficultyConfigScreen extends Screen {
         int x = width / 2 - 190;
         int y = 125;
         LevelConfig l = levels.get(selectedLevel);
-        mobTarget = field(x, y, 180, "ID(s) de mob o 'all'", "minecraft:zombie");
-        mobHealth = field(x + 195, y, 85, "Multiplicador de vida", "1.0");
-        mobDamage = field(x + 290, y, 90, "Multiplicador de daño", "1.0");
-        mobSpeed = field(x, y + 48, 180, "Multiplicador de velocidad", "1.0");
-        blockedSpawns = field(x + 195, y + 48, 185, "Bloquear apariciones naturales", "");
+        mobTarget = field(x, y, 180, "ID(s) de mob o all", "all");
+        mobHealth = field(x + 195, y, 85, "Multiplicador de vida", Double.toString(l.mobHealthMultiplier));
+        mobDamage = field(x + 290, y, 90, "Multiplicador de daño", Double.toString(l.mobDamageMultiplier));
+        mobSpeed = field(x, y + 48, 180, "Multiplicador de velocidad", Double.toString(l.mobSpeedMultiplier));
+        blockedSpawns = field(x + 195, y + 48, 185, "Bloquear apariciones naturales", String.join(",", blockedSpawnIds));
         unlockedSpecials = field(x, y + 96, 380, "IDs especiales que se activan en esta etapa", String.join(",", l.unlockedCreatures));
 
         addRenderableWidget(Button.builder(Component.literal("Aplicar cambios de mobs"), b -> saveMobTab())
