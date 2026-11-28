@@ -7,7 +7,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /** Server-to-client data used to open the stage editor with authoritative settings. */
-public record StageEditorPayload(int selectedIndex, String levelsJson) implements CustomPacketPayload {
+public record StageEditorPayload(int selectedIndex, String levelsJson, String blockedSpawnsJson) implements CustomPacketPayload {
     public static final Type<StageEditorPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath("mi_mod", "stage_editor"));
 
@@ -15,6 +15,7 @@ public record StageEditorPayload(int selectedIndex, String levelsJson) implement
             StreamCodec.composite(
                     ByteBufCodecs.VAR_INT, StageEditorPayload::selectedIndex,
                     ByteBufCodecs.STRING_UTF8, StageEditorPayload::levelsJson,
+                    ByteBufCodecs.STRING_UTF8, StageEditorPayload::blockedSpawnsJson,
                     StageEditorPayload::new
             );
 
