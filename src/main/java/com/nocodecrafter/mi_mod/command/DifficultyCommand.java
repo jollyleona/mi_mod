@@ -2,14 +2,11 @@ package com.nocodecrafter.mi_mod.command;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
-import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.config.LevelConfig;
 import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
 import com.nocodecrafter.mi_mod.progression.ProgressData;
@@ -21,7 +18,6 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Collection;
@@ -34,70 +30,56 @@ public final class DifficultyCommand {
     private DifficultyCommand() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        d.register(Commands.literal("mod")
-                .then(Commands.literal("stage").executes(DifficultyCommand::levels))
+        d.register(Commands.literal("mod").then(Commands.literal("stage").executes(DifficultyCommand::levels))
                 .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud)));
-
-        d.register(Commands.literal("dm").requires(s -> s.hasPermission(2))
-                .then(stageCommand())
-                .then(Commands.literal("recargar").executes(DifficultyCommand::reload))
-                .then(Commands.literal("reload").executes(DifficultyCommand::reload))
-                .then(Commands.literal("dia").then(Commands.argument("dia", LongArgumentType.longArg(0)).executes(ctx -> {
-                    long day = LongArgumentType.getLong(ctx, "dia");
-                    ProgressionManager.setDay(ctx.getSource().getServer(), day);
-                    ok(ctx, "Día de progresión fijado en " + day + ".");
-                    return 1;
-                })))
-                .then(Commands.literal("mecanica")
-                        .then(Commands.argument("nombre", StringArgumentType.word())
-                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(GeneralConfig.Mechanics.NAMES, b))
-                                .executes(ctx -> {
-                                    String name = StringArgumentType.getString(ctx, "nombre");
-                                    if (!GeneralConfig.Mechanics.NAMES.contains(name)) return unknownMechanic(ctx);
-                                    ok(ctx, name + ": " + onOff(ConfigManager.general().mechanics.get(name)));
-                                    return 1;
-                                })
-                                .then(Commands.argument("activa", BoolArgumentType.bool()).executes(ctx -> {
-                                    String name = StringArgumentType.getString(ctx, "nombre");
-                                    boolean v = BoolArgumentType.getBool(ctx, "activa");
-                                    if (!ConfigManager.general().mechanics.set(name, v)) return unknownMechanic(ctx);
-                                    ConfigManager.saveGeneral();
-                                    ProgressionManager.refresh(ctx.getSource().getServer(), true);
-                                    ok(ctx, "Mecánica " + name + ": " + onOff(v) + " (guardado en general.json).");
-                                    return 1;
-                                }))))
+        d.register(Commands.literal("dm").requires(s -> s.hasPermission(2)).then(stageCommand())
+                .then(Commands.literal("day")
+                    .then(Commands.literal("set").then(Commands.argument("day", LongArgumentType.longArg(0)).executes(ctx -> {
+                        long day = LongArgumentType.getLong(ctx, "day"); ProgressionManager.setDay(ctx.getSource().getServer(), day);
+                        ok(ctx, "Progression day set to " + day + "."); return 1;
+                    })))
+                    .then(Commands.literal("progress")
+                        .then(Commands.literal("add").then(Commands.argument("amount", LongArgumentType.longArg(0)).executes(ctx -> {
+                            long day = ProgressionManager.currentDay(ctx.getSource().getServer()) + LongArgumentType.getLong(ctx, "amount");
+                            ProgressionManager.setDay(ctx.getSource().getServer(), day); ok(ctx, "Current day: " + day + "."); return 1;
+                        })))
+                        .then(Commands.literal("remove").then(Commands.argument("amount", LongArgumentType.longArg(0)).executes(ctx -> {
+                            long day = Math.max(0, ProgressionManager.currentDay(ctx.getSource().getServer()) - LongArgumentType.getLong(ctx, "amount"));
+                            ProgressionManager.setDay(ctx.getSource().getServer(), day); ok(ctx, "Current day: " + day + "."); return 1;
+                        }))))
+                    .then(Commands.literal("check").executes(ctx -> {
+                        ok(ctx, "Current progression day: " + ProgressionManager.currentDay(ctx.getSource().getServer()) + "."); return 1;
+                    })))
                 .then(Commands.literal("permadeath")
-                        .then(Commands.literal("on").executes(ctx -> setPermadeath(ctx, true)))
-                        .then(Commands.literal("off").executes(ctx -> setPermadeath(ctx, false)))
-                        .then(Commands.literal("vidas")
-                                .then(Commands.argument("n", IntegerArgumentType.integer(1, 1000)).executes(ctx -> {
-                                    int n = IntegerArgumentType.getInteger(ctx, "n");
-                                    ConfigManager.general().permadeath.livesPerPlayer = n;
-                                    ConfigManager.saveGeneral();
-                                    ok(ctx, "Vidas por jugador: " + n + ".");
-                                    return 1;
-                                })))
-                        .then(Commands.literal("modo")
-                                .then(Commands.argument("modo", StringArgumentType.word())
-                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("SPECTATOR", "BAN"), b))
-                                        .executes(ctx -> {
-                                            String mode = StringArgumentType.getString(ctx, "modo").toUpperCase(Locale.ROOT);
-                                            if (!mode.equals("SPECTATOR") && !mode.equals("BAN")) {
-                                                ctx.getSource().sendFailure(Component.literal("Modos válidos: SPECTATOR, BAN"));
-                                                return 0;
-                                            }
-                                            ConfigManager.general().permadeath.mode = mode;
-                                            ConfigManager.saveGeneral();
-                                            ok(ctx, "Modo de Permadeath: " + mode + ".");
-                                            return 1;
-                                        }))))
-                .then(Commands.literal("revivir")
-                        .then(Commands.argument("jugadores", GameProfileArgument.gameProfile()).executes(ctx -> {
-                            Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "jugadores");
-                            for (GameProfile gp : profiles) PermadeathManager.revive(ctx.getSource().getServer(), gp);
-                            ok(ctx, profiles.size() + " jugador(es) revivido(s).");
-                            return profiles.size();
-                        }))));
+                    .then(Commands.literal("on").executes(ctx -> setPermadeath(ctx, true)))
+                    .then(Commands.literal("off").executes(ctx -> setPermadeath(ctx, false)))
+                    .then(Commands.literal("lifes").then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000)).executes(ctx -> {
+                        int n = IntegerArgumentType.getInteger(ctx, "amount"); ConfigManager.general().permadeath.livesPerPlayer = n;
+                        ConfigManager.saveGeneral(); ok(ctx, "Default lives per player: " + n + "."); return 1;
+                    })))
+                    .then(Commands.literal("mode").then(Commands.argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("SPECTATOR", "BAN"), builder))
+                        .executes(ctx -> {
+                            String mode = StringArgumentType.getString(ctx, "mode").toUpperCase(Locale.ROOT);
+                            if (!mode.equals("SPECTATOR") && !mode.equals("BAN")) { ctx.getSource().sendFailure(Component.literal("Valid modes: SPECTATOR, BAN")); return 0; }
+                            ConfigManager.general().permadeath.mode = mode; ConfigManager.saveGeneral(); ok(ctx, "Permadeath mode: " + mode + "."); return 1;
+                        }))))
+                .then(Commands.literal("life").then(Commands.argument("player", GameProfileArgument.gameProfile())
+                    .then(Commands.literal("revive").executes(ctx -> {
+                        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+                        for (GameProfile gp : profiles) PermadeathManager.revive(ctx.getSource().getServer(), gp);
+                        ok(ctx, "Revived " + profiles.size() + " player(s)."); return profiles.size();
+                    }))
+                    .then(Commands.literal("set").then(Commands.argument("amount", IntegerArgumentType.integer(0, 1000)).executes(ctx -> {
+                        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player"); int n = IntegerArgumentType.getInteger(ctx, "amount");
+                        for (GameProfile gp : profiles) PermadeathManager.setLives(ctx.getSource().getServer(), gp, n);
+                        ok(ctx, "Set remaining lives to " + n + " for " + profiles.size() + " player(s)."); return profiles.size();
+                    })))
+                    .then(Commands.literal("add").then(Commands.argument("amount", IntegerArgumentType.integer(0, 1000)).executes(ctx -> {
+                        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player"); int n = IntegerArgumentType.getInteger(ctx, "amount");
+                        for (GameProfile gp : profiles) PermadeathManager.addLives(ctx.getSource().getServer(), gp, n);
+                        ok(ctx, "Added lives for " + profiles.size() + " player(s)."); return profiles.size();
+                    }))))));
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> stageCommand() {
@@ -127,7 +109,7 @@ public final class DifficultyCommand {
                         .then(Commands.argument("indice", IntegerArgumentType.integer(0))
                                 .executes(ctx -> showStageInfo(ctx, IntegerArgumentType.getInteger(ctx, "indice")))
                                 .then(Commands.argument("campo", StringArgumentType.word())
-                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("nombre", "descripcion", "dia", "color", "vida", "danio", "velocidad", "extra", "vidaJugador", "regeneracion", "dificultad", "mecanicas", "criaturas", "eventos"), b))
+                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("name", "description", "day", "color", "health", "damage", "speed", "extra", "playerHealth", "regeneration", "difficulty", "mechanics", "creatures", "events"), b))
                                         .then(Commands.argument("valor", StringArgumentType.word())
                                                 .executes(DifficultyCommand::editLevel)))));
     }
@@ -168,26 +150,16 @@ public final class DifficultyCommand {
         }
         LevelConfig l = levels.get(index);
         MutableComponent msg = Component.literal("=== Etapa " + (index + 1) + ": " + l.name + " ===\n").withStyle(ChatFormatting.GOLD);
-        msg.append(Component.literal("Descripción: " + l.description + "\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Día de inicio: " + l.startDay + " · Color: " + l.color + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Description: " + l.description + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Start day: " + l.startDay + " · Color: " + l.color + "\n").withStyle(ChatFormatting.GRAY));
         msg.append(Component.literal(String.format(Locale.ROOT, "Vida x%.2f · Daño x%.2f · Velocidad x%.2f · Extra %d%%\n",
                 l.mobHealthMultiplier, l.mobDamageMultiplier, l.mobSpeedMultiplier, Math.round(l.extraMobChance * 100))).withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Vida máxima jugador: " + l.playerMaxHealth + " · Regeneración: " + onOff(l.naturalRegeneration) + "\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Dificultad: " + (l.worldDifficulty == null || l.worldDifficulty.isBlank() ? "sin cambios" : l.worldDifficulty) + "\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Mecánicas: " + String.join(", ", l.unlockedMechanics) + "\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Criaturas: " + String.join(", ", l.unlockedCreatures) + "\n").withStyle(ChatFormatting.GRAY));
-        msg.append(Component.literal("Eventos: " + String.join(", ", l.unlockedEvents)).withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Player max health: " + l.playerMaxHealth + " · Regeneration: " + onOff(l.naturalRegeneration) + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Difficulty: " + (l.worldDifficulty == null || l.worldDifficulty.isBlank() ? "unchanged" : l.worldDifficulty) + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Mechanics: " + String.join(", ", l.unlockedMechanics) + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Creatures: " + String.join(", ", l.unlockedCreatures) + "\n").withStyle(ChatFormatting.GRAY));
+        msg.append(Component.literal("Events: " + String.join(", ", l.unlockedEvents)).withStyle(ChatFormatting.GRAY));
         ctx.getSource().sendSuccess(() -> msg, false);
-        return 1;
-    }
-
-    private static int reload(CommandContext<CommandSourceStack> ctx) {
-        MinecraftServer server = ctx.getSource().getServer();
-        ConfigManager.load(server);
-        ProgressionManager.refresh(server, true);
-        ok(ctx, "Configuración del mod recargada: " + ConfigManager.levels().size()
-                + " niveles (niveles: " + ConfigManager.levelsSource()
-                + ", general: " + ConfigManager.generalSource() + ").");
         return 1;
     }
 
@@ -265,20 +237,20 @@ public final class DifficultyCommand {
         LevelConfig level = levels.get(index);
         try {
             switch (field) {
-                case "nombre" -> level.name = value.replace('_', ' ');
-                case "descripcion" -> level.description = value.replace('_', ' ');
-                case "dia" -> level.startDay = Math.max(0, Integer.parseInt(value));
+                case "name" -> level.name = value.replace('_', ' ');
+                case "description" -> level.description = value.replace('_', ' ');
+                case "day" -> level.startDay = Math.max(0, Integer.parseInt(value));
                 case "color" -> level.color = value.toUpperCase(Locale.ROOT);
-                case "vida" -> level.mobHealthMultiplier = Math.max(0, Double.parseDouble(value));
-                case "danio" -> level.mobDamageMultiplier = Math.max(0, Double.parseDouble(value));
-                case "velocidad" -> level.mobSpeedMultiplier = Math.max(0, Double.parseDouble(value));
+                case "health" -> level.mobHealthMultiplier = Math.max(0, Double.parseDouble(value));
+                case "damage" -> level.mobDamageMultiplier = Math.max(0, Double.parseDouble(value));
+                case "speed" -> level.mobSpeedMultiplier = Math.max(0, Double.parseDouble(value));
                 case "extra" -> level.extraMobChance = Math.max(0, Math.min(1, Double.parseDouble(value)));
-                case "vidaJugador" -> level.playerMaxHealth = Math.max(2, Integer.parseInt(value));
-                case "regeneracion" -> level.naturalRegeneration = Boolean.parseBoolean(value);
-                case "dificultad" -> level.worldDifficulty = value.equalsIgnoreCase("ninguna") ? "" : value.toUpperCase(Locale.ROOT);
-                case "mecanicas" -> level.unlockedMechanics = parseIds(value);
-                case "criaturas" -> level.unlockedCreatures = parseIds(value);
-                case "eventos" -> level.unlockedEvents = parseIds(value);
+                case "playerHealth" -> level.playerMaxHealth = Math.max(2, Integer.parseInt(value));
+                case "regeneration" -> level.naturalRegeneration = Boolean.parseBoolean(value);
+                case "difficulty" -> level.worldDifficulty = value.equalsIgnoreCase("none") ? "" : value.toUpperCase(Locale.ROOT);
+                case "mechanics" -> level.unlockedMechanics = parseIds(value);
+                case "creatures" -> level.unlockedCreatures = parseIds(value);
+                case "events" -> level.unlockedEvents = parseIds(value);
                 default -> {
                     ctx.getSource().sendFailure(Component.literal("Campo de nivel desconocido."));
                     return 0;
@@ -337,12 +309,17 @@ public final class DifficultyCommand {
     private static int levels(CommandContext<CommandSourceStack> ctx) {
         int current = ProgressionManager.currentIndex(ctx.getSource().getServer());
         List<LevelConfig> levels = ConfigManager.levels();
-        MutableComponent msg = Component.literal("=== Niveles de dificultad ===").withStyle(ChatFormatting.GOLD);
-        for (int i = 0; i < levels.size(); i++) {
+        MutableComponent msg = Component.literal("=== Unlocked stages ===").withStyle(ChatFormatting.GOLD);
+        for (int i = 0; i <= current && i < levels.size(); i++) {
             LevelConfig l = ProgressionManager.effectiveLevel(i);
-            msg.append(Component.literal("\n" + (i == current ? "▶ " : "  ") + (i + 1) + ". ").withStyle(ChatFormatting.WHITE))
-                    .append(Component.literal(l.name).withStyle(ProgressionManager.chatColor(l.color)))
-                    .append(Component.literal(" (día " + l.startDay + ")").withStyle(ChatFormatting.GRAY));
+            MutableComponent line = Component.literal("\\n" + (i == current ? "▶ " : "  ") + i + ". ")
+                    .withStyle(ChatFormatting.WHITE).append(Component.literal(l.name).withStyle(ProgressionManager.chatColor(l.color)))
+                    .append(Component.literal(" (day " + l.startDay + ")").withStyle(ChatFormatting.GRAY));
+            if (i < current) {
+                final int stageIndex = i;
+                line.withStyle(style -> style.withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand("/mod stage " + stageIndex)));
+            }
+            msg.append(line);
         }
         ctx.getSource().sendSuccess(() -> msg, false);
         return 1;
