@@ -1,0 +1,71 @@
+package com.nocodecrafter.mi_mod.config;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** general.json: server-wide rules. Field names are the keys of the JSON file. */
+public class GeneralConfig {
+    public String _info = "Configuración general de Mi Mod. Lee LEEME.txt en esta carpeta para la explicación de cada opción. Tras editar usa /dificultad recargar.";
+    public double progressionSpeed = 1.0;
+    public boolean announceLevelChange = true;
+    public boolean showBossBar = true;
+    public List<String> excludedMobs = new ArrayList<>(List.of(
+            "minecraft:ender_dragon", "minecraft:wither", "minecraft:elder_guardian", "minecraft:warden"));
+    public Mechanics mechanics = new Mechanics();
+    public Permadeath permadeath = new Permadeath();
+
+    public static class Mechanics {
+        public static final List<String> NAMES = List.of(
+                "mobHealth", "mobDamage", "mobSpeed", "mobEffects", "extraMobs",
+                "playerMaxHealth", "naturalRegeneration", "worldDifficulty");
+
+        public boolean mobHealth = true;
+        public boolean mobDamage = true;
+        public boolean mobSpeed = true;
+        public boolean mobEffects = true;
+        public boolean extraMobs = true;
+        public boolean playerMaxHealth = true;
+        public boolean naturalRegeneration = true;
+        public boolean worldDifficulty = true;
+
+        public boolean set(String name, boolean value) {
+            switch (name) {
+                case "mobHealth" -> mobHealth = value;
+                case "mobDamage" -> mobDamage = value;
+                case "mobSpeed" -> mobSpeed = value;
+                case "mobEffects" -> mobEffects = value;
+                case "extraMobs" -> extraMobs = value;
+                case "playerMaxHealth" -> playerMaxHealth = value;
+                case "naturalRegeneration" -> naturalRegeneration = value;
+                case "worldDifficulty" -> worldDifficulty = value;
+                default -> { return false; }
+            }
+            return true;
+        }
+
+        public boolean get(String name) {
+            return switch (name) {
+                case "mobHealth" -> mobHealth;
+                case "mobDamage" -> mobDamage;
+                case "mobSpeed" -> mobSpeed;
+                case "mobEffects" -> mobEffects;
+                case "extraMobs" -> extraMobs;
+                case "playerMaxHealth" -> playerMaxHealth;
+                case "naturalRegeneration" -> naturalRegeneration;
+                case "worldDifficulty" -> worldDifficulty;
+                default -> false;
+            };
+        }
+    }
+
+    public static class Permadeath {
+        public boolean enabled = false;
+        public String mode = "SPECTATOR";
+        public int livesPerPlayer = 1;
+        public int minLevelToActivate = 0;
+        public boolean broadcastDeath = true;
+        public boolean lightningOnDeath = true;
+        public String eliminationMessage = "☠ {player} ha sido eliminado para siempre.";
+        public String lifeLostMessage = "Has perdido una vida. Te quedan {lives}.";
+    }
+}

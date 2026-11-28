@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "mi_mod",
+	"version": "${version}",
+	"name": "Mi Mod",
+	"description": "Built with NoCodeCrafter.",
+	"authors": [
+		"NoCodeCrafter"
+	],
+	"license": "MIT",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"com.nocodecrafter.mi_mod.MiModMod"
+		],
+		"client": [
+			"com.nocodecrafter.mi_mod.client.MiModClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.16.0",
+		"minecraft": "1.21.1",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}

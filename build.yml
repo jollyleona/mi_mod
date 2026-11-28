@@ -1,0 +1,46 @@
+name: Build Minecraft Mod
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build for Minecraft 1.21.1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build mod
+        run: ./gradlew --no-daemon clean build
+
+      - name: Show generated JARs
+        run: |
+          echo "JAR files generated:"
+          find build/libs -maxdepth 1 -type f -name '*.jar' -printf '%f\\n' | sort
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi_mod-minecraft-1.21.1
+          path: build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14

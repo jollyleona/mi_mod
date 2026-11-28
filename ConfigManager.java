@@ -1,0 +1,309 @@
+package com.nocodecrafter.mi_mod.config;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.nocodecrafter.mi_mod.MiModMod;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.storage.LevelResource;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Loads config/mi_mod/general.json and levels.json (server config).
+ * A world can override them with <world>/mi_mod/general.json or levels.json (world config, read only).
+ */
+public final class ConfigManager {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static GeneralConfig general = new GeneralConfig();
+    private static List<LevelConfig> levels = LevelsFile.defaults().levels;
+    private static String levelsSource = "global";
+    private static String generalSource = "global";
+    private static Path activeLevelsPath;
+    private static Path activeGeneralPath;
+    private static List<SpecialCreatureConfig> specialCreatures = SpecialCreaturesFile.defaults().creatures;
+    private static Path activeSpecialCreaturesPath;
+
+    private ConfigManager() {}
+
+    public static GeneralConfig general() { return general; }
+    public static List<LevelConfig> levels() { return levels; }
+    public static String levelsSource() { return levelsSource; }
+    public static String generalSource() { return generalSource; }
+    public static List<SpecialCreatureConfig> specialCreatures() { return specialCreatures; }
+
+    public static Path globalDir() {
+        return FabricLoader.getInstance().getConfigDir().resolve(MiModMod.MOD_ID);
+    }
+
+    public static void loadGlobal() {
+        Path dir = globalDir();
+        try {
+            Files.createDirectories(dir);
+        } catch (Exception e) {
+            MiModMod.LOGGER.warn("[mi_mod] could not create config dir: {}", e.toString());
+        }
+        writeReadmeIfMissing(dir.resolve("LEEME.txt"));
+
+        Path generalPath = dir.resolve("general.json");
+        activeGeneralPath = generalPath;
+        GeneralConfig g = read(generalPath, GeneralConfig.class);
+        if (g == null) {
+            g = new GeneralConfig();
+            if (!Files.exists(generalPath)) write(generalPath, g);
+        }
+        general = sanitize(g);
+        generalSource = "global";
+
+        Path levelsPath = dir.resolve("levels.json");
+        activeLevelsPath = levelsPath;
+        LevelsFile lf = read(levelsPath, LevelsFile.class);
+        if (lf == null) {
+            lf = LevelsFile.defaults();
+            if (!Files.exists(levelsPath)) write(levelsPath, lf);
+        }
+        boolean migrateCreatureUnlocks = lf.creatureUnlocksVersion < 1;
+        levels = sanitize(lf);
+        if (migrateCreatureUnlocks) {
+            applyDefaultCreatureUnlocks(levels);
+            saveLevels();
+        }
+        levelsSource = "global";
+
+        Path creaturesPath = dir.resolve("special_creatures.json");
+        activeSpecialCreaturesPath = creaturesPath;
+        SpecialCreaturesFile creaturesFile = read(creaturesPath, SpecialCreaturesFile.class);
+        if (creaturesFile == null) {
+            creaturesFile = SpecialCreaturesFile.defaults();
+            if (!Files.exists(creaturesPath)) write(creaturesPath, creaturesFile);
+        }
+        specialCreatures = sanitizeCreatures(creaturesFile);
+    }
+
+    /** Global config plus per-world overrides. */
+    public static void load(MinecraftServer server) {
+        loadGlobal();
+        Path worldDir = server.getWorldPath(LevelResource.ROOT).resolve(MiModMod.MOD_ID);
+        Path wg = worldDir.resolve("general.json");
+        if (Files.exists(wg)) {
+            GeneralConfig g = read(wg, GeneralConfig.class);
+            if (g != null) {
+                general = sanitize(g);
+                generalSource = "mundo";
+                activeGeneralPath = wg;
+            }
+        }
+        Path wc = worldDir.resolve("special_creatures.json");
+        if (Files.exists(wc)) {
+            SpecialCreaturesFile cf = read(wc, SpecialCreaturesFile.class);
+            if (cf != null) { specialCreatures = sanitizeCreatures(cf); activeSpecialCreaturesPath = wc; }
+        }
+        Path wl = worldDir.resolve("levels.json");
+        if (Files.exists(wl)) {
+            LevelsFile lf = read(wl, LevelsFile.class);
+            if (lf != null) {
+                boolean migrateCreatureUnlocks = lf.creatureUnlocksVersion < 1;
+                levels = sanitize(lf);
+                levelsSource = "mundo";
+                activeLevelsPath = wl;
+                if (migrateCreatureUnlocks) {
+                    applyDefaultCreatureUnlocks(levels);
+                    saveLevels();
+                }
+            }
+        }
+        MiModMod.LOGGER.info("[mi_mod] config loaded: {} levels ({}), general ({})", levels.size(), levelsSource, generalSource);
+    }
+
+    /** Saves the in-memory general config to the global file (used by admin commands). */
+    public static void saveGeneral() {
+        if (activeGeneralPath == null) activeGeneralPath = globalDir().resolve("general.json");
+        write(activeGeneralPath, general);
+    }
+
+    public static void saveSpecialCreatures() {
+        if (activeSpecialCreaturesPath == null) activeSpecialCreaturesPath = globalDir().resolve("special_creatures.json");
+        SpecialCreaturesFile file = new SpecialCreaturesFile();
+        file.creatures = new ArrayList<>(specialCreatures);
+        write(activeSpecialCreaturesPath, file);
+    }
+
+    private static void applyDefaultCreatureUnlocks(List<LevelConfig> levels) {
+        for (LevelConfig level : levels) {
+            if (!level.unlockedCreatures.isEmpty()) continue;
+            if (level.startDay >= 40) level.unlockedCreatures.add("frenzied");
+            else if (level.startDay >= 25) level.unlockedCreatures.addAll(List.of("armored", "infected"));
+            else if (level.startDay >= 10) level.unlockedCreatures.add("stalker");
+        }
+    }
+
+    private static List<SpecialCreatureConfig> sanitizeCreatures(SpecialCreaturesFile file) {
+        List<SpecialCreatureConfig> result = new ArrayList<>();
+        if (file.creatures != null) for (SpecialCreatureConfig c : file.creatures) {
+            if (c == null || c.id == null || c.id.isBlank()) continue;
+            if (c.displayName == null) c.displayName = c.id;
+            if (c.baseEntities == null) c.baseEntities = new ArrayList<>();
+            if (c.effects == null) c.effects = new ArrayList<>();
+            if (c.ability == null) c.ability = "none";
+            c.weight = Math.max(0.0, c.weight);
+            c.healthMultiplier = Math.max(0.1, c.healthMultiplier);
+            c.damageMultiplier = Math.max(0.1, c.damageMultiplier);
+            c.speedMultiplier = Math.max(0.1, c.speedMultiplier);
+            c.knockbackResistance = Math.max(0.0, Math.min(1.0, c.knockbackResistance));
+            result.add(c);
+        }
+        return result.isEmpty() ? SpecialCreaturesFile.defaults().creatures : List.copyOf(result);
+    }
+
+    /** Saves levels to the same file from which the active server configuration was loaded. */
+    public static void saveLevels() {
+        if (activeLevelsPath == null) activeLevelsPath = globalDir().resolve("levels.json");
+        LevelsFile file = new LevelsFile();
+        file.levels = new ArrayList<>(levels);
+        levels = sanitize(file);
+        file.levels = new ArrayList<>(levels);
+        write(activeLevelsPath, file);
+    }
+
+    private static GeneralConfig sanitize(GeneralConfig g) {
+        if (g.mechanics == null) g.mechanics = new GeneralConfig.Mechanics();
+        if (g.permadeath == null) g.permadeath = new GeneralConfig.Permadeath();
+        if (g.excludedMobs == null) g.excludedMobs = new ArrayList<>();
+        if (g.progressionSpeed < 0) g.progressionSpeed = 0;
+        if (g.permadeath.livesPerPlayer < 1) g.permadeath.livesPerPlayer = 1;
+        if (g.permadeath.mode == null) g.permadeath.mode = "SPECTATOR";
+        if (g.permadeath.eliminationMessage == null) g.permadeath.eliminationMessage = "{player} ha sido eliminado.";
+        if (g.permadeath.lifeLostMessage == null) g.permadeath.lifeLostMessage = "Te quedan {lives} vidas.";
+        return g;
+    }
+
+    private static List<LevelConfig> sanitize(LevelsFile lf) {
+        List<LevelConfig> list = new ArrayList<>();
+        if (lf.levels != null) {
+            for (LevelConfig l : lf.levels) {
+                if (l == null) continue;
+                if (l.name == null) l.name = "Nivel " + (list.size() + 1);
+                if (l.description == null) l.description = "";
+                if (l.color == null) l.color = "WHITE";
+                if (l.worldDifficulty == null) l.worldDifficulty = "";
+                if (l.mobEffects == null) l.mobEffects = new ArrayList<>();
+                if (l.unlockedMechanics == null) l.unlockedMechanics = new ArrayList<>();
+                if (l.unlockedCreatures == null) l.unlockedCreatures = new ArrayList<>();
+                if (l.unlockedEvents == null) l.unlockedEvents = new ArrayList<>();
+                if (l.startDay < 0) l.startDay = 0;
+                list.add(l);
+            }
+        }
+        if (list.isEmpty()) {
+            MiModMod.LOGGER.warn("[mi_mod] levels.json has no levels, using defaults");
+            list = LevelsFile.defaults().levels;
+        }
+        list.sort(Comparator.comparingInt(l -> l.startDay));
+        return List.copyOf(list);
+    }
+
+    private static <T> T read(Path path, Class<T> cls) {
+        if (!Files.exists(path)) return null;
+        try {
+            T value = GSON.fromJson(Files.readString(path, StandardCharsets.UTF_8), cls);
+            if (value == null) throw new IllegalStateException("empty file");
+            return value;
+        } catch (Exception e) {
+            MiModMod.LOGGER.warn("[mi_mod] could not read {} ({}), using defaults", path.getFileName(), e.getMessage());
+            return null;
+        }
+    }
+
+    private static void write(Path path, Object value) {
+        try {
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, GSON.toJson(value), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            MiModMod.LOGGER.warn("[mi_mod] could not write {}: {}", path.getFileName(), e.toString());
+        }
+    }
+
+    private static void writeReadmeIfMissing(Path path) {
+        if (Files.exists(path)) return;
+        String text = """
+                MI MOD - DIFICULTAD PROGRESIVA
+                ==============================
+                Archivos de esta carpeta (configuración del SERVIDOR, válida para todos sus mundos):
+                  general.json  -> reglas globales, mecánicas activas y Permadeath
+                  levels.json   -> lista de niveles de dificultad
+
+                Configuración específica de un MUNDO: copia general.json y/o levels.json a
+                  <carpeta del mundo>/mi_mod/
+                y ese mundo usará esas copias en lugar de las de aquí.
+
+                Tras editar, usa /dificultad recargar (o reinicia el mundo).
+
+                general.json
+                ------------
+                progressionSpeed     Multiplicador de velocidad de los días (1.0 normal, 2.0 = cada día cuenta doble).
+                announceLevelChange  Muestra título y mensaje al subir de nivel.
+                showBossBar          Barra superior con el nivel y el día (cada jugador puede ocultarla con /dificultad hud).
+                excludedMobs         Mobs a los que nunca se aplican cambios (ids como "minecraft:warden").
+                mechanics            Interruptores de cada mecánica (true/false):
+                  mobHealth            Multiplica la vida de los monstruos.
+                  mobDamage            Multiplica el daño cuerpo a cuerpo de los monstruos.
+                  mobSpeed             Multiplica la velocidad de los monstruos.
+                  mobEffects           Efectos permanentes en los monstruos.
+                  extraMobs            Probabilidad de que aparezca un monstruo extra junto a otro.
+                  playerMaxHealth      Vida máxima de los jugadores según el nivel.
+                  naturalRegeneration  Controla la regla de regeneración natural.
+                  worldDifficulty      Cambia la dificultad del mundo (PEACEFUL, EASY, NORMAL, HARD).
+                permadeath
+                  enabled              true/false. Desactivado no afecta al resto del mod.
+                  mode                 SPECTATOR (el eliminado pasa a espectador) o BAN (expulsado y vetado;
+                                       en un mundo individual se usa SPECTATOR).
+                  livesPerPlayer       Vidas antes de ser eliminado.
+                  minLevelToActivate   Índice del nivel (0 = primero) desde el que cuentan las muertes.
+                  broadcastDeath       Anuncia la eliminación a todos.
+                  lightningOnDeath     Rayo decorativo al morir.
+                  eliminationMessage   Texto; {player} se sustituye por el nombre.
+                  lifeLostMessage      Texto; {lives} se sustituye por las vidas restantes.
+
+                levels.json
+                -----------
+                Cada entrada de "levels" es un nivel. Puedes añadir o quitar los que quieras.
+                  name                 Nombre del nivel.
+                  description          Texto que se muestra al alcanzarlo.
+                  startDay             Día en que empieza (se ordenan solos).
+                  color                Color de la barra: PINK, BLUE, RED, GREEN, YELLOW, PURPLE, WHITE.
+                  mobHealthMultiplier  Ej. 1.5 = +50 % de vida.
+                  mobDamageMultiplier  Ej. 2.0 = doble de daño.
+                  mobSpeedMultiplier   Ej. 1.1 = +10 % de velocidad.
+                  extraMobChance       0.0 a 1.0, probabilidad de un monstruo extra.
+                  mobEffects           Lista de {"effect": "minecraft:strength", "amplifier": 0}.
+                  playerMaxHealth      Vida máxima de los jugadores (20 = 10 corazones).
+                  naturalRegeneration  true/false.
+                  worldDifficulty      "" (no cambiar), EASY, NORMAL o HARD.
+                  unlockedMechanics    Identificadores de mecánicas nuevas que se desbloquean aquí.
+                  unlockedCreatures    Identificadores de criaturas o familias que se desbloquean aquí.
+                  unlockedEvents       Identificadores de eventos que se desbloquean aquí.
+
+                ACUMULACIÓN:
+                  Los multiplicadores son valores finales (no se multiplican entre niveles).
+                  Se conserva el mayor multiplicador y la mayor probabilidad extra alcanzados.
+                  Los efectos se acumulan; si se repite uno, prevalece su amplificador más alto.
+                  La vida máxima del jugador conserva el valor más bajo alcanzado.
+                  La regeneración natural permanece desactivada si algún nivel anterior la desactiva.
+                  Los desbloqueos de mecánicas, criaturas y eventos se conservan en niveles posteriores.
+
+                Comandos: /dificultad info | niveles | hud
+                Administrador: /dificultad recargar | dia <n> | velocidad <x> | mecanica <nombre> <true/false>
+                               /dificultad permadeath on|off|vidas <n>|modo <SPECTATOR/BAN> | revivir <jugador>
+                """;
+        try {
+            Files.writeString(path, text, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            MiModMod.LOGGER.warn("[mi_mod] could not write LEEME.txt: {}", e.toString());
+        }
+    }
+}

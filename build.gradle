@@ -1,0 +1,66 @@
+// NoCodeCrafter template: Fabric (Mojang mappings). Versions come from gradle.properties, rendered per project.
+// This file is owned by the template; projects only carry src/.
+plugins {
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+repositories {
+	// Loom adds the Fabric and Minecraft repositories automatically.
+}
+
+loom {
+	mods {
+		"mi_mod" {
+			sourceSet sourceSets.main
+		}
+	}
+	runs {
+		server {
+			// Headless, with a tiny flat world. The worker writes run/eula.txt and run/server.properties.
+			programArgs "--nogui"
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+def javaRelease = project.java_version.toInteger()
+def javaToolchain = project.java_toolchain.toInteger()
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = javaRelease
+	it.options.encoding = "UTF-8"
+}
+
+java {
+	toolchain {
+		languageVersion = JavaLanguageVersion.of(javaToolchain)
+	}
+}
+
+jar {
+	def baseName = project.archives_base_name
+	from("LICENSE") {
+		rename { "${it}_${baseName}" }
+	}
+}
