@@ -10,6 +10,6 @@ public final class MiModClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientPlayNetworking.registerGlobalReceiver(StageEditorPayload.TYPE, (payload, context) ->
                 context.client().execute(() -> context.client().setScreen(
-                        new DifficultyConfigScreen(payload.selectedIndex(), payload.levelsJson()))));
+                        new DifficultyConfigScreen(payload.selectedIndex(), payload.levelsJson(), payload.blockedSpawnsJson()))));
     }
 }
