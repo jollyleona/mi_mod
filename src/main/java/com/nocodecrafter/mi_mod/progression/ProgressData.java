@@ -25,6 +25,7 @@ public class ProgressData extends SavedData {
     public String progressionClock = "days";
     public int manualLevelIndex = 0;
     public final Map<UUID, Integer> deaths = new HashMap<>();
+    public final Map<UUID, Integer> lifeOverrides = new HashMap<>();
     public final Set<UUID> eliminated = new HashSet<>();
     public final Set<UUID> hudHidden = new HashSet<>();
 
@@ -46,6 +47,8 @@ public class ProgressData extends SavedData {
             } catch (IllegalArgumentException ignored) {
             }
         }
+        CompoundTag overrides = tag.getCompound("lifeOverrides");
+        for (String key : overrides.getAllKeys()) { try { d.lifeOverrides.put(UUID.fromString(key), overrides.getInt(key)); } catch (IllegalArgumentException ignored) {} }
         readSet(tag.getList("eliminated", Tag.TAG_STRING), d.eliminated);
         readSet(tag.getList("hudHidden", Tag.TAG_STRING), d.hudHidden);
         return d;
@@ -76,6 +79,9 @@ public class ProgressData extends SavedData {
         CompoundTag deathsTag = new CompoundTag();
         deaths.forEach((id, n) -> deathsTag.putInt(id.toString(), n));
         tag.put("deaths", deathsTag);
+        CompoundTag overridesTag = new CompoundTag();
+        lifeOverrides.forEach((id, n) -> overridesTag.putInt(id.toString(), n));
+        tag.put("lifeOverrides", overridesTag);
         tag.put("eliminated", writeSet(eliminated));
         tag.put("hudHidden", writeSet(hudHidden));
         return tag;
