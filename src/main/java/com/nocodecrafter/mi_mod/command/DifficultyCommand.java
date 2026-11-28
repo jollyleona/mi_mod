@@ -29,15 +29,20 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** /dm: info for everyone, administration for operators. */
+/** /mod: public player commands; /dm: operator-only administration. */
 public final class DifficultyCommand {
     private DifficultyCommand() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        d.register(Commands.literal("dm")
+        // Public commands for regular players: read progression status and toggle their own HUD.
+        d.register(Commands.literal("mod")
                 .executes(DifficultyCommand::info)
                 .then(Commands.literal("info").executes(DifficultyCommand::info))
                 .then(Commands.literal("niveles").executes(DifficultyCommand::levels))
+                .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud)));
+
+        // Administrative command tree: every /dm subcommand requires operator permission.
+        d.register(Commands.literal("dm").requires(s -> s.hasPermission(2))
                 .then(Commands.literal("cantidad").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("n", IntegerArgumentType.integer(1, 20))
                                 .executes(DifficultyCommand::resizeLevels)))
@@ -46,7 +51,6 @@ public final class DifficultyCommand {
                                 .then(Commands.argument("campo", StringArgumentType.word())
                                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("nombre", "descripcion", "dia", "color", "vida", "danio", "velocidad", "extra", "vidaJugador", "regeneracion", "dificultad", "mecanicas", "criaturas", "eventos"), b))
                                         .then(Commands.argument("valor", StringArgumentType.word()).executes(DifficultyCommand::editLevel)))))
-                .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud))
                 .then(Commands.literal("recargar").requires(s -> s.hasPermission(2)).executes(ctx -> {
                     MinecraftServer server = ctx.getSource().getServer();
                     ConfigManager.load(server);
