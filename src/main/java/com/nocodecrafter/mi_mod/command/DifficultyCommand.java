@@ -7,6 +7,7 @@ import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
+import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.config.LevelConfig;
 import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
 import com.nocodecrafter.mi_mod.progression.ProgressData;
@@ -18,6 +19,7 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.GameProfileArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Collection;
