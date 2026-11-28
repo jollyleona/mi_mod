@@ -34,49 +34,21 @@ public final class DifficultyCommand {
     private DifficultyCommand() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        // Public commands for regular players: read progression status and toggle their own HUD.
         d.register(Commands.literal("mod")
                 .then(Commands.literal("stage").executes(DifficultyCommand::levels))
                 .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud)));
 
-        // Administrative command tree: every /dm subcommand requires operator permission.
         d.register(Commands.literal("dm").requires(s -> s.hasPermission(2))
-                .then(Commands.literal("stage").requires(s -> s.hasPermission(2))
-                        .then(Commands.literal("info").executes(ctx -> showStageInfo(ctx, ProgressionManager.currentIndex(ctx.getSource().getServer())))
-                                .then(Commands.argument("indice", IntegerArgumentType.integer(0))
-                                        .executes(ctx -> showStageInfo(ctx, IntegerArgumentType.getInteger(ctx, "indice")))))
-                        .then(Commands.literal("set")
-                                .then(Commands.argument("indice", IntegerArgumentType.integer(0))
-                                        .executes(DifficultyCommand::setStage)))
-                        .then(Commands.literal("timelapse")
-                                .then(Commands.literal("manual").executes(ctx -> setTimelapse(ctx, false, "days")))
-                                .then(Commands.literal("automatic")
-                                        .then(Commands.argument("clock", StringArgumentType.word())
-                                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("days", "worldtime"), b))
-                                                .executes(ctx -> {
-                                                    String clock = StringArgumentType.getString(ctx, "clock").toLowerCase(Locale.ROOT);
-                                                    if (!clock.equals("days") && !clock.equals("worldtime")) {
-                                                        ctx.getSource().sendFailure(Component.literal("Opciones válidas: days, worldtime"));
-                                                        return 0;
-                                                    }
-                                                    return setTimelapse(ctx, true, clock);
-                                                })))))
-                        .then(Commands.literal("settings")
-                                .then(Commands.argument("indice", IntegerArgumentType.integer(0))
-                                        .executes(ctx -> showStageInfo(ctx, IntegerArgumentType.getInteger(ctx, "indice")))
-                                        .then(Commands.argument("campo", StringArgumentType.word())
-                                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("nombre", "descripcion", "dia", "color", "vida", "danio", "velocidad", "extra", "vidaJugador", "regeneracion", "dificultad", "mecanicas", "criaturas", "eventos"), b))
-                                                .then(Commands.argument("valor", StringArgumentType.word()).executes(DifficultyCommand::editLevel))))))
-                .then(Commands.literal("recargar").requires(s -> s.hasPermission(2)).executes(DifficultyCommand::reload))
-                .then(Commands.literal("reload").requires(s -> s.hasPermission(2)).executes(DifficultyCommand::reload))
-                .then(Commands.literal("dia").requires(s -> s.hasPermission(2))
-                        .then(Commands.argument("dia", LongArgumentType.longArg(0)).executes(ctx -> {
-                            long day = LongArgumentType.getLong(ctx, "dia");
-                            ProgressionManager.setDay(ctx.getSource().getServer(), day);
-                            ok(ctx, "Día de progresión fijado en " + day + ".");
-                            return 1;
-                        })))
-                .then(Commands.literal("mecanica").requires(s -> s.hasPermission(2))
+                .then(stageCommand())
+                .then(Commands.literal("recargar").executes(DifficultyCommand::reload))
+                .then(Commands.literal("reload").executes(DifficultyCommand::reload))
+                .then(Commands.literal("dia").then(Commands.argument("dia", LongArgumentType.longArg(0)).executes(ctx -> {
+                    long day = LongArgumentType.getLong(ctx, "dia");
+                    ProgressionManager.setDay(ctx.getSource().getServer(), day);
+                    ok(ctx, "Día de progresión fijado en " + day + ".");
+                    return 1;
+                })))
+                .then(Commands.literal("mecanica")
                         .then(Commands.argument("nombre", StringArgumentType.word())
                                 .suggests((ctx, b) -> SharedSuggestionProvider.suggest(GeneralConfig.Mechanics.NAMES, b))
                                 .executes(ctx -> {
@@ -94,30 +66,32 @@ public final class DifficultyCommand {
                                     ok(ctx, "Mecánica " + name + ": " + onOff(v) + " (guardado en general.json).");
                                     return 1;
                                 }))))
-                .then(Commands.literal("permadeath").requires(s -> s.hasPermission(2))
+                .then(Commands.literal("permadeath")
                         .then(Commands.literal("on").executes(ctx -> setPermadeath(ctx, true)))
                         .then(Commands.literal("off").executes(ctx -> setPermadeath(ctx, false)))
-                        .then(Commands.literal("vidas").then(Commands.argument("n", IntegerArgumentType.integer(1, 1000)).executes(ctx -> {
-                            int n = IntegerArgumentType.getInteger(ctx, "n");
-                            ConfigManager.general().permadeath.livesPerPlayer = n;
-                            ConfigManager.saveGeneral();
-                            ok(ctx, "Vidas por jugador: " + n + ".");
-                            return 1;
-                        })))
-                        .then(Commands.literal("modo").then(Commands.argument("modo", StringArgumentType.word())
-                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("SPECTATOR", "BAN"), b))
-                                .executes(ctx -> {
-                                    String mode = StringArgumentType.getString(ctx, "modo").toUpperCase(Locale.ROOT);
-                                    if (!mode.equals("SPECTATOR") && !mode.equals("BAN")) {
-                                        ctx.getSource().sendFailure(Component.literal("Modos válidos: SPECTATOR, BAN"));
-                                        return 0;
-                                    }
-                                    ConfigManager.general().permadeath.mode = mode;
+                        .then(Commands.literal("vidas")
+                                .then(Commands.argument("n", IntegerArgumentType.integer(1, 1000)).executes(ctx -> {
+                                    int n = IntegerArgumentType.getInteger(ctx, "n");
+                                    ConfigManager.general().permadeath.livesPerPlayer = n;
                                     ConfigManager.saveGeneral();
-                                    ok(ctx, "Modo de Permadeath: " + mode + ".");
+                                    ok(ctx, "Vidas por jugador: " + n + ".");
                                     return 1;
-                                }))))
-                .then(Commands.literal("revivir").requires(s -> s.hasPermission(2))
+                                })))
+                        .then(Commands.literal("modo")
+                                .then(Commands.argument("modo", StringArgumentType.word())
+                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("SPECTATOR", "BAN"), b))
+                                        .executes(ctx -> {
+                                            String mode = StringArgumentType.getString(ctx, "modo").toUpperCase(Locale.ROOT);
+                                            if (!mode.equals("SPECTATOR") && !mode.equals("BAN")) {
+                                                ctx.getSource().sendFailure(Component.literal("Modos válidos: SPECTATOR, BAN"));
+                                                return 0;
+                                            }
+                                            ConfigManager.general().permadeath.mode = mode;
+                                            ConfigManager.saveGeneral();
+                                            ok(ctx, "Modo de Permadeath: " + mode + ".");
+                                            return 1;
+                                        }))))
+                .then(Commands.literal("revivir")
                         .then(Commands.argument("jugadores", GameProfileArgument.gameProfile()).executes(ctx -> {
                             Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "jugadores");
                             for (GameProfile gp : profiles) PermadeathManager.revive(ctx.getSource().getServer(), gp);
@@ -126,7 +100,37 @@ public final class DifficultyCommand {
                         }))));
     }
 
-
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> stageCommand() {
+        return Commands.literal("stage").requires(s -> s.hasPermission(2))
+                .then(Commands.literal("info")
+                        .executes(ctx -> showStageInfo(ctx, ProgressionManager.currentIndex(ctx.getSource().getServer())))
+                        .then(Commands.argument("indice", IntegerArgumentType.integer(0))
+                                .executes(ctx -> showStageInfo(ctx, IntegerArgumentType.getInteger(ctx, "indice")))))
+                .then(Commands.literal("set")
+                        .then(Commands.argument("indice", IntegerArgumentType.integer(0))
+                                .executes(DifficultyCommand::setStage)))
+                .then(Commands.literal("timelapse")
+                        .then(Commands.literal("manual")
+                                .executes(ctx -> setTimelapse(ctx, false, "days")))
+                        .then(Commands.literal("automatic")
+                                .then(Commands.argument("clock", StringArgumentType.word())
+                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("days", "worldtime"), b))
+                                        .executes(ctx -> {
+                                            String clock = StringArgumentType.getString(ctx, "clock").toLowerCase(Locale.ROOT);
+                                            if (!clock.equals("days") && !clock.equals("worldtime")) {
+                                                ctx.getSource().sendFailure(Component.literal("Opciones válidas: days, worldtime"));
+                                                return 0;
+                                            }
+                                            return setTimelapse(ctx, true, clock);
+                                        }))))
+                .then(Commands.literal("settings")
+                        .then(Commands.argument("indice", IntegerArgumentType.integer(0))
+                                .executes(ctx -> showStageInfo(ctx, IntegerArgumentType.getInteger(ctx, "indice")))
+                                .then(Commands.argument("campo", StringArgumentType.word())
+                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("nombre", "descripcion", "dia", "color", "vida", "danio", "velocidad", "extra", "vidaJugador", "regeneracion", "dificultad", "mecanicas", "criaturas", "eventos"), b))
+                                        .then(Commands.argument("valor", StringArgumentType.word())
+                                                .executes(DifficultyCommand::editLevel)))));
+    }
 
     private static int setStage(CommandContext<CommandSourceStack> ctx) {
         int index = IntegerArgumentType.getInteger(ctx, "indice");
