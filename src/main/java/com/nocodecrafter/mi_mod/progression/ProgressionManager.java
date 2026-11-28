@@ -58,11 +58,20 @@ public final class ProgressionManager {
     /** Day number with the speed multiplier, without the admin offset. */
     public static long baseDay(MinecraftServer server) {
         double speed = ConfigManager.general().progressionSpeed;
-        return (long) Math.floor(server.overworld().getDayTime() / 24000.0 * speed);
+        long ticks = ConfigManagerClock.useWorldTime(server) ? server.overworld().getGameTime() : server.overworld().getDayTime();
+        return (long) Math.floor(ticks / 24000.0 * speed);
     }
 
     public static long currentDay(MinecraftServer server) {
         return Math.max(0, baseDay(server) + ProgressData.get(server).dayOffset);
+    }
+
+    public static int currentIndex(MinecraftServer server) {
+        ProgressData data = ProgressData.get(server);
+        if (!data.automaticProgression) {
+            return Math.max(0, Math.min(data.manualLevelIndex, ConfigManager.levels().size() - 1));
+        }
+        return levelIndexForDay(currentDay(server));
     }
 
     public static int levelIndexForDay(long day) {
@@ -72,10 +81,6 @@ public final class ProgressionManager {
             if (levels.get(i).startDay <= day) idx = i;
         }
         return idx;
-    }
-
-    public static int currentIndex(MinecraftServer server) {
-        return levelIndexForDay(currentDay(server));
     }
 
     public static LevelConfig currentLevel(MinecraftServer server) {
@@ -185,7 +190,7 @@ public final class ProgressionManager {
     public static void refresh(MinecraftServer server, boolean force) {
         ProgressData data = ProgressData.get(server);
         long day = currentDay(server);
-        int idx = levelIndexForDay(day);
+        int idx = currentIndex(server);
         LevelConfig lvl = effectiveLevel(idx);
         if (idx != data.lastLevel || force) {
             boolean announce = data.lastLevel != -1 && idx != data.lastLevel && ConfigManager.general().announceLevelChange;
