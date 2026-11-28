@@ -329,7 +329,7 @@ public final class DifficultyCommand {
                     .append(Component.literal(" (day " + l.startDay + ")").withStyle(ChatFormatting.GRAY));
             if (i < current) {
                 final int stageIndex = i;
-                line.withStyle(style -> style.withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand("/mod stage " + stageIndex)));
+                line.withStyle(style -> style.withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.RUN_COMMAND, "/mod stage " + stageIndex)));
             }
             msg.append(line);
         }
