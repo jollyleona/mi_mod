@@ -65,7 +65,7 @@ public final class DifficultyCommand {
                 .then(Commands.literal("permadeath")
                     .then(Commands.literal("on").executes(ctx -> setPermadeath(ctx, true)))
                     .then(Commands.literal("off").executes(ctx -> setPermadeath(ctx, false)))
-                    .then(Commands.literal("lifes").then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000)).executes(ctx -> {
+                    .then(Commands.literal("lives").then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000)).executes(ctx -> {
                         int n = IntegerArgumentType.getInteger(ctx, "amount"); ConfigManager.general().permadeath.livesPerPlayer = n;
                         ConfigManager.saveGeneral(); ok(ctx, "Default lives per player: " + n + "."); return 1;
                     })))
