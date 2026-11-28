@@ -51,14 +51,8 @@ public final class DifficultyCommand {
                                 .then(Commands.argument("campo", StringArgumentType.word())
                                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("nombre", "descripcion", "dia", "color", "vida", "danio", "velocidad", "extra", "vidaJugador", "regeneracion", "dificultad", "mecanicas", "criaturas", "eventos"), b))
                                         .then(Commands.argument("valor", StringArgumentType.word()).executes(DifficultyCommand::editLevel)))))
-                .then(Commands.literal("recargar").requires(s -> s.hasPermission(2)).executes(ctx -> {
-                    MinecraftServer server = ctx.getSource().getServer();
-                    ConfigManager.load(server);
-                    ProgressionManager.refresh(server, true);
-                    ok(ctx, "Configuración recargada: " + ConfigManager.levels().size() + " niveles (niveles: "
-                            + ConfigManager.levelsSource() + ", general: " + ConfigManager.generalSource() + ").");
-                    return 1;
-                }))
+                .then(Commands.literal("recargar").requires(s -> s.hasPermission(2)).executes(DifficultyCommand::reload))
+                .then(Commands.literal("reload").requires(s -> s.hasPermission(2)).executes(DifficultyCommand::reload))
                 .then(Commands.literal("dia").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("dia", LongArgumentType.longArg(0)).executes(ctx -> {
                             long day = LongArgumentType.getLong(ctx, "dia");
@@ -123,6 +117,16 @@ public final class DifficultyCommand {
                         }))));
     }
 
+
+    private static int reload(CommandContext<CommandSourceStack> ctx) {
+        MinecraftServer server = ctx.getSource().getServer();
+        ConfigManager.load(server);
+        ProgressionManager.refresh(server, true);
+        ok(ctx, "Configuración del mod recargada: " + ConfigManager.levels().size()
+                + " niveles (niveles: " + ConfigManager.levelsSource()
+                + ", general: " + ConfigManager.generalSource() + ").");
+        return 1;
+    }
 
     private static int resizeLevels(CommandContext<CommandSourceStack> ctx) {
         int requested = IntegerArgumentType.getInteger(ctx, "n");
