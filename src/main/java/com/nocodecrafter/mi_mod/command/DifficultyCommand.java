@@ -29,12 +29,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
-/** /dificultad: info for everyone, administration for operators. */
+/** /dm: info for everyone, administration for operators. */
 public final class DifficultyCommand {
     private DifficultyCommand() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        d.register(Commands.literal("dificultad")
+        d.register(Commands.literal("dm")
                 .executes(DifficultyCommand::info)
                 .then(Commands.literal("info").executes(DifficultyCommand::info))
                 .then(Commands.literal("niveles").executes(DifficultyCommand::levels))
