@@ -51,9 +51,9 @@ public final class DifficultyConfigScreen extends Screen {
             int y = top;
             for (String mechanic : GeneralConfig.Mechanics.NAMES) {
                 final String id = mechanic;
-                addRenderableWidget(Button.builder(Component.literal("Activar " + id), b -> send("dificultad mecanica " + id + " true"))
+                addRenderableWidget(Button.builder(Component.literal("Activar " + id), b -> send("dm mecanica " + id + " true"))
                         .bounds(left, y, 185, 20).build());
-                addRenderableWidget(Button.builder(Component.literal("Desactivar " + id), b -> send("dificultad mecanica " + id + " false"))
+                addRenderableWidget(Button.builder(Component.literal("Desactivar " + id), b -> send("dm mecanica " + id + " false"))
                         .bounds(left + 195, y, 185, 20).build());
                 y += 30;
             }
@@ -65,7 +65,7 @@ public final class DifficultyConfigScreen extends Screen {
             stageCount = field(left, top + 35, 120, "Etapas (1-20)");
             addRenderableWidget(Button.builder(Component.literal("Aplicar cantidad"), b -> {
                 String value = stageCount.getValue().trim();
-                if (value.matches("\\d{1,2}")) send("dificultad cantidad " + value);
+                if (value.matches("\\d{1,2}")) send("dm cantidad " + value);
             }).bounds(left, top + 80, 150, 20).build());
         }
         int navY = height - 42;
@@ -116,7 +116,7 @@ public final class DifficultyConfigScreen extends Screen {
         } else {
             value = value.replace(' ', '_');
         }
-        send("dificultad nivel " + selectedLevel + " " + key + " " + value);
+        send("dm nivel " + selectedLevel + " " + key + " " + value);
     }
 
     private void send(String command) {
@@ -130,7 +130,7 @@ public final class DifficultyConfigScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         renderBackground(graphics, mouseX, mouseY, delta);
         graphics.drawCenteredString(font, title, width / 2, 18, 0xFFFFFF);
-        graphics.drawCenteredString(font, Component.literal("Editor de dificultad · Nivel seleccionado: " + (selectedLevel + 1)), width / 2, 38, 0xAAAAAA);
+        graphics.drawCenteredString(font, Component.literal("Editor de dm · Nivel seleccionado: " + (selectedLevel + 1)), width / 2, 38, 0xAAAAAA);
         if (page == 0) {
             graphics.drawString(font, "Rellena solo los campos que quieras cambiar y pulsa Guardar nivel.", width / 2 - 190, 48, 0xCCCCCC);
         } else if (page == 1) {
