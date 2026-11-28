@@ -4,12 +4,16 @@ import com.google.gson.Gson;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.config.LevelConfig;
+import com.nocodecrafter.mi_mod.config.SpecialCreatureConfig;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
 import com.nocodecrafter.mi_mod.progression.ProgressData;
 import com.nocodecrafter.mi_mod.progression.ProgressionManager;
@@ -49,6 +53,8 @@ public final class DifficultyCommand {
                 .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud)));
         d.register(Commands.literal("dm").requires(s -> s.hasPermission(2))
                 .then(stageCommand())
+                .then(mobsCommand())
+                .then(creatureCommand())
                 .then(Commands.literal("day")
                     .then(Commands.literal("set").then(Commands.argument("day", LongArgumentType.longArg(0)).executes(ctx -> {
                         long day = LongArgumentType.getLong(ctx, "day"); ProgressionManager.setDay(ctx.getSource().getServer(), day);
@@ -125,10 +131,126 @@ public final class DifficultyCommand {
                         .executes(ctx -> openStageEditor(ctx, ProgressionManager.currentIndex(ctx.getSource().getServer())))
                         .then(Commands.argument("indice", IntegerArgumentType.integer(0))
                                 .executes(ctx -> openStageEditor(ctx, IntegerArgumentType.getInteger(ctx, "indice")))
+                                .then(Commands.literal("mob")
+                                        .then(Commands.argument("entity", StringArgumentType.word())
+                                                .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
+                                                        .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
+                                                                .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
+                                                                        .executes(DifficultyCommand::editMobOverride))))))
                                 .then(Commands.argument("campo", StringArgumentType.word())
                                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("name", "description", "day", "color", "health", "damage", "speed", "extra", "playerHealth", "regeneration", "difficulty", "mechanics", "creatures", "events"), b))
                                         .then(Commands.argument("valor", StringArgumentType.greedyString())
                                                 .executes(DifficultyCommand::editLevel)))));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> mobsCommand() {
+        return Commands.literal("mobs")
+                .then(Commands.literal("blocked")
+                        .executes(ctx -> {
+                            ok(ctx, "Mobs que NO aparecerán de forma natural: "
+                                    + (ConfigManager.general().disabledMobSpawns.isEmpty() ? "(ninguno)" : String.join(", ", ConfigManager.general().disabledMobSpawns)));
+                            return 1;
+                        })
+                        .then(Commands.argument("ids", StringArgumentType.greedyString()).executes(ctx -> {
+                            String raw = StringArgumentType.getString(ctx, "ids");
+                            List<String> ids = parseIds(raw);
+                            for (String id : ids) {
+                                ResourceLocation key = ResourceLocation.tryParse(id);
+                                if (key == null || BuiltInRegistries.ENTITY_TYPE.getOptional(key).isEmpty()) {
+                                    ctx.getSource().sendFailure(Component.literal("ID de mob desconocido: " + id + ". Usa el formato minecraft:zombie."));
+                                    return 0;
+                                }
+                            }
+                            ConfigManager.general().disabledMobSpawns = ids;
+                            ConfigManager.saveGeneral();
+                            ok(ctx, "Lista guardada. Estos mobs no aparecerán por generación natural tras reiniciar el mundo/servidor. Los que ya existen no se eliminan.");
+                            return 1;
+                        })));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> creatureCommand() {
+        return Commands.literal("creature")
+                .then(Commands.literal("add")
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .then(Commands.argument("baseEntities", StringArgumentType.word())
+                                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0.0, 1.0))
+                                                        .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
+                                                                .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
+                                                                        .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
+                                                                                .then(Commands.argument("ability", StringArgumentType.word())
+                                                                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("none", "infected_aura", "low_health_rage"), b))
+                                                                                        .executes(DifficultyCommand::addSpecialCreature)))))))));
+    }
+
+    private static int editMobOverride(CommandContext<CommandSourceStack> ctx) {
+        int index = IntegerArgumentType.getInteger(ctx, "indice");
+        String entity = StringArgumentType.getString(ctx, "entity");
+        double health = DoubleArgumentType.getDouble(ctx, "health");
+        double damage = DoubleArgumentType.getDouble(ctx, "damage");
+        double speed = DoubleArgumentType.getDouble(ctx, "speed");
+        List<LevelConfig> levels = ConfigManager.levels();
+        if (index < 0 || index >= levels.size()) {
+            ctx.getSource().sendFailure(Component.literal("Índice de etapa fuera de rango."));
+            return 0;
+        }
+        LevelConfig level = levels.get(index);
+        if (entity.equalsIgnoreCase("all")) {
+            level.mobHealthMultiplier = health;
+            level.mobDamageMultiplier = damage;
+            level.mobSpeedMultiplier = speed;
+            ok(ctx, "Multiplicadores generales actualizados para todos los mobs (salvo los que tengan una excepción individual).");
+        } else {
+            ResourceLocation key = ResourceLocation.tryParse(entity);
+            if (key == null || BuiltInRegistries.ENTITY_TYPE.getOptional(key).isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("Mob desconocido: " + entity + ". Usa un ID como minecraft:zombie o all."));
+                return 0;
+            }
+            if (level.mobOverrides == null) level.mobOverrides = new java.util.LinkedHashMap<>();
+            level.mobOverrides.put(key.toString(), new LevelConfig.MobOverride(health, damage, speed));
+            ok(ctx, "Configuración individual guardada para " + key + ". Los demás mobs no cambian.");
+        }
+        ConfigManager.saveLevels();
+        ProgressionManager.refresh(ctx.getSource().getServer(), true);
+        return 1;
+    }
+
+    private static int addSpecialCreature(CommandContext<CommandSourceStack> ctx) {
+        String id = StringArgumentType.getString(ctx, "id").toLowerCase(Locale.ROOT);
+        String name = StringArgumentType.getString(ctx, "name").replace('_', ' ');
+        List<String> entities = parseIds(StringArgumentType.getString(ctx, "baseEntities"));
+        double weight = DoubleArgumentType.getDouble(ctx, "weight");
+        double health = DoubleArgumentType.getDouble(ctx, "health");
+        double damage = DoubleArgumentType.getDouble(ctx, "damage");
+        double speed = DoubleArgumentType.getDouble(ctx, "speed");
+        String ability = StringArgumentType.getString(ctx, "ability");
+        if (id.isBlank() || id.contains(":") || entities.isEmpty()) {
+            ctx.getSource().sendFailure(Component.literal("ID corto no válido o lista de mobs base vacía."));
+            return 0;
+        }
+        for (String entity : entities) {
+            ResourceLocation key = ResourceLocation.tryParse(entity);
+            if (key == null || BuiltInRegistries.ENTITY_TYPE.getOptional(key).isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("Mob base desconocido: " + entity));
+                return 0;
+            }
+        }
+        if (!List.of("none", "infected_aura", "low_health_rage").contains(ability)) {
+            ctx.getSource().sendFailure(Component.literal("Habilidad no válida. Usa none, infected_aura o low_health_rage."));
+            return 0;
+        }
+        SpecialCreatureConfig creature = new SpecialCreatureConfig();
+        creature.id = id;
+        creature.displayName = name;
+        creature.baseEntities = entities;
+        creature.weight = weight;
+        creature.healthMultiplier = health;
+        creature.damageMultiplier = damage;
+        creature.speedMultiplier = speed;
+        creature.ability = ability;
+        ConfigManager.addSpecialCreature(creature);
+        ok(ctx, "Criatura especial '" + name + "' guardada. Para que aparezca, añade '" + id + "' a Criaturas desbloqueadas de la etapa deseada en /dm stage settings.");
+        return 1;
     }
 
     private static int openStageEditor(CommandContext<CommandSourceStack> ctx, int index) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
@@ -245,6 +367,7 @@ public final class DifficultyCommand {
         copy.playerMaxHealth = source.playerMaxHealth;
         copy.naturalRegeneration = source.naturalRegeneration;
         copy.worldDifficulty = source.worldDifficulty;
+        if (source.mobOverrides != null) source.mobOverrides.forEach((key, value) -> copy.mobOverrides.put(key, new LevelConfig.MobOverride(value.healthMultiplier, value.damageMultiplier, value.speedMultiplier)));
         if (source.mobEffects != null) {
             for (LevelConfig.EffectEntry effect : source.mobEffects) {
                 if (effect != null) copy.mobEffects.add(new LevelConfig.EffectEntry(effect.effect, effect.amplifier));
