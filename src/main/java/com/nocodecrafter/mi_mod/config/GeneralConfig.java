@@ -9,6 +9,8 @@ public class GeneralConfig {
     public double progressionSpeed = 1.0;
     public boolean announceLevelChange = true;
     public boolean showBossBar = true;
+    /** Entity IDs removed from natural biome spawn lists. Existing entities are never removed. */
+    public List<String> disabledMobSpawns = new ArrayList<>();
     public List<String> excludedMobs = new ArrayList<>(List.of(
             "minecraft:ender_dragon", "minecraft:wither", "minecraft:elder_guardian", "minecraft:warden"));
     public Mechanics mechanics = new Mechanics();
