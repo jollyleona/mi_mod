@@ -1,31 +1,42 @@
-# Interfaz gráfica de configuración
+# Editor de configuración de dificultad
 
-## Abrir
+## Abrir el editor
 
-En el cliente, pulsa **O** para abrir el editor de Mi Mod. La tecla se puede cambiar en Opciones → Controles → Mi Mod.
+En el juego, ejecuta `/dm stage settings` para editar la etapa actual o `/dm stage settings <índice>` para abrir otra. Necesitas permisos de administrador (nivel 2).
 
-La pantalla tiene tres apartados:
+El editor tiene tres pestañas:
 
-- **Niveles:** modifica el nombre, descripción, día inicial, color, multiplicadores, probabilidad de monstruos extra, vida del jugador, regeneración y dificultad del mundo.
-- **Desbloqueos:** asigna IDs separados por comas a `unlockedMechanics`, `unlockedCreatures` y `unlockedEvents`. Esos desbloqueos se acumulan desde el nivel indicado.
-- **Mecánicas:** activa o desactiva los interruptores globales que ya existen en `general.json`.
+- **Etapa:** nombre, descripción, día inicial, color, dificultad, vida/daño/velocidad globales, vida del jugador y desbloqueos.
+- **Mobs y apariciones:** multiplica atributos de todos los mobs o de uno o varios tipos concretos. Los IDs separados por comas forman un grupo.
+- **Mob especial:** crea o actualiza una variante especial de uno o varios mobs existentes.
 
-## Permisos y servidor
+## Modificar mobs
 
-Los cambios se envían como comandos al servidor. Por tanto, en multijugador solo puede modificarlos un operador con permiso de nivel 2. En un mundo individual, el jugador anfitrión puede usarlos.
+En la pestaña **Mobs y apariciones**:
 
-La configuración se guarda en el mismo archivo `levels.json` o `general.json` que esté activo para ese servidor. Si el mundo tiene una copia propia dentro de `<carpeta del mundo>/mi_mod/`, se actualiza esa copia; de lo contrario se actualiza la configuración global.
+- Escribe `all` para cambiar los valores generales de todos los mobs.
+- Escribe un ID como `minecraft:zombie` para modificar solo zombis.
+- Escribe varios IDs separados por comas, por ejemplo `minecraft:zombie,minecraft:skeleton`, para aplicar los mismos valores al grupo.
+- Las excepciones individuales tienen prioridad sobre los valores generales.
 
-## Uso de campos
+Los multiplicadores usan `1.0` como valor normal, `1.5` para un 50 % más y `2.0` para el doble.
 
-- Los campos vacíos no se modifican.
-- Para nombres y descripciones, sustituye los espacios por `_`.
-- Las listas de IDs usan comas y no espacios; escribe `-` para vaciar una lista.
-- Índice de nivel: empieza en 0 (el primer nivel es 0).
+## Bloquear apariciones naturales
 
-Esta es una primera versión funcional del editor. No descarga automáticamente los valores actuales del servidor a los campos; introduce solo los campos que quieras cambiar. La vista previa sincronizada y la gestión visual de crear/eliminar/reordenar niveles quedan para una iteración posterior.
+En la misma pestaña, escribe IDs separados por comas en el campo de bloqueo, por ejemplo `minecraft:creeper,minecraft:phantom`.
 
+Esto quita esos tipos de las listas de aparición natural de los biomas. **No elimina mobs que ya estén en el mundo.** Tampoco bloquea huevos, comandos o generadores. Hay que reiniciar el mundo/servidor para que los cambios en las listas de aparición se apliquen.
 
-## Pestaña Criaturas
+## Crear criaturas especiales
 
-La pestaña **Criaturas** edita `unlockedCreatures` del nivel seleccionado. IDs disponibles: `stalker`, `armored`, `infected` y `frenzied`. Los desbloqueos de niveles anteriores se mantienen activos.
+En **Mob especial**, indica un ID corto único, nombre visible, mobs base, probabilidad y multiplicadores. Habilidades disponibles:
+
+- `none`: sin habilidad adicional.
+- `infected_aura`: aura que afecta a jugadores cercanos.
+- `low_health_rage`: gana velocidad cuando tiene poca vida.
+
+Crear la variante la guarda en `config/mi_mod/special_creatures.json`. Después, vuelve a **Mobs y apariciones** y añade su ID a la lista de criaturas desbloqueadas de la etapa donde debe empezar a aparecer. Las criaturas especiales son variantes de mobs existentes; no añaden modelos ni entidades completamente nuevas.
+
+## Guardado
+
+Los cambios se envían al servidor y se guardan en la configuración activa. En multijugador, solo un operador puede guardar. Los desbloqueos de criaturas se acumulan desde la etapa elegida hacia las siguientes.
