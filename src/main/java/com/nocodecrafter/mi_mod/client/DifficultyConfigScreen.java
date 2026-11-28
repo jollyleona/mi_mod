@@ -16,7 +16,7 @@ public final class DifficultyConfigScreen extends Screen {
     private int selectedLevel;
     private final List<EditBox> fields = new ArrayList<>();
     private EditBox name, description, day, color, health, damage, speed, extra, playerHealth;
-    private EditBox mechanics, creatures, events, regeneration, difficulty;
+    private EditBox mechanics, creatures, events, regeneration, difficulty, stageCount;
     private int page;
 
     public DifficultyConfigScreen() {
@@ -57,10 +57,16 @@ public final class DifficultyConfigScreen extends Screen {
                         .bounds(left + 195, y, 185, 20).build());
                 y += 30;
             }
-        } else {
+        } else if (page == 3) {
             creatures = field(left, top + 85, 380, "IDs: stalker,armored,infected,frenzied");
             addRenderableWidget(Button.builder(Component.literal("Guardar criaturas del nivel"), b -> sendField("criaturas", creatures, "-"))
                     .bounds(left, top + 130, 220, 20).build());
+        } else {
+            stageCount = field(left, top + 35, 120, "Etapas (1-20)");
+            addRenderableWidget(Button.builder(Component.literal("Aplicar cantidad"), b -> {
+                String value = stageCount.getValue().trim();
+                if (value.matches("\\d{1,2}")) send("dificultad cantidad " + value);
+            }).bounds(left, top + 80, 150, 20).build());
         }
         int navY = height - 42;
         addRenderableWidget(Button.builder(Component.literal("Niveles"), b -> setPage(0)).bounds(width / 2 - 190, navY, 120, 20).build());
@@ -129,12 +135,16 @@ public final class DifficultyConfigScreen extends Screen {
             graphics.drawString(font, "Escribe IDs separados por comas; usa - para vaciar una lista.", width / 2 - 190, 48, 0xCCCCCC);
         } else if (page == 2) {
             graphics.drawString(font, "Los cambios se aplican en el servidor; necesitas permisos de administrador.", width / 2 - 190, 48, 0xCCCCCC);
-        } else {
+        } else if (page == 3) {
             graphics.drawString(font, "stalker: más velocidad (zombi, husk, ahogado).", width / 2 - 190, 50, 0xCCCCCC);
             graphics.drawString(font, "armored: más vida y resistencia (zombi, husk, esqueleto).", width / 2 - 190, 63, 0xCCCCCC);
             graphics.drawString(font, "infected: aura de veneno (zombi, ahogado, araña de cueva).", width / 2 - 190, 76, 0xCCCCCC);
             graphics.drawString(font, "frenzied: más daño y furia al tener poca vida.", width / 2 - 190, 89, 0xCCCCCC);
             graphics.drawString(font, "Los desbloqueos se acumulan desde los niveles anteriores.", width / 2 - 190, 102, 0xCCCCCC);
+        } else {
+            graphics.drawString(font, "Aumentar crea nuevas etapas más difíciles a partir de la última.", width / 2 - 190, 112, 0xCCCCCC);
+            graphics.drawString(font, "Reducir elimina las últimas etapas. Rango permitido: 1-20.", width / 2 - 190, 128, 0xCCCCCC);
+            graphics.drawString(font, "Solo administradores pueden aplicar este cambio.", width / 2 - 190, 144, 0xCCCCCC);
         }
         super.render(graphics, mouseX, mouseY, delta);
     }
