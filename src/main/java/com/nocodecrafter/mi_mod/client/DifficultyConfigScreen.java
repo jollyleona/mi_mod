@@ -37,6 +37,7 @@ public final class DifficultyConfigScreen extends Screen {
     private String mobFilter = "";
     private String mobHealthValue = "1.0", mobDamageValue = "1.0", mobSpeedValue = "1.0";
     private String blockedValue = "", unlockedValue = "";
+    private boolean mobFieldsInitialized;
 
     private EditBox name, description, day, color, health, damage, speed, extra;
     private EditBox playerHealth, regeneration, difficulty, mechanics, creatures, events;
@@ -177,11 +178,16 @@ public final class DifficultyConfigScreen extends Screen {
         }).bounds(width - 80, 132, 30, 20).build());
 
         LevelConfig l = levels.get(selectedLevel);
+        if (!mobFieldsInitialized) {
+            blockedValue = String.join(",", blockedSpawnIds);
+            unlockedValue = String.join(",", l.unlockedCreatures);
+            mobFieldsInitialized = true;
+        }
         mobHealth = field(x, height - 148, 85, mobHealthValue);
         mobDamage = field(x + 95, height - 148, 85, mobDamageValue);
         mobSpeed = field(x + 190, height - 148, 85, mobSpeedValue);
-        blockedSpawns = field(x, height - 101, 380, blockedValue.isEmpty() ? String.join(",", blockedSpawnIds) : blockedValue);
-        unlockedSpecials = field(x, height - 54, 380, unlockedValue.isEmpty() ? String.join(",", l.unlockedCreatures) : unlockedValue);
+        blockedSpawns = field(x, height - 101, 380, blockedValue);
+        unlockedSpecials = field(x, height - 54, 380, unlockedValue);
 
         addRenderableWidget(Button.builder(Component.literal("Aplicar multiplicadores y listas"), b -> saveMobTab())
                 .bounds(x, height - 28, 205, 20).build());
@@ -259,12 +265,10 @@ public final class DifficultyConfigScreen extends Screen {
         rememberMobFields();
         if (!connected()) return;
         String target = allMobs ? "all" : String.join(",", selectedMobIds);
-        if (target.isBlank()) {
-            showMobHelp = true;
-            return;
+        if (!target.isBlank()) {
+            send("dm stage settings " + selectedLevel + " mob " + target + " "
+                    + mobHealthValue + " " + mobDamageValue + " " + mobSpeedValue);
         }
-        send("dm stage settings " + selectedLevel + " mob " + target + " "
-                + mobHealthValue + " " + mobDamageValue + " " + mobSpeedValue);
         send("dm mobs blocked " + listValue(blockedSpawns));
         send("dm stage settings " + selectedLevel + " creatures " + listValue(unlockedSpecials));
         blockedSpawnIds.clear();
