@@ -225,6 +225,11 @@ public final class DifficultyConfigScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         renderBackground(graphics, mouseX, mouseY, delta);
+        if (levels.isEmpty()) {
+            graphics.drawCenteredString(font, "No se pudieron cargar las etapas desde el servidor.", width / 2, height / 2, 0xFF5555);
+            super.render(graphics, mouseX, mouseY, delta);
+            return;
+        }
         graphics.drawCenteredString(font, "Configuración de dificultad · " + levels.get(selectedLevel).name,
                 width / 2, 39, 0xFFFFFF);
         graphics.drawCenteredString(font, "Etapa " + (selectedLevel + 1) + " de " + levels.size()
@@ -245,6 +250,7 @@ public final class DifficultyConfigScreen extends Screen {
             graphics.drawCenteredString(font, "MOBS Y APARICIONES", width / 2, 80, 0xFFCC55);
             graphics.drawString(font, "Pon 'all' para todos o uno/varios IDs separados por comas.", x, 96, 0xCCCCCC);
             label(graphics, "Objetivo: all o IDs (ej. minecraft:zombie,minecraft:skeleton)", x, 114);
+            label(graphics, "Vida x", x + 195, 114); label(graphics, "Daño x", x + 290, 114);
             label(graphics, "Velocidad", x, 162); label(graphics, "Lista de mobs que no aparecerán naturalmente", x + 195, 162);
             label(graphics, "IDs especiales desbloqueados en esta etapa", x, 210);
             graphics.drawString(font, "El bloqueo impide nuevas apariciones naturales; no elimina mobs existentes.", x, 251, 0xFFAA77);
