@@ -169,18 +169,18 @@ public final class DifficultyCommand {
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> creatureCommand() {
-        return Commands.literal("creature")
-                .then(Commands.literal("add")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .then(Commands.argument("name", StringArgumentType.word())
-                                        .then(Commands.argument("baseEntities", StringArgumentType.word())
-                                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0.0, 1.0))
-                                                        .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
-                                                                .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
-                                                                        .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
-                                                                                .then(Commands.argument("ability", StringArgumentType.word())
-                                                                                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("none", "infected_aura", "low_health_rage"), b))
-                                                                                        .executes(DifficultyCommand::addSpecialCreature)))))))));
+        var abilityArg = Commands.argument("ability", StringArgumentType.word())
+                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                        List.of("none", "infected_aura", "low_health_rage"), builder))
+                .executes(DifficultyCommand::addSpecialCreature);
+        var speedArg = Commands.argument("speed", DoubleArgumentType.doubleArg(0.1)).then(abilityArg);
+        var damageArg = Commands.argument("damage", DoubleArgumentType.doubleArg(0.1)).then(speedArg);
+        var healthArg = Commands.argument("health", DoubleArgumentType.doubleArg(0.1)).then(damageArg);
+        var weightArg = Commands.argument("weight", DoubleArgumentType.doubleArg(0.0, 1.0)).then(healthArg);
+        var basesArg = Commands.argument("baseEntities", StringArgumentType.word()).then(weightArg);
+        var nameArg = Commands.argument("name", StringArgumentType.word()).then(basesArg);
+        var idArg = Commands.argument("id", StringArgumentType.word()).then(nameArg);
+        return Commands.literal("creature").then(Commands.literal("add").then(idArg));
     }
 
     private static int editMobOverride(CommandContext<CommandSourceStack> ctx) {
