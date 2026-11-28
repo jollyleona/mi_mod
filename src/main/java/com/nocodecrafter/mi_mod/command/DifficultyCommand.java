@@ -270,7 +270,7 @@ public final class DifficultyCommand {
             ctx.getSource().sendFailure(Component.literal("Stage index out of range."));
             return 0;
         }
-        ServerPlayNetworking.send(player, new StageEditorPayload(index, new Gson().toJson(levels)));
+        ServerPlayNetworking.send(player, new StageEditorPayload(index, new Gson().toJson(levels), new Gson().toJson(ConfigManager.general().disabledMobSpawns)));
         return 1;
     }
 
