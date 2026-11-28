@@ -13,7 +13,6 @@ import com.nocodecrafter.mi_mod.config.LevelConfig;
 import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
 import com.nocodecrafter.mi_mod.progression.ProgressData;
 import com.nocodecrafter.mi_mod.progression.ProgressionManager;
-import com.nocodecrafter.mi_mod.update.ModUpdater;
 import com.nocodecrafter.mi_mod.network.StageEditorPayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -49,11 +48,6 @@ public final class DifficultyCommand {
                 })))
                 .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud)));
         d.register(Commands.literal("dm").requires(s -> s.hasPermission(2))
-                .then(Commands.literal("update").executes(ctx -> {
-                    String result = ModUpdater.checkAndSchedule();
-                    ctx.getSource().sendSuccess(() -> Component.literal(result), false);
-                    return result.startsWith("Could not") || result.startsWith("The loaded") ? 0 : 1;
-                }))
                 .then(stageCommand())
                 .then(Commands.literal("day")
                     .then(Commands.literal("set").then(Commands.argument("day", LongArgumentType.longArg(0)).executes(ctx -> {
