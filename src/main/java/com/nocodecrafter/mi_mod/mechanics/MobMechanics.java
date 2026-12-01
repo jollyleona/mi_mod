@@ -114,9 +114,9 @@ public final class MobMechanics {
             healthMultiplier *= Math.max(0.1, scheduled.healthMultiplier);
             damageMultiplier *= Math.max(0.1, scheduled.damageMultiplier);
             speedMultiplier *= Math.max(0.1, scheduled.speedMultiplier);
-            applyModifier(mob, Attributes.MAX_HEALTH, healthId, scheduled.healthMultiplier);
-            applyModifier(mob, Attributes.ATTACK_DAMAGE, damageId, scheduled.damageMultiplier);
-            applyModifier(mob, Attributes.MOVEMENT_SPEED, speedId, scheduled.speedMultiplier);
+            applyScheduledModifier(mob, Attributes.MAX_HEALTH, healthId, scheduled.healthMultiplier);
+            applyScheduledModifier(mob, Attributes.ATTACK_DAMAGE, damageId, scheduled.damageMultiplier);
+            applyScheduledModifier(mob, Attributes.MOVEMENT_SPEED, speedId, scheduled.speedMultiplier);
             if (scheduled.effect != null && !scheduled.effect.equalsIgnoreCase("none")) {
                 ResourceLocation effectId = ResourceLocation.tryParse(scheduled.effect);
                 if (effectId != null) {
@@ -183,6 +183,16 @@ public final class MobMechanics {
                 && lvl.extraMobChance > 0 && mob.getRandom().nextDouble() < lvl.extraMobChance) {
             PENDING_EXTRAS.add(mob);
         }
+    }
+
+    /** Scheduled values multiply the already-applied stage difficulty instead of replacing it. */
+    private static void applyScheduledModifier(Mob mob, Holder<Attribute> attribute, ResourceLocation id, double multiplier) {
+        AttributeInstance instance = mob.getAttribute(attribute);
+        if (instance == null) return;
+        instance.removeModifier(id);
+        if (Math.abs(multiplier - 1.0) < 1.0e-4) return;
+        instance.addPermanentModifier(new AttributeModifier(id, multiplier - 1.0,
+                AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL));
     }
 
     private static void applyModifier(Mob mob, Holder<Attribute> attribute, ResourceLocation id, double multiplier) {
