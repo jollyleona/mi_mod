@@ -12,6 +12,7 @@ import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.config.LevelConfig;
 import com.nocodecrafter.mi_mod.config.SpecialCreatureConfig;
+import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
