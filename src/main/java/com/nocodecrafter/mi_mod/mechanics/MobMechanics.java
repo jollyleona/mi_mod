@@ -34,17 +34,30 @@ public final class MobMechanics {
     private static final ResourceLocation DAMAGE_ID = MiModMod.id("level_damage");
     private static final ResourceLocation SPEED_ID = MiModMod.id("level_speed");
     private static final List<Mob> PENDING_EXTRAS = new ArrayList<>();
+    private static long lastScheduledDay = Long.MIN_VALUE;
+    private static int scheduleTickCounter;
 
     private MobMechanics() {}
 
     public static void init() {
         ServerEntityEvents.ENTITY_LOAD.register(MobMechanics::onLoad);
-        ServerTickEvents.END_SERVER_TICK.register(server -> spawnExtras());
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            spawnExtras();
+            if (++scheduleTickCounter >= 20) {
+                scheduleTickCounter = 0;
+                long day = com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(server);
+                if (day != lastScheduledDay) {
+                    lastScheduledDay = day;
+                    refreshScheduled(server, day);
+                }
+            }
+        });
     }
 
     private static void onLoad(Entity entity, ServerLevel level) {
-        if (!(entity instanceof Mob mob) || !(mob instanceof Enemy)) return;
-        if (mob.getTags().contains(TAG_SCALED)) return;
+        if (!(entity instanceof Mob mob)) return;
+        applyScheduledModifiers(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(level.getServer()));
+        if (!(mob instanceof Enemy) || mob.getTags().contains(TAG_SCALED)) return;
         String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
         if (ConfigManager.general().excludedMobs.contains(typeId)) return;
 
@@ -62,6 +75,60 @@ public final class MobMechanics {
                 if (ConfigManager.general().excludedMobs.contains(typeId)) continue;
                 applyScaling(mob, levelConfig, false);
             }
+        }
+    }
+
+    /** Re-evaluates scheduled changes on every loaded mob when the world day changes. */
+    public static void refreshScheduled(MinecraftServer server, long day) {
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (entity instanceof Mob mob) applyScheduledModifiers(mob, day);
+            }
+        }
+    }
+
+    private static void applyScheduledModifiers(Mob mob, long day) {
+        String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        double oldMaxHealth = mob.getMaxHealth();
+        float oldHealth = mob.getHealth();
+        double healthMultiplier = 1.0;
+        double damageMultiplier = 1.0;
+        double speedMultiplier = 1.0;
+        for (var scheduled : ConfigManager.general().scheduledMobModifiers) {
+            String safeId = scheduled.id.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_./-]", "_");
+            ResourceLocation healthId = MiModMod.id("schedule_" + safeId + "_health");
+            ResourceLocation damageId = MiModMod.id("schedule_" + safeId + "_damage");
+            ResourceLocation speedId = MiModMod.id("schedule_" + safeId + "_speed");
+            boolean active = scheduled.isActive(day) && scheduled.affects(entityId);
+            AttributeInstance health = mob.getAttribute(Attributes.MAX_HEALTH);
+            AttributeInstance damage = mob.getAttribute(Attributes.ATTACK_DAMAGE);
+            AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+            if (health != null) health.removeModifier(healthId);
+            if (damage != null) damage.removeModifier(damageId);
+            if (speed != null) speed.removeModifier(speedId);
+            if (!active) continue;
+            healthMultiplier *= Math.max(0.1, scheduled.healthMultiplier);
+            damageMultiplier *= Math.max(0.1, scheduled.damageMultiplier);
+            speedMultiplier *= Math.max(0.1, scheduled.speedMultiplier);
+            applyModifier(mob, Attributes.MAX_HEALTH, healthId, scheduled.healthMultiplier);
+            applyModifier(mob, Attributes.ATTACK_DAMAGE, damageId, scheduled.damageMultiplier);
+            applyModifier(mob, Attributes.MOVEMENT_SPEED, speedId, scheduled.speedMultiplier);
+            if (scheduled.effect != null && !scheduled.effect.equalsIgnoreCase("none")) {
+                ResourceLocation effectId = ResourceLocation.tryParse(scheduled.effect);
+                if (effectId != null) {
+                    BuiltInRegistries.MOB_EFFECT.getHolder(effectId).ifPresent(holder -> {
+                        MobEffectInstance current = mob.getEffect(holder);
+                        int amplifier = Math.max(0, scheduled.amplifier);
+                        if (current == null || current.getAmplifier() < amplifier || current.getDuration() < 100) {
+                            mob.addEffect(new MobEffectInstance(holder, 220, amplifier, false, false));
+                        }
+                    });
+                }
+            }
+        }
+        double newMaxHealth = mob.getMaxHealth();
+        if (oldMaxHealth > 0 && Math.abs(newMaxHealth - oldMaxHealth) > 0.001) {
+            mob.setHealth((float) Math.min(newMaxHealth, oldHealth * newMaxHealth / oldMaxHealth));
         }
     }
 
