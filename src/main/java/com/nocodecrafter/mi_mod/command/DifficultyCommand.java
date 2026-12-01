@@ -19,6 +19,7 @@ import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
 import com.nocodecrafter.mi_mod.progression.ProgressData;
 import com.nocodecrafter.mi_mod.progression.ProgressionManager;
 import com.nocodecrafter.mi_mod.network.StageEditorPayload;
+import com.nocodecrafter.mi_mod.network.MobSelectorPayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
@@ -32,11 +33,14 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.UUID;
 
 /** /mod: public player commands; /dm: operator-only administration. */
 public final class DifficultyCommand {
+    private static final Map<UUID, String> SELECTED_MOBS = new HashMap<>();
     private DifficultyCommand() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
@@ -55,6 +59,7 @@ public final class DifficultyCommand {
         d.register(Commands.literal("dm").requires(s -> s.hasPermission(2))
                 .then(stageCommand())
                 .then(mobsCommand())
+                .then(mobCommand())
                 .then(creatureCommand())
                 .then(scheduleCommand())
                 .then(Commands.literal("day")
@@ -143,6 +148,127 @@ public final class DifficultyCommand {
                                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(List.of("name", "description", "day", "color", "health", "damage", "speed", "extra", "playerHealth", "regeneration", "difficulty", "mechanics", "creatures", "events"), b))
                                         .then(Commands.argument("valor", StringArgumentType.greedyString())
                                                 .executes(DifficultyCommand::editLevel)))));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> mobCommand() {
+        return Commands.literal("mob")
+                .executes(DifficultyCommand::openMobSelector)
+                .then(Commands.literal("select")
+                        .then(Commands.argument("entity", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(ResourceLocation::toString), builder))
+                                .executes(DifficultyCommand::selectMob)))
+                .then(Commands.literal("info").executes(DifficultyCommand::mobInfo))
+                .then(Commands.literal("edit")
+                        .then(Commands.argument("attribute", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        BuiltInRegistries.ATTRIBUTE.keySet().stream().map(ResourceLocation::toString), builder))
+                                .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
+                                        .executes(DifficultyCommand::editSelectedMobAttribute))))
+                .then(Commands.literal("reload").executes(ctx -> {
+                    int count = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer());
+                    ok(ctx, "Se han actualizado los atributos configurados en " + count + " mobs cargados. Los nuevos mobs ya usan estos valores automáticamente.");
+                    return count;
+                }));
+    }
+
+    private static int openMobSelector(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        ServerPlayNetworking.send(player, new MobSelectorPayload());
+        return 1;
+    }
+
+    private static int selectMob(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        String raw = StringArgumentType.getString(ctx, "entity");
+        ResourceLocation id = ResourceLocation.tryParse(raw);
+        if (id == null || BuiltInRegistries.ENTITY_TYPE.getOptional(id).isEmpty()) {
+            ctx.getSource().sendFailure(Component.literal("No existe esa entidad. Comprueba el ID del mob."));
+            return 0;
+        }
+        var type = BuiltInRegistries.ENTITY_TYPE.get(id);
+        if (type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) {
+            ctx.getSource().sendFailure(Component.literal("La entidad seleccionada no es un mob editable."));
+            return 0;
+        }
+        SELECTED_MOBS.put(player.getUUID(), id.toString());
+        ok(ctx, "Mob seleccionado: " + id + ". Usa /dm mob info o /dm mob edit <atributo> <valor>.");
+        return 1;
+    }
+
+    private static String selectedMobId(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        String id = SELECTED_MOBS.get(player.getUUID());
+        if (id == null) {
+            ctx.getSource().sendFailure(Component.literal("Primero selecciona un mob con /dm mob."));
+            return null;
+        }
+        return id;
+    }
+
+    private static net.minecraft.world.entity.Mob createSelectedMob(CommandContext<CommandSourceStack> ctx, String id)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        ResourceLocation key = ResourceLocation.tryParse(id);
+        if (key == null) return null;
+        var type = BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
+        if (type == null) return null;
+        net.minecraft.world.entity.Entity entity = type.create(player.serverLevel());
+        return entity instanceof net.minecraft.world.entity.Mob mob ? mob : null;
+    }
+
+    private static int mobInfo(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        String id = selectedMobId(ctx);
+        if (id == null) return 0;
+        var mob = createSelectedMob(ctx, id);
+        if (mob == null) {
+            ctx.getSource().sendFailure(Component.literal("No se pudo crear una instancia de prueba para " + id + "."));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal("Atributos disponibles para " + id + ":").withStyle(ChatFormatting.GOLD), false);
+        int count = 0;
+        for (ResourceLocation attributeId : BuiltInRegistries.ATTRIBUTE.keySet().stream().sorted().toList()) {
+            var holder = BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
+            if (holder == null) continue;
+            var instance = mob.getAttribute(holder);
+            if (instance == null) continue;
+            double saved = ConfigManager.general().mobAttributeOverrides
+                    .getOrDefault(id, java.util.Map.of()).getOrDefault(attributeId.toString(), instance.getBaseValue());
+            String line = attributeId + " · base: " + formatNumber(instance.getBaseValue())
+                    + " · guardado: " + formatNumber(saved)
+                    + " · actual: " + formatNumber(instance.getValue());
+            ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GRAY), false);
+            count++;
+        }
+        if (count == 0) ctx.getSource().sendFailure(Component.literal("Este mob no expone atributos editables."));
+        ctx.getSource().sendSuccess(() -> Component.literal("Modifica uno con /dm mob edit <atributo> <valor>. Los cambios se aplican a mobs nuevos; usa /dm mob reload para los ya cargados."), false);
+        return count;
+    }
+
+    private static int editSelectedMobAttribute(CommandContext<CommandSourceStack> ctx)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        String id = selectedMobId(ctx);
+        if (id == null) return 0;
+        String rawAttribute = StringArgumentType.getString(ctx, "attribute");
+        ResourceLocation attributeId = ResourceLocation.tryParse(rawAttribute);
+        var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
+        var mob = createSelectedMob(ctx, id);
+        if (holder == null || mob == null || mob.getAttribute(holder) == null) {
+            ctx.getSource().sendFailure(Component.literal("Ese atributo no existe o no está disponible para " + id + ". Usa /dm mob info para ver los compatibles."));
+            return 0;
+        }
+        double value = DoubleArgumentType.getDouble(ctx, "amount");
+        ConfigManager.general().mobAttributeOverrides
+                .computeIfAbsent(id, ignored -> new java.util.LinkedHashMap<>())
+                .put(attributeId.toString(), value);
+        ConfigManager.saveGeneral();
+        ok(ctx, "Guardado " + attributeId + " = " + formatNumber(value) + " para " + id
+                + ". Se aplicará a los próximos mobs. Ejecuta /dm mob reload para actualizar los ya cargados.");
+        return 1;
+    }
+
+    private static String formatNumber(double value) {
+        return String.format(Locale.ROOT, "%.3f", value).replaceAll("\\.0+$", "").replaceAll("(\\.\\d*?)0+$", "$1");
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> mobsCommand() {
