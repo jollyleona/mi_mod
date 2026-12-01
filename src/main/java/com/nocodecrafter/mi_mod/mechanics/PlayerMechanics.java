@@ -21,8 +21,40 @@ public final class PlayerMechanics {
     public static void init() {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 apply(handler.getPlayer(), ProgressionManager.currentLevel(server)));
-        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
-                apply(newPlayer, ProgressionManager.currentLevel(newPlayer.server)));
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            apply(newPlayer, ProgressionManager.currentLevel(newPlayer.server));
+            applyConfiguredAttributes(newPlayer);
+        });
+    }
+
+    /** Applies saved administrator overrides after an explicit reload or player respawn. */
+    public static int reloadConfiguredAttributes(ServerPlayer player) {
+        return applyConfiguredAttributes(player);
+    }
+
+    /** Global overrides are applied first; per-player UUID overrides take precedence. */
+    public static int applyConfiguredAttributes(ServerPlayer player) {
+        var config = ConfigManager.general().playerAttributeOverrides;
+        int applied = applyOverrides(player, config.get("everyone"));
+        applied += applyOverrides(player, config.get(player.getUUID().toString()));
+        if (player.getHealth() > player.getMaxHealth()) player.setHealth(player.getMaxHealth());
+        return applied;
+    }
+
+    private static int applyOverrides(ServerPlayer player, java.util.Map<String, Double> overrides) {
+        if (overrides == null || overrides.isEmpty()) return 0;
+        int applied = 0;
+        for (var entry : overrides.entrySet()) {
+            ResourceLocation id = ResourceLocation.tryParse(entry.getKey());
+            if (id == null || entry.getValue() == null || !Double.isFinite(entry.getValue())) continue;
+            var holder = net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.getHolder(id).orElse(null);
+            if (holder == null) continue;
+            AttributeInstance instance = player.getAttribute(holder);
+            if (instance == null) continue;
+            instance.setBaseValue(entry.getValue());
+            applied++;
+        }
+        return applied;
     }
 
     public static void apply(ServerPlayer player, LevelConfig lvl) {
