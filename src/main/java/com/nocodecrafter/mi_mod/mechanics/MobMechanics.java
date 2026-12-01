@@ -23,7 +23,9 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
 /** Applies the cumulative difficulty snapshot to hostile mobs. */
@@ -34,8 +36,8 @@ public final class MobMechanics {
     private static final ResourceLocation DAMAGE_ID = MiModMod.id("level_damage");
     private static final ResourceLocation SPEED_ID = MiModMod.id("level_speed");
     private static final List<Mob> PENDING_EXTRAS = new ArrayList<>();
-    private static long lastScheduledDay = Long.MIN_VALUE;
     private static int scheduleTickCounter;
+    private static final Set<String> KNOWN_SCHEDULE_IDS = new HashSet<>();
 
     private MobMechanics() {}
 
@@ -45,9 +47,8 @@ public final class MobMechanics {
             spawnExtras();
             if (++scheduleTickCounter >= 20) {
                 scheduleTickCounter = 0;
-                long day = com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(server);
-                if (day != lastScheduledDay) {
-                    lastScheduledDay = day;
+                if (!ConfigManager.general().scheduledMobModifiers.isEmpty() || !KNOWN_SCHEDULE_IDS.isEmpty()) {
+                    long day = com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(server);
                     refreshScheduled(server, day);
                 }
             }
@@ -94,18 +95,21 @@ public final class MobMechanics {
         double healthMultiplier = 1.0;
         double damageMultiplier = 1.0;
         double speedMultiplier = 1.0;
+        AttributeInstance healthAttribute = mob.getAttribute(Attributes.MAX_HEALTH);
+        AttributeInstance damageAttribute = mob.getAttribute(Attributes.ATTACK_DAMAGE);
+        AttributeInstance speedAttribute = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+        for (String knownId : KNOWN_SCHEDULE_IDS) {
+            if (healthAttribute != null) healthAttribute.removeModifier(MiModMod.id("schedule_" + knownId + "_health"));
+            if (damageAttribute != null) damageAttribute.removeModifier(MiModMod.id("schedule_" + knownId + "_damage"));
+            if (speedAttribute != null) speedAttribute.removeModifier(MiModMod.id("schedule_" + knownId + "_speed"));
+        }
         for (var scheduled : ConfigManager.general().scheduledMobModifiers) {
             String safeId = scheduled.id.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9_./-]", "_");
+            KNOWN_SCHEDULE_IDS.add(safeId);
             ResourceLocation healthId = MiModMod.id("schedule_" + safeId + "_health");
             ResourceLocation damageId = MiModMod.id("schedule_" + safeId + "_damage");
             ResourceLocation speedId = MiModMod.id("schedule_" + safeId + "_speed");
             boolean active = scheduled.isActive(day) && scheduled.affects(entityId);
-            AttributeInstance health = mob.getAttribute(Attributes.MAX_HEALTH);
-            AttributeInstance damage = mob.getAttribute(Attributes.ATTACK_DAMAGE);
-            AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
-            if (health != null) health.removeModifier(healthId);
-            if (damage != null) damage.removeModifier(damageId);
-            if (speed != null) speed.removeModifier(speedId);
             if (!active) continue;
             healthMultiplier *= Math.max(0.1, scheduled.healthMultiplier);
             damageMultiplier *= Math.max(0.1, scheduled.damageMultiplier);
