@@ -190,6 +190,9 @@ public final class ConfigManager {
         if (g.excludedMobs == null) g.excludedMobs = new ArrayList<>();
         if (g.disabledMobSpawns == null) g.disabledMobSpawns = new ArrayList<>();
         if (g.scheduledMobModifiers == null) g.scheduledMobModifiers = new ArrayList<>();
+        if (g.mobAttributeOverrides == null) g.mobAttributeOverrides = new java.util.LinkedHashMap<>();
+        g.mobAttributeOverrides.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null);
+        for (var overrides : g.mobAttributeOverrides.values()) overrides.entrySet().removeIf(entry -> entry.getKey() == null || entry.getValue() == null || !Double.isFinite(entry.getValue()));
         g.scheduledMobModifiers.removeIf(m -> m == null || m.id == null || m.id.isBlank() || m.mobs == null || m.mobs.isEmpty());
         for (var m : g.scheduledMobModifiers) {
             m.startDay = Math.max(0, m.startDay);
