@@ -15,6 +15,8 @@ public class GeneralConfig {
     public List<ScheduledMobModifier> scheduledMobModifiers = new ArrayList<>();
     /** Direct base-attribute values applied to newly spawned mobs; key = entity ID. */
     public java.util.Map<String, java.util.Map<String, Double>> mobAttributeOverrides = new java.util.LinkedHashMap<>();
+    /** Direct base-attribute values for players; keys are UUIDs or the global key "everyone". */
+    public java.util.Map<String, java.util.Map<String, Double>> playerAttributeOverrides = new java.util.LinkedHashMap<>();
     public List<String> excludedMobs = new ArrayList<>(List.of(
             "minecraft:ender_dragon", "minecraft:wither", "minecraft:elder_guardian", "minecraft:warden"));
     public Mechanics mechanics = new Mechanics();
