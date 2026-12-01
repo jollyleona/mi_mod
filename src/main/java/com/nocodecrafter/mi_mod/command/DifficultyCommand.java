@@ -55,6 +55,7 @@ public final class DifficultyCommand {
                 .then(stageCommand())
                 .then(mobsCommand())
                 .then(creatureCommand())
+                .then(scheduleCommand())
                 .then(Commands.literal("day")
                     .then(Commands.literal("set").then(Commands.argument("day", LongArgumentType.longArg(0)).executes(ctx -> {
                         long day = LongArgumentType.getLong(ctx, "day"); ProgressionManager.setDay(ctx.getSource().getServer(), day);
@@ -181,6 +182,108 @@ public final class DifficultyCommand {
         var nameArg = Commands.argument("name", StringArgumentType.word()).then(basesArg);
         var idArg = Commands.argument("id", StringArgumentType.word()).then(nameArg);
         return Commands.literal("creature").then(Commands.literal("add").then(idArg));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> scheduleCommand() {
+        return Commands.literal("schedule")
+                .then(Commands.literal("list").executes(ctx -> {
+                    var schedules = ConfigManager.general().scheduledMobModifiers;
+                    if (schedules.isEmpty()) {
+                        ok(ctx, "No hay modificaciones programadas.");
+                    } else {
+                        for (var item : schedules) {
+                            String end = item.endDay < 0 ? "permanente" : "hasta el día " + item.endDay;
+                            ctx.getSource().sendSuccess(() -> Component.literal(
+                                    item.id + ": días " + item.startDay + "–" + end + " · mobs "
+                                    + String.join(",", item.mobs) + " · vida x" + item.healthMultiplier
+                                    + " daño x" + item.damageMultiplier + " velocidad x" + item.speedMultiplier
+                                    + " · efecto " + item.effect + " " + item.amplifier), false);
+                        }
+                    }
+                    return 1;
+                }))
+                .then(Commands.literal("remove")
+                        .then(Commands.argument("id", StringArgumentType.word()).executes(ctx -> {
+                            String id = StringArgumentType.getString(ctx, "id");
+                            boolean removed = ConfigManager.general().scheduledMobModifiers.removeIf(m -> m.id.equalsIgnoreCase(id));
+                            if (!removed) {
+                                ctx.getSource().sendFailure(Component.literal("No existe una modificación con ese ID."));
+                                return 0;
+                            }
+                            ConfigManager.saveGeneral();
+                            MobMechanics.refreshScheduled(ctx.getSource().getServer(), ProgressionManager.currentDay(ctx.getSource().getServer()));
+                            ok(ctx, "Modificación programada eliminada: " + id);
+                            return 1;
+                        })))
+                .then(Commands.literal("add")
+                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("startDay", LongArgumentType.longArg(0))
+                        .then(Commands.argument("endDay", LongArgumentType.longArg(-1))
+                        .then(Commands.argument("mobs", StringArgumentType.word())
+                        .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
+                        .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
+                        .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
+                        .then(Commands.argument("effect", StringArgumentType.word())
+                        .then(Commands.argument("amplifier", IntegerArgumentType.integer(0, 10))
+                                .executes(DifficultyCommand::addScheduledMobModifier)))))))))));
+    }
+
+    private static int addScheduledMobModifier(CommandContext<CommandSourceStack> ctx) {
+        String id = StringArgumentType.getString(ctx, "id");
+        long start = LongArgumentType.getLong(ctx, "startDay");
+        long end = LongArgumentType.getLong(ctx, "endDay");
+        String rawMobs = StringArgumentType.getString(ctx, "mobs");
+        String effect = StringArgumentType.getString(ctx, "effect");
+        double health = DoubleArgumentType.getDouble(ctx, "health");
+        double damage = DoubleArgumentType.getDouble(ctx, "damage");
+        double speed = DoubleArgumentType.getDouble(ctx, "speed");
+        int amplifier = IntegerArgumentType.getInteger(ctx, "amplifier");
+        if (end != -1 && end < start) {
+            ctx.getSource().sendFailure(Component.literal("El día final debe ser -1 (permanente) o igual/superior al día inicial."));
+            return 0;
+        }
+        List<String> targets = parseIds(rawMobs);
+        if (targets.isEmpty()) {
+            ctx.getSource().sendFailure(Component.literal("Indica 'all' o IDs separados por comas."));
+            return 0;
+        }
+        for (String target : targets) {
+            if (target.equals("all")) continue;
+            ResourceLocation key = ResourceLocation.tryParse(target);
+            if (key == null || BuiltInRegistries.ENTITY_TYPE.getOptional(key).isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("Mob desconocido: " + target));
+                return 0;
+            }
+        }
+        if (!effect.equalsIgnoreCase("none")) {
+            ResourceLocation effectKey = ResourceLocation.tryParse(effect);
+            if (effectKey == null || BuiltInRegistries.MOB_EFFECT.getOptional(effectKey).isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("Efecto desconocido: " + effect));
+                return 0;
+            }
+        }
+        var config = ConfigManager.general();
+        if (config.scheduledMobModifiers.stream().anyMatch(m -> m.id.equalsIgnoreCase(id))) {
+            ctx.getSource().sendFailure(Component.literal("Ya existe una modificación con ese ID. Usa /dm schedule remove " + id + " primero."));
+            return 0;
+        }
+        com.nocodecrafter.mi_mod.config.ScheduledMobModifier modifier =
+                new com.nocodecrafter.mi_mod.config.ScheduledMobModifier();
+        modifier.id = id;
+        modifier.mobs = targets;
+        modifier.startDay = start;
+        modifier.endDay = end;
+        modifier.healthMultiplier = health;
+        modifier.damageMultiplier = damage;
+        modifier.speedMultiplier = speed;
+        modifier.effect = effect;
+        modifier.amplifier = amplifier;
+        config.scheduledMobModifiers.add(modifier);
+        ConfigManager.saveGeneral();
+        MobMechanics.refreshScheduled(ctx.getSource().getServer(), ProgressionManager.currentDay(ctx.getSource().getServer()));
+        ok(ctx, "Modificación '" + id + "' programada para los días " + start + "–"
+                + (end < 0 ? "permanente" : end) + ". Se aplica a mobs nuevos y existentes.");
+        return 1;
     }
 
     private static int editMobOverride(CommandContext<CommandSourceStack> ctx) {
