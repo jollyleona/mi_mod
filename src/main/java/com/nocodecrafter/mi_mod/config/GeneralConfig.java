@@ -11,6 +11,8 @@ public class GeneralConfig {
     public boolean showBossBar = true;
     /** Entity IDs removed from natural biome spawn lists. Existing entities are never removed. */
     public List<String> disabledMobSpawns = new ArrayList<>();
+    /** Administrator-scheduled temporary or permanent mob modifiers. */
+    public List<ScheduledMobModifier> scheduledMobModifiers = new ArrayList<>();
     public List<String> excludedMobs = new ArrayList<>(List.of(
             "minecraft:ender_dragon", "minecraft:wither", "minecraft:elder_guardian", "minecraft:warden"));
     public Mechanics mechanics = new Mechanics();
