@@ -13,6 +13,8 @@ public class GeneralConfig {
     public List<String> disabledMobSpawns = new ArrayList<>();
     /** Administrator-scheduled temporary or permanent mob modifiers. */
     public List<ScheduledMobModifier> scheduledMobModifiers = new ArrayList<>();
+    /** Direct base-attribute values applied to newly spawned mobs; key = entity ID. */
+    public java.util.Map<String, java.util.Map<String, Double>> mobAttributeOverrides = new java.util.LinkedHashMap<>();
     public List<String> excludedMobs = new ArrayList<>(List.of(
             "minecraft:ender_dragon", "minecraft:wither", "minecraft:elder_guardian", "minecraft:warden"));
     public Mechanics mechanics = new Mechanics();
