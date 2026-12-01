@@ -189,6 +189,17 @@ public final class ConfigManager {
         if (g.permadeath == null) g.permadeath = new GeneralConfig.Permadeath();
         if (g.excludedMobs == null) g.excludedMobs = new ArrayList<>();
         if (g.disabledMobSpawns == null) g.disabledMobSpawns = new ArrayList<>();
+        if (g.scheduledMobModifiers == null) g.scheduledMobModifiers = new ArrayList<>();
+        g.scheduledMobModifiers.removeIf(m -> m == null || m.id == null || m.id.isBlank() || m.mobs == null || m.mobs.isEmpty());
+        for (var m : g.scheduledMobModifiers) {
+            m.startDay = Math.max(0, m.startDay);
+            if (m.endDay < -1) m.endDay = -1;
+            m.healthMultiplier = Math.max(0.1, m.healthMultiplier);
+            m.damageMultiplier = Math.max(0.1, m.damageMultiplier);
+            m.speedMultiplier = Math.max(0.1, m.speedMultiplier);
+            if (m.effect == null || m.effect.isBlank()) m.effect = "none";
+            m.amplifier = Math.max(0, Math.min(10, m.amplifier));
+        }
         if (g.progressionSpeed < 0) g.progressionSpeed = 0;
         if (g.permadeath.livesPerPlayer < 1) g.permadeath.livesPerPlayer = 1;
         if (g.permadeath.mode == null) g.permadeath.mode = "SPECTATOR";
