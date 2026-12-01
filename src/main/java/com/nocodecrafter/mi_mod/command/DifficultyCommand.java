@@ -13,6 +13,7 @@ import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.config.LevelConfig;
 import com.nocodecrafter.mi_mod.config.SpecialCreatureConfig;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
+import com.nocodecrafter.mi_mod.mechanics.PlayerMechanics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
@@ -40,7 +41,6 @@ import java.util.UUID;
 
 /** /mod: public player commands; /dm: operator-only administration. */
 public final class DifficultyCommand {
-    private static final Map<UUID, String> SELECTED_MOBS = new HashMap<>();
     private DifficultyCommand() {}
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
@@ -60,6 +60,7 @@ public final class DifficultyCommand {
                 .then(stageCommand())
                 .then(mobsCommand())
                 .then(mobCommand())
+                .then(playerCommand())
                 .then(creatureCommand())
                 .then(scheduleCommand())
                 .then(Commands.literal("day")
@@ -151,78 +152,54 @@ public final class DifficultyCommand {
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> mobCommand() {
+        var mobSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
+                (ctx, builder) -> SharedSuggestionProvider.suggest(
+                        BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(ResourceLocation::toString), builder);
+        var attributeSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
+                (ctx, builder) -> SharedSuggestionProvider.suggest(
+                        BuiltInRegistries.ATTRIBUTE.keySet().stream().map(ResourceLocation::toString), builder);
         return Commands.literal("mob")
-                .executes(DifficultyCommand::openMobSelector)
-                .then(Commands.literal("select")
-                        .then(Commands.argument("entity", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                        BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(ResourceLocation::toString), builder))
-                                .executes(DifficultyCommand::selectMob)))
-                .then(Commands.literal("info").executes(DifficultyCommand::mobInfo))
+                .then(Commands.literal("info")
+                        .then(Commands.argument("mob", StringArgumentType.word())
+                                .suggests(mobSuggestions)
+                                .executes(DifficultyCommand::mobInfo)))
                 .then(Commands.literal("edit")
-                        .then(Commands.argument("attribute", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                        BuiltInRegistries.ATTRIBUTE.keySet().stream().map(ResourceLocation::toString), builder))
-                                .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
-                                        .executes(DifficultyCommand::editSelectedMobAttribute))))
-                .then(Commands.literal("reload").executes(ctx -> {
-                    int count = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer());
-                    ok(ctx, "Se han actualizado los atributos configurados en " + count + " mobs cargados. Los nuevos mobs ya usan estos valores automáticamente.");
-                    return count;
-                }));
+                        .then(Commands.argument("mob", StringArgumentType.word())
+                                .suggests(mobSuggestions)
+                                .then(Commands.argument("attribute", StringArgumentType.word())
+                                        .suggests(attributeSuggestions)
+                                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
+                                                .executes(DifficultyCommand::editMobAttribute)))))
+                .then(Commands.literal("reload")
+                        .executes(DifficultyCommand::reloadAllMobs)
+                        .then(Commands.argument("mob", StringArgumentType.word())
+                                .suggests(mobSuggestions)
+                                .executes(DifficultyCommand::reloadOneMob)));
     }
 
-    private static int openMobSelector(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
-        ServerPlayNetworking.send(player, new MobSelectorPayload());
-        return 1;
-    }
-
-    private static int selectMob(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
-        String raw = StringArgumentType.getString(ctx, "entity");
+    private static String normalizeEntityId(String raw) {
         ResourceLocation id = ResourceLocation.tryParse(raw);
-        if (id == null || BuiltInRegistries.ENTITY_TYPE.getOptional(id).isEmpty()) {
-            ctx.getSource().sendFailure(Component.literal("No existe esa entidad. Comprueba el ID del mob."));
-            return 0;
-        }
-        var type = BuiltInRegistries.ENTITY_TYPE.get(id);
-        if (type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) {
-            ctx.getSource().sendFailure(Component.literal("La entidad seleccionada no es un mob editable."));
-            return 0;
-        }
-        SELECTED_MOBS.put(player.getUUID(), id.toString());
-        ok(ctx, "Mob seleccionado: " + id + ". Usa /dm mob info o /dm mob edit <atributo> <valor>.");
-        return 1;
+        return id == null ? null : id.toString();
     }
 
-    private static String selectedMobId(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
-        String id = SELECTED_MOBS.get(player.getUUID());
-        if (id == null) {
-            ctx.getSource().sendFailure(Component.literal("Primero selecciona un mob con /dm mob."));
-            return null;
-        }
-        return id;
-    }
-
-    private static net.minecraft.world.entity.Mob createSelectedMob(CommandContext<CommandSourceStack> ctx, String id)
-            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        ServerPlayer player = ctx.getSource().getPlayerOrException();
+    private static net.minecraft.world.entity.Mob createMob(CommandContext<CommandSourceStack> ctx, String id) {
         ResourceLocation key = ResourceLocation.tryParse(id);
         if (key == null) return null;
         var type = BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
-        if (type == null) return null;
-        net.minecraft.world.entity.Entity entity = type.create(player.serverLevel());
+        if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) return null;
+        net.minecraft.world.entity.Entity entity = type.create(ctx.getSource().getServer().overworld());
         return entity instanceof net.minecraft.world.entity.Mob mob ? mob : null;
     }
 
-    private static int mobInfo(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        String id = selectedMobId(ctx);
-        if (id == null) return 0;
-        var mob = createSelectedMob(ctx, id);
+    private static int mobInfo(CommandContext<CommandSourceStack> ctx) {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (id == null) {
+            ctx.getSource().sendFailure(Component.literal("ID de mob no válido. Usa un ID como minecraft:zombie."));
+            return 0;
+        }
+        var mob = createMob(ctx, id);
         if (mob == null) {
-            ctx.getSource().sendFailure(Component.literal("No se pudo crear una instancia de prueba para " + id + "."));
+            ctx.getSource().sendFailure(Component.literal("No existe un mob editable con el ID " + id + "."));
             return 0;
         }
         ctx.getSource().sendSuccess(() -> Component.literal("Atributos disponibles para " + id + ":").withStyle(ChatFormatting.GOLD), false);
@@ -236,25 +213,28 @@ public final class DifficultyCommand {
                     .getOrDefault(id, java.util.Map.of()).getOrDefault(attributeId.toString(), instance.getBaseValue());
             String line = attributeId + " · base: " + formatNumber(instance.getBaseValue())
                     + " · guardado: " + formatNumber(saved)
-                    + " · actual: " + formatNumber(instance.getValue());
+                    + " · efectivo en prueba: " + formatNumber(instance.getValue());
             ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GRAY), false);
             count++;
         }
-        if (count == 0) ctx.getSource().sendFailure(Component.literal("Este mob no expone atributos editables."));
-        ctx.getSource().sendSuccess(() -> Component.literal("Modifica uno con /dm mob edit <atributo> <valor>. Los cambios se aplican a mobs nuevos; usa /dm mob reload para los ya cargados."), false);
+        ctx.getSource().sendSuccess(() -> Component.literal(
+                "Edita con /dm mob edit " + id + " <atributo> <valor>. Después usa /dm mob reload " + id
+                        + " para actualizar los mobs cargados de ese tipo; los nuevos recibirán el valor al aparecer."), false);
         return count;
     }
 
-    private static int editSelectedMobAttribute(CommandContext<CommandSourceStack> ctx)
-            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
-        String id = selectedMobId(ctx);
-        if (id == null) return 0;
+    private static int editMobAttribute(CommandContext<CommandSourceStack> ctx) {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (id == null) {
+            ctx.getSource().sendFailure(Component.literal("ID de mob no válido."));
+            return 0;
+        }
+        var mob = createMob(ctx, id);
         String rawAttribute = StringArgumentType.getString(ctx, "attribute");
         ResourceLocation attributeId = ResourceLocation.tryParse(rawAttribute);
         var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
-        var mob = createSelectedMob(ctx, id);
-        if (holder == null || mob == null || mob.getAttribute(holder) == null) {
-            ctx.getSource().sendFailure(Component.literal("Ese atributo no existe o no está disponible para " + id + ". Usa /dm mob info para ver los compatibles."));
+        if (mob == null || holder == null || mob.getAttribute(holder) == null) {
+            ctx.getSource().sendFailure(Component.literal("El mob no existe o no tiene ese atributo. Consulta /dm mob info " + id + "."));
             return 0;
         }
         double value = DoubleArgumentType.getDouble(ctx, "amount");
@@ -263,11 +243,172 @@ public final class DifficultyCommand {
                 .put(attributeId.toString(), value);
         ConfigManager.saveGeneral();
         ok(ctx, "Guardado " + attributeId + " = " + formatNumber(value) + " para " + id
-                + ". Se aplicará a los próximos mobs. Ejecuta /dm mob reload para actualizar los ya cargados.");
+                + ". Afectará a los mobs nuevos; usa /dm mob reload " + id + " para actualizar los que ya están cargados.");
         return 1;
     }
 
-    private static String formatNumber(double value) {
+    private static int reloadAllMobs(CommandContext<CommandSourceStack> ctx) {
+        int count = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer());
+        ok(ctx, "Recargados los atributos personalizados de " + count + " mobs cargados (todos los tipos).");
+        return count;
+    }
+
+    private static int reloadOneMob(CommandContext<CommandSourceStack> ctx) {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (id == null || createMob(ctx, id) == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe un mob editable con ese ID."));
+            return 0;
+        }
+        int count = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
+        ok(ctx, "Recargados los atributos de " + count + " ejemplares cargados de " + id + ".");
+        return count;
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> playerCommand() {
+        var attributeSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
+                (ctx, builder) -> SharedSuggestionProvider.suggest(
+                        BuiltInRegistries.ATTRIBUTE.keySet().stream().map(ResourceLocation::toString), builder);
+        var editPlayer = Commands.argument("player", GameProfileArgument.gameProfile())
+                .then(Commands.argument("attribute", StringArgumentType.word())
+                        .suggests(attributeSuggestions)
+                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
+                                .executes(DifficultyCommand::editPlayerAttribute)));
+        var editEveryone = Commands.literal("everyone")
+                .then(Commands.argument("attribute", StringArgumentType.word())
+                        .suggests(attributeSuggestions)
+                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
+                                .executes(DifficultyCommand::editEveryoneAttribute)));
+        return Commands.literal("player")
+                .then(Commands.literal("edit").then(editEveryone).then(editPlayer))
+                .then(Commands.literal("info")
+                        .then(Commands.literal("everyone").executes(DifficultyCommand::playerEveryoneInfo))
+                        .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                .executes(DifficultyCommand::playerInfo)))
+                .then(Commands.literal("reload")
+                        .executes(DifficultyCommand::reloadAllPlayers)
+                        .then(Commands.literal("everyone").executes(DifficultyCommand::reloadAllPlayers))
+                        .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                .executes(DifficultyCommand::reloadSelectedPlayers)));
+    }
+
+    private static int editEveryoneAttribute(CommandContext<CommandSourceStack> ctx) {
+        ResourceLocation id = ResourceLocation.tryParse(StringArgumentType.getString(ctx, "attribute"));
+        var holder = id == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(id).orElse(null);
+        if (holder == null) {
+            ctx.getSource().sendFailure(Component.literal("Ese atributo no existe."));
+            return 0;
+        }
+        double value = DoubleArgumentType.getDouble(ctx, "amount");
+        ConfigManager.general().playerAttributeOverrides
+                .computeIfAbsent("everyone", ignored -> new java.util.LinkedHashMap<>())
+                .put(id.toString(), value);
+        ConfigManager.saveGeneral();
+        ok(ctx, "Guardado " + id + " = " + formatNumber(value) + " para todos los jugadores. No se aplica todavía: usa /dm player reload o espera a que cada jugador muera.");
+        return 1;
+    }
+
+    private static int editPlayerAttribute(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+        ResourceLocation id = ResourceLocation.tryParse(StringArgumentType.getString(ctx, "attribute"));
+        var holder = id == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(id).orElse(null);
+        if (holder == null) {
+            ctx.getSource().sendFailure(Component.literal("Ese atributo no existe."));
+            return 0;
+        }
+        double value = DoubleArgumentType.getDouble(ctx, "amount");
+        int changed = 0;
+        for (GameProfile profile : profiles) {
+            ConfigManager.general().playerAttributeOverrides
+                    .computeIfAbsent(profile.getId().toString(), ignored -> new java.util.LinkedHashMap<>())
+                    .put(id.toString(), value);
+            changed++;
+        }
+        ConfigManager.saveGeneral();
+        ok(ctx, "Guardado " + id + " = " + formatNumber(value) + " para " + changed
+                + " jugador(es). No se aplica todavía: usa /dm player reload <player> o espera a que muera cada jugador.");
+        return changed;
+    }
+
+    private static int playerInfo(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+        int shown = 0;
+        for (GameProfile profile : profiles) {
+            ServerPlayer online = ctx.getSource().getServer().getPlayerList().getPlayer(profile.getId());
+            String key = profile.getId().toString();
+            var personal = ConfigManager.general().playerAttributeOverrides.getOrDefault(key, java.util.Map.of());
+            var everyone = ConfigManager.general().playerAttributeOverrides.getOrDefault("everyone", java.util.Map.of());
+            ctx.getSource().sendSuccess(() -> Component.literal("Atributos guardados para " + profile.getName() + ":").withStyle(ChatFormatting.GOLD), false);
+            if (online != null) {
+                for (ResourceLocation attributeId : BuiltInRegistries.ATTRIBUTE.keySet().stream().sorted().toList()) {
+                    var holder = BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
+                    if (holder == null) continue;
+                    var instance = online.getAttribute(holder);
+                    if (instance == null) continue;
+                    double saved = personal.getOrDefault(attributeId.toString(),
+                            everyone.getOrDefault(attributeId.toString(), instance.getBaseValue()));
+                    String line = attributeId + " · base: " + formatNumber(instance.getBaseValue())
+                            + " · guardado: " + formatNumber(saved)
+                            + " · actual: " + formatNumber(instance.getValue());
+                    ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GRAY), false);
+                    shown++;
+                }
+            } else if (personal.isEmpty() && everyone.isEmpty()) {
+                ctx.getSource().sendSuccess(() -> Component.literal("No hay modificaciones guardadas. El jugador está desconectado; para consultar sus atributos en vivo debe estar conectado."), false);
+            } else {
+                for (var entry : everyone.entrySet()) {
+                    String value = personal.containsKey(entry.getKey()) ? formatNumber(personal.get(entry.getKey())) : formatNumber(entry.getValue());
+                    ctx.getSource().sendSuccess(() -> Component.literal(entry.getKey() + " = " + value + " (guardado)").withStyle(ChatFormatting.GRAY), false);
+                    shown++;
+                }
+                for (var entry : personal.entrySet()) {
+                    if (everyone.containsKey(entry.getKey())) continue;
+                    ctx.getSource().sendSuccess(() -> Component.literal(entry.getKey() + " = " + formatNumber(entry.getValue()) + " (personal)").withStyle(ChatFormatting.GRAY), false);
+                    shown++;
+                }
+            }
+        }
+        return shown;
+    }
+
+    private static int playerEveryoneInfo(CommandContext<CommandSourceStack> ctx) {
+        var overrides = ConfigManager.general().playerAttributeOverrides.getOrDefault("everyone", java.util.Map.of());
+        ctx.getSource().sendSuccess(() -> Component.literal("Atributos personalizados globales de todos los jugadores:").withStyle(ChatFormatting.GOLD), false);
+        if (overrides.isEmpty()) {
+            ctx.getSource().sendSuccess(() -> Component.literal("No hay atributos globales guardados."), false);
+            return 0;
+        }
+        overrides.forEach((attribute, value) -> ctx.getSource().sendSuccess(
+                () -> Component.literal(attribute + " = " + formatNumber(value)).withStyle(ChatFormatting.GRAY), false));
+        return overrides.size();
+    }
+
+    private static int reloadAllPlayers(CommandContext<CommandSourceStack> ctx) {
+        int count = 0;
+        for (ServerPlayer player : ctx.getSource().getServer().getPlayerList().getPlayers()) {
+            PlayerMechanics.reloadConfiguredAttributes(player);
+            count++;
+        }
+        ok(ctx, "Recargados los atributos personalizados de " + count + " jugador(es) conectados.");
+        return count;
+    }
+
+    private static int reloadSelectedPlayers(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+        int count = 0;
+        for (GameProfile profile : profiles) {
+            ServerPlayer player = ctx.getSource().getServer().getPlayerList().getPlayer(profile.getId());
+            if (player == null) {
+                ctx.getSource().sendFailure(Component.literal("El jugador " + profile.getName() + " no está conectado; sus valores siguen guardados y se aplicarán al morir o al usar reload cuando esté conectado."));
+                continue;
+            }
+            PlayerMechanics.reloadConfiguredAttributes(player);
+            count++;
+        }
+        ok(ctx, "Recargados los atributos de " + count + " jugador(es) conectados.");
+        return count;
+    }
+
+        private static String formatNumber(double value) {
         return String.format(Locale.ROOT, "%.3f", value).replaceAll("\\.0+$", "").replaceAll("(\\.\\d*?)0+$", "$1");
     }
 
