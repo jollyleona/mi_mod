@@ -57,6 +57,7 @@ public final class MobMechanics {
 
     private static void onLoad(Entity entity, ServerLevel level) {
         if (!(entity instanceof Mob mob)) return;
+        applyConfiguredAttributes(mob);
         applyScheduledModifiers(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(level.getServer()));
         if (!(mob instanceof Enemy) || mob.getTags().contains(TAG_SCALED)) return;
         String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
@@ -65,6 +66,35 @@ public final class MobMechanics {
         boolean isExtra = mob.getTags().contains(TAG_EXTRA);
         mob.addTag(TAG_SCALED);
         applyScaling(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentLevel(level.getServer()), !isExtra);
+    }
+
+    /** Applies administrator-configured base values to a mob as it loads/spawns. */
+    public static void applyConfiguredAttributes(Mob mob) {
+        String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        var overrides = ConfigManager.general().mobAttributeOverrides.get(entityId);
+        if (overrides == null || overrides.isEmpty()) return;
+        for (var entry : overrides.entrySet()) {
+            ResourceLocation attributeId = ResourceLocation.tryParse(entry.getKey());
+            if (attributeId == null || entry.getValue() == null) continue;
+            BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).ifPresent(holder -> {
+                AttributeInstance instance = mob.getAttribute(holder);
+                if (instance != null) instance.setBaseValue(entry.getValue());
+            });
+        }
+    }
+
+    /** Explicit /dm mob reload: apply saved values to every loaded mob in every dimension. */
+    public static int reloadConfiguredAttributes(MinecraftServer server) {
+        int updated = 0;
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (entity instanceof Mob mob) {
+                    applyConfiguredAttributes(mob);
+                    updated++;
+                }
+            }
+        }
+        return updated;
     }
 
     /** Recalculates already loaded mobs when the world enters a new difficulty level. */
