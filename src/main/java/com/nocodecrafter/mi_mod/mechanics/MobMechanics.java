@@ -83,15 +83,21 @@ public final class MobMechanics {
         }
     }
 
-    /** Explicit /dm mob reload: apply saved values to every loaded mob in every dimension. */
+    /** Reloads custom attributes on all currently loaded mobs. */
     public static int reloadConfiguredAttributes(MinecraftServer server) {
+        return reloadConfiguredAttributes(server, null);
+    }
+
+    /** Reloads custom attributes on currently loaded mobs, optionally restricted to one entity type ID. */
+    public static int reloadConfiguredAttributes(MinecraftServer server, String entityId) {
         int updated = 0;
         for (ServerLevel level : server.getAllLevels()) {
             for (Entity entity : level.getAllEntities()) {
-                if (entity instanceof Mob mob) {
-                    applyConfiguredAttributes(mob);
-                    updated++;
-                }
+                if (!(entity instanceof Mob mob)) continue;
+                String currentId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+                if (entityId != null && !entityId.equals(currentId)) continue;
+                applyConfiguredAttributes(mob);
+                updated++;
             }
         }
         return updated;
