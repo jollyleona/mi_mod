@@ -295,56 +295,65 @@ public final class DungeonManager {
     }
 
     /**
-     * Containers copied from the editable mirror keep their location and block type,
-     * but receive a fresh random selection from the active dungeon's configured loot pool.
+     * Every copied mine container gets its own table. Each entry is rolled independently,
+     * and successful stacks are placed in randomly selected, distinct inventory slots.
      */
     private static void populateDungeonContainer(ServerLevel world, BlockPos pos) {
         var blockEntity = world.getBlockEntity(pos);
         if (!(blockEntity instanceof Container container)) return;
-        var pool = ConfigManager.general().dungeonMineLoot;
-        if (pool == null || pool.isEmpty()) return;
 
-        int totalWeight = 0;
-        for (GeneralConfig.DungeonLootEntry entry : pool) {
-            if (entry == null || entry.item == null || entry.item.isBlank()) continue;
-            totalWeight += Math.max(0, entry.weight);
-        }
-        if (totalWeight <= 0) return;
+        List<GeneralConfig.DungeonLootEntry> pool;
+        if (world.getBlockState(pos).is(Blocks.BARREL))
+            pool = ConfigManager.general().dungeonMineBarrelLoot;
+        else if (world.getBlockState(pos).is(Blocks.CHEST))
+            pool = ConfigManager.general().dungeonMineChestLoot;
+        else return;
 
         container.clearContent();
-        int rolls = Math.min(container.getContainerSize(), 3 + RANDOM.nextInt(4));
-        Set<Integer> usedSlots = new HashSet<>();
-        for (int roll = 0; roll < rolls; roll++) {
-            GeneralConfig.DungeonLootEntry selected = chooseDungeonLoot(pool, totalWeight);
-            if (selected == null) continue;
+        if (pool == null || pool.isEmpty()) return;
+        List<Integer> availableSlots = new ArrayList<>();
+        for (int slot = 0; slot < container.getContainerSize(); slot++) availableSlots.add(slot);
+        Collections.shuffle(availableSlots, RANDOM);
+        int nextSlot = 0;
+
+        for (GeneralConfig.DungeonLootEntry entry : pool) {
+            if (entry == null || entry.item == null || entry.item.isBlank()
+                    || entry.chancePercent <= 0 || RANDOM.nextDouble() * 100.0 >= entry.chancePercent)
+                continue;
+            if (nextSlot >= availableSlots.size()) break;
+
             Item item;
             try {
-                item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(selected.item));
+                item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(entry.item));
             } catch (Exception ignored) {
                 continue;
             }
             if (item == Items.AIR) continue;
-            int min = Math.max(1, Math.min(selected.minCount, selected.maxCount));
-            int max = Math.max(min, Math.max(selected.minCount, selected.maxCount));
+
+            int min = Math.max(1, Math.min(entry.minCount, entry.maxCount));
+            int max = Math.max(min, Math.max(entry.minCount, entry.maxCount));
             int count = min + RANDOM.nextInt(max - min + 1);
-            int slot = RANDOM.nextInt(container.getContainerSize());
-            for (int attempt = 0; usedSlots.contains(slot) && attempt < container.getContainerSize(); attempt++)
-                slot = (slot + 1) % container.getContainerSize();
-            usedSlots.add(slot);
-            container.setItem(slot, new ItemStack(item, Math.min(count, item.getDefaultMaxStackSize())));
+            ItemStack stack = new ItemStack(item, Math.min(count, item.getDefaultMaxStackSize()));
+            applyDungeonLootEnchantment(world, stack, entry.enchantment);
+            container.setItem(availableSlots.get(nextSlot++), stack);
         }
         container.setChanged();
     }
 
-    private static GeneralConfig.DungeonLootEntry chooseDungeonLoot(
-            List<GeneralConfig.DungeonLootEntry> pool, int totalWeight) {
-        int roll = RANDOM.nextInt(totalWeight);
-        for (GeneralConfig.DungeonLootEntry entry : pool) {
-            if (entry == null || entry.item == null || entry.item.isBlank()) continue;
-            roll -= Math.max(0, entry.weight);
-            if (roll < 0) return entry;
+    private static void applyDungeonLootEnchantment(ServerLevel world, ItemStack stack, String specification) {
+        if (specification == null || specification.isBlank()) return;
+        String[] parts = specification.split(":");
+        if (parts.length != 3) return;
+        try {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(parts[0], parts[1]);
+            int level = Math.max(1, Integer.parseInt(parts[2]));
+            var key = ResourceKey.create(Registries.ENCHANTMENT, id);
+            var enchantments = world.registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
+            var enchantment = enchantments.get(key);
+            enchantment.ifPresent(holder -> stack.enchant(holder, level));
+        } catch (Exception exception) {
+            MiModMod.LOGGER.warn("[mi_mod] invalid dungeon loot enchantment: {}", specification);
         }
-        return null;
     }
 
     private static void spawnMineEnemies(ServerLevel world, Instance in) {
