@@ -104,7 +104,6 @@ public final class DungeonManager {
         label.setPos(base.getX() + 0.5, base.getY() + 3.15, base.getZ() + 0.5);
         label.setInvisible(true);
         label.setNoGravity(true);
-        label.setMarker(true);
         label.setCustomNameVisible(true);
         label.setCustomName(Component.literal(dungeonName + "  ·  " + stageName).withStyle(ChatFormatting.AQUA));
         world.addFreshEntity(label);
