@@ -233,6 +233,27 @@ public final class MobLootManager {
         }
     }
 
+    public static boolean setChance(ServerPlayer admin, String mobId, EntityType<?> type,
+                                     String itemId, double chance) {
+        ResourceLocation itemKey = ResourceLocation.tryParse(itemId);
+        if (itemKey == null || BuiltInRegistries.ITEM.getOptional(itemKey).isEmpty()) return false;
+        List<Entry> entries = CUSTOM.containsKey(mobId)
+                ? new ArrayList<>(CUSTOM.get(mobId))
+                : new ArrayList<>(readOriginalEntries(admin, type));
+        Entry target = entries.stream().filter(entry -> entry.item.equals(itemKey.toString())).findFirst().orElse(null);
+        if (target == null) {
+            target = new Entry(itemKey.toString(), 1, chance);
+            entries.add(target);
+        } else {
+            target.chance = chance;
+        }
+        CUSTOM.put(mobId, List.copyOf(entries));
+        persist();
+        var server = admin.serverLevel().getServer();
+        server.reloadResources(server.getPackRepository().getSelectedIds());
+        return true;
+    }
+
     /** Removes the custom replacement so Minecraft uses the mob's untouched vanilla loot table. */
     public static void reset(String mobId) {
         if (CUSTOM.remove(mobId) != null) persist();
