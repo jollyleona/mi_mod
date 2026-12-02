@@ -178,12 +178,36 @@ public final class DifficultyCommand {
                         .then(Commands.literal("edit")
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
                                         .suggests((ctx, builder) -> {
-                                            Map<String, String> aliases = mobAttributeAliases();
-                                            for (Map.Entry<String, String> entry : aliases.entrySet()) {
-                                                ResourceLocation attributeId = ResourceLocation.tryParse(entry.getValue());
-                                                var attribute = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getOptional(attributeId).orElse(null);
-                                                if (attribute != null) {
-                                                    builder.suggest(entry.getKey(), Component.translatable(attribute.getDescriptionId()));
+                                            String remaining = builder.getRemaining();
+                                            List<String> entered = commandTokens(remaining);
+                                            boolean trailingSpace = remaining.isEmpty() || Character.isWhitespace(remaining.charAt(remaining.length() - 1));
+                                            int completed = entered.size() - (trailingSpace ? 0 : 1);
+                                            if (completed < 0) completed = 0;
+                                            String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+                                            net.minecraft.world.entity.Mob sample = mobId == null ? null : createMob(ctx, mobId);
+                                            if (completed % 2 == 0) {
+                                                for (Map.Entry<String, String> entry : mobAttributeAliases().entrySet()) {
+                                                    ResourceLocation attributeId = ResourceLocation.tryParse(entry.getValue());
+                                                    var attribute = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getOptional(attributeId).orElse(null);
+                                                    if (attribute != null && sample != null) {
+                                                        var holder = BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
+                                                        if (holder != null && sample.getAttribute(holder) != null)
+                                                            builder.suggest(entry.getKey(), Component.translatable(attribute.getDescriptionId()));
+                                                    }
+                                                }
+                                            } else if (sample != null && mobId != null) {
+                                                String attributeToken = entered.isEmpty() ? "" : entered.get(entered.size() - 1);
+                                                ResourceLocation attributeId = resolveMobAttribute(attributeToken);
+                                                var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
+                                                var instance = holder == null ? null : sample.getAttribute(holder);
+                                                if (instance != null) {
+                                                    double defaultValue = instance.getBaseValue();
+                                                    double currentValue = ConfigManager.general().mobAttributeOverrides
+                                                            .getOrDefault(mobId, java.util.Map.of())
+                                                            .getOrDefault(attributeId.toString(), defaultValue);
+                                                    builder.suggest(formatNumber(defaultValue), Component.literal("Valor predeterminado"));
+                                                    if (Double.compare(currentValue, defaultValue) != 0)
+                                                        builder.suggest(formatNumber(currentValue), Component.literal("Valor actual configurado"));
                                                 }
                                             }
                                             return builder.buildFuture();
@@ -281,9 +305,7 @@ public final class DifficultyCommand {
     private static Map<String, String> mobAttributeAliases() {
         Map<String, String> aliases = new java.util.LinkedHashMap<>();
         aliases.put("health", "minecraft:generic.max_health");
-        aliases.put("hp", "minecraft:generic.max_health");
         aliases.put("damage", "minecraft:generic.attack_damage");
-        aliases.put("attack", "minecraft:generic.attack_damage");
         aliases.put("speed", "minecraft:generic.movement_speed");
         aliases.put("armor", "minecraft:generic.armor");
         aliases.put("toughness", "minecraft:generic.armor_toughness");
