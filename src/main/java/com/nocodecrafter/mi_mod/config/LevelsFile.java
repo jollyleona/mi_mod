@@ -12,12 +12,22 @@ public class LevelsFile {
 
     public static LevelsFile defaults() {
         LevelsFile f = new LevelsFile();
-        f.levels.add(LevelConfig.of("Calma", "El mundo aún es amable.", 0, "GREEN",
+        f.levels.add(LevelConfig.of("Calma", "El mundo aún es amable; no se aplican modificaciones.", 0, "GREEN",
                 1.0, 1.0, 1.0, 0.0, 20, true, ""));
-        LevelConfig inquietud = LevelConfig.of("Inquietud", "Los monstruos se vuelven más resistentes.", 10, "YELLOW",
-                1.25, 1.2, 1.0, 0.1, 20, true, "NORMAL");
-        inquietud.unlockedCreatures.add("stalker");
-        f.levels.add(inquietud);
+        LevelConfig inicio = LevelConfig.of("Inicio", "Los primeros monstruos comienzan a presentar variaciones.", 10, "YELLOW",
+                1.0, 1.0, 1.0, 0.0, 20, true, "");
+        inicio.mobOverrides.put("minecraft:zombie", new LevelConfig.MobOverride(1.25, 1.0, 1.0));
+
+        addSpawnEffect(inicio, "minecraft:zombie", 0.05, "minecraft:strength", 1);
+        addSpawnEnchantment(inicio, "minecraft:skeleton", 0.05, "minecraft:bow", "minecraft:power", 2);
+        addSpawnEnchantment(inicio, "minecraft:skeleton", 0.20, "minecraft:bow", "minecraft:power", 1);
+        addSpawnEffect(inicio, "minecraft:spider", 0.40, "minecraft:speed", 0);
+        addSpawnEffect(inicio, "minecraft:cave_spider", 0.40, "minecraft:speed", 0);
+        addSpawnEffect(inicio, "minecraft:enderman", 0.01, "minecraft:invisibility", 0);
+        addSpawnItem(inicio, "minecraft:vindicator", 0.02, "minecraft:diamond_axe");
+        addSpawnEffect(inicio, "minecraft:creeper", 0.005, "minecraft:speed", 2);
+        f.levels.add(inicio);
+
         LevelConfig peligro = LevelConfig.of("Peligro", "Las hordas crecen y golpean más fuerte.", 25, "PINK",
                 1.5, 1.5, 1.1, 0.2, 20, true, "HARD",
                 new LevelConfig.EffectEntry("minecraft:speed", 0));
@@ -35,5 +45,33 @@ public class LevelsFile {
                 new LevelConfig.EffectEntry("minecraft:strength", 1),
                 new LevelConfig.EffectEntry("minecraft:fire_resistance", 0)));
         return f;
+    }
+
+    private static void addSpawnEffect(LevelConfig level, String entity, double chance, String effect, int amplifier) {
+        LevelConfig.SpawnModifier modifier = new LevelConfig.SpawnModifier();
+        modifier.entity = entity;
+        modifier.chance = chance;
+        modifier.effect = effect;
+        modifier.amplifier = amplifier;
+        level.spawnModifiers.add(modifier);
+    }
+
+    private static void addSpawnItem(LevelConfig level, String entity, double chance, String item) {
+        LevelConfig.SpawnModifier modifier = new LevelConfig.SpawnModifier();
+        modifier.entity = entity;
+        modifier.chance = chance;
+        modifier.item = item;
+        level.spawnModifiers.add(modifier);
+    }
+
+    private static void addSpawnEnchantment(LevelConfig level, String entity, double chance, String item,
+                                            String enchantment, int enchantmentLevel) {
+        LevelConfig.SpawnModifier modifier = new LevelConfig.SpawnModifier();
+        modifier.entity = entity;
+        modifier.chance = chance;
+        modifier.item = item;
+        modifier.enchantment = enchantment;
+        modifier.enchantmentLevel = enchantmentLevel;
+        level.spawnModifiers.add(modifier);
     }
 }
