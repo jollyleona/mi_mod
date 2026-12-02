@@ -167,7 +167,13 @@ public final class DifficultyCommand {
                         .suggests(mobSuggestions)
                         .then(Commands.literal("loot")
                                 .executes(DifficultyCommand::openMobLoot)
-                                .then(Commands.literal("reset").executes(DifficultyCommand::resetMobLoot)))
+                                .then(Commands.literal("reset").executes(DifficultyCommand::resetMobLoot))
+                                .then(Commands.literal("chance")
+                                        .then(Commands.argument("item", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                        BuiltInRegistries.ITEM.keySet().stream().map(ResourceLocation::toString), builder))
+                                                .then(Commands.argument("percent", DoubleArgumentType.doubleArg(0.0, 100.0))
+                                                        .executes(DifficultyCommand::setMobLootChance)))))
                         .then(Commands.literal("edit")
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
                                         .suggests((ctx, builder) -> {
@@ -306,6 +312,25 @@ public final class DifficultyCommand {
         int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
         ok(ctx, "Guardados " + validated.size() + " atributo(s) para " + id + " y aplicados a " + updated + " mobs cargados.");
         return validated.size();
+    }
+
+    private static int setMobLootChance(CommandContext<CommandSourceStack> ctx)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        ResourceLocation key = id == null ? null : ResourceLocation.tryParse(id);
+        EntityType<?> type = key == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
+        if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) {
+            ctx.getSource().sendFailure(Component.literal("No existe un mob editable con ese ID."));
+            return 0;
+        }
+        String item = StringArgumentType.getString(ctx, "item");
+        double chance = DoubleArgumentType.getDouble(ctx, "percent");
+        if (!MobLootManager.setChance(ctx.getSource().getPlayerOrException(), id, type, item, chance)) {
+            ctx.getSource().sendFailure(Component.literal("El objeto indicado no existe."));
+            return 0;
+        }
+        ok(ctx, "Probabilidad de " + item + " para " + id + " establecida en " + formatNumber(chance) + "%.");
+        return 1;
     }
 
     private static int resetMobLoot(CommandContext<CommandSourceStack> ctx) {
