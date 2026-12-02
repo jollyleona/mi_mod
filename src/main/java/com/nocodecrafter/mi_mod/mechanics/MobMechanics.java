@@ -60,15 +60,19 @@ public final class MobMechanics {
         applyConfiguredAttributes(mob);
         applyConfiguredEffects(mob);
         applyScheduledModifiers(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(level.getServer()));
-        if (!(mob instanceof Enemy) || mob.getTags().contains(TAG_SCALED)) return;
+        if (!(mob instanceof Enemy)) return;
         String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
         if (ConfigManager.general().excludedMobs.contains(typeId)) return;
 
         boolean isExtra = mob.getTags().contains(TAG_EXTRA);
-        mob.addTag(TAG_SCALED);
+        boolean newlyScaled = !mob.getTags().contains(TAG_SCALED);
         LevelConfig activeLevel = com.nocodecrafter.mi_mod.progression.ProgressionManager.currentLevel(level.getServer());
-        applySpawnModifiers(mob, activeLevel);
-        applyScaling(mob, activeLevel, !isExtra);
+        if (newlyScaled) {
+            mob.addTag(TAG_SCALED);
+            applySpawnModifiers(mob, activeLevel);
+        }
+        // Recalculate on chunk reload too, so mobs that were unloaded during a stage change get current values.
+        applyScaling(mob, activeLevel, newlyScaled && !isExtra);
     }
 
     /** Rolls one mutually exclusive spawn variant for the mob, with invisible potion particles and infinite duration. */
