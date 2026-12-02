@@ -13,6 +13,7 @@ import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.config.LevelConfig;
 import com.nocodecrafter.mi_mod.config.SpecialCreatureConfig;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
+import com.nocodecrafter.mi_mod.mechanics.MobLootManager;
 import com.nocodecrafter.mi_mod.mechanics.PlayerMechanics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -172,6 +173,8 @@ public final class DifficultyCommand {
                                                 .executes(DifficultyCommand::editMobAttribute)))))
                 .then(Commands.argument("mob", StringArgumentType.word())
                         .suggests(mobSuggestions)
+                        .then(Commands.literal("loot")
+                                .executes(DifficultyCommand::openMobLoot))
                         .then(Commands.literal("edit")
                                 .then(Commands.argument("attribute", StringArgumentType.word())
                                         .suggests(attributeSuggestions)
@@ -228,6 +231,23 @@ public final class DifficultyCommand {
                 "Edita con /dm mob edit " + id + " <atributo> <valor>. Después usa /dm mob reload " + id
                         + " para actualizar los mobs cargados de ese tipo; los nuevos recibirán el valor al aparecer."), false);
         return count;
+    }
+
+    private static int openMobLoot(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (id == null) {
+            ctx.getSource().sendFailure(Component.literal("ID de mob no válido."));
+            return 0;
+        }
+        ResourceLocation key = ResourceLocation.tryParse(id);
+        var type = key == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
+        if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) {
+            ctx.getSource().sendFailure(Component.literal("No existe una criatura editable con el ID " + id + "."));
+            return 0;
+        }
+        ServerPlayer admin = ctx.getSource().getPlayerOrException();
+        MobLootManager.openEditor(admin, id, type);
+        return 1;
     }
 
     private static int editMobAttribute(CommandContext<CommandSourceStack> ctx) {
