@@ -162,6 +162,9 @@ public final class ConfigManager {
         calma.mobDamageMultiplier = 1.0;
         calma.mobSpeedMultiplier = 1.0;
         calma.extraMobChance = 0.0;
+        if (calma.mobEffects == null) calma.mobEffects = new ArrayList<>();
+        if (calma.mobOverrides == null) calma.mobOverrides = new java.util.LinkedHashMap<>();
+        if (calma.spawnModifiers == null) calma.spawnModifiers = new ArrayList<>();
         calma.mobEffects.clear();
         calma.mobOverrides.clear();
         calma.spawnModifiers.clear();
@@ -173,6 +176,9 @@ public final class ConfigManager {
         inicio.mobDamageMultiplier = 1.0;
         inicio.mobSpeedMultiplier = 1.0;
         inicio.extraMobChance = 0.0;
+        if (inicio.mobEffects == null) inicio.mobEffects = new ArrayList<>();
+        if (inicio.mobOverrides == null) inicio.mobOverrides = new java.util.LinkedHashMap<>();
+        if (inicio.spawnModifiers == null) inicio.spawnModifiers = new ArrayList<>();
         inicio.mobEffects.clear();
         inicio.mobOverrides.clear();
         inicio.spawnModifiers.clear();
