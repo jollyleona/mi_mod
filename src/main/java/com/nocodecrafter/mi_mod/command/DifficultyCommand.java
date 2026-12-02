@@ -178,10 +178,13 @@ public final class DifficultyCommand {
                         .then(Commands.literal("edit")
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
                                         .suggests((ctx, builder) -> {
-                                            for (ResourceLocation attributeId : BuiltInRegistries.ATTRIBUTE.keySet()) {
-                                                var attribute = BuiltInRegistries.ATTRIBUTE.get(attributeId);
-                                                // Keep the executable registry ID, but show the readable attribute name.
-                                                builder.suggest(attributeId.toString(), Component.translatable(attribute.getDescriptionId()));
+                                            Map<String, String> aliases = mobAttributeAliases();
+                                            for (Map.Entry<String, String> entry : aliases.entrySet()) {
+                                                ResourceLocation attributeId = ResourceLocation.tryParse(entry.getValue());
+                                                var attribute = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getOptional(attributeId).orElse(null);
+                                                if (attribute != null) {
+                                                    builder.suggest(entry.getKey(), Component.translatable(attribute.getDescriptionId()));
+                                                }
                                             }
                                             return builder.buildFuture();
                                         })
@@ -275,6 +278,30 @@ public final class DifficultyCommand {
         return tokens;
     }
 
+    private static Map<String, String> mobAttributeAliases() {
+        Map<String, String> aliases = new java.util.LinkedHashMap<>();
+        aliases.put("health", "minecraft:generic.max_health");
+        aliases.put("hp", "minecraft:generic.max_health");
+        aliases.put("damage", "minecraft:generic.attack_damage");
+        aliases.put("attack", "minecraft:generic.attack_damage");
+        aliases.put("speed", "minecraft:generic.movement_speed");
+        aliases.put("armor", "minecraft:generic.armor");
+        aliases.put("toughness", "minecraft:generic.armor_toughness");
+        aliases.put("knockback", "minecraft:generic.knockback_resistance");
+        aliases.put("follow", "minecraft:generic.follow_range");
+        aliases.put("attack_speed", "minecraft:generic.attack_speed");
+        aliases.put("luck", "minecraft:generic.luck");
+        aliases.put("flying_speed", "minecraft:generic.flying_speed");
+        aliases.put("jump", "minecraft:generic.jump_strength");
+        return aliases;
+    }
+
+    private static ResourceLocation resolveMobAttribute(String token) {
+        String normalized = token.toLowerCase(Locale.ROOT);
+        String aliased = mobAttributeAliases().get(normalized);
+        return ResourceLocation.tryParse(aliased == null ? token : aliased);
+    }
+
     private static int editMobAttributes(CommandContext<CommandSourceStack> ctx) {
         String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
         net.minecraft.world.entity.Mob mob = id == null ? null : createMob(ctx, id);
@@ -284,13 +311,13 @@ public final class DifficultyCommand {
         }
         List<String> tokens = commandTokens(StringArgumentType.getString(ctx, "changes"));
         if (tokens.isEmpty() || tokens.size() % 2 != 0) {
-            ctx.getSource().sendFailure(Component.literal("Indica pares atributo/valor. Ejemplo: /dm mob " + id + " edit minecraft:generic.max_health 40 minecraft:generic.movement_speed 0.35"));
+            ctx.getSource().sendFailure(Component.literal("Indica pares atributo valor, repetidos en orden. Ejemplo: /dm mob " + id + " edit health 40 speed 0.35 damage 8. Usa health, damage, speed, armor, toughness, knockback, follow, attack_speed, luck, o el ID completo."));
             return 0;
         }
         Map<String, Double> validated = new java.util.LinkedHashMap<>();
         try {
             for (int i = 0; i < tokens.size(); i += 2) {
-                ResourceLocation attributeId = ResourceLocation.tryParse(tokens.get(i));
+                ResourceLocation attributeId = resolveMobAttribute(tokens.get(i));
                 var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
                 if (holder == null || mob.getAttribute(holder) == null) {
                     ctx.getSource().sendFailure(Component.literal("El atributo '" + tokens.get(i) + "' no existe o no es compatible con " + id + ". No se ha guardado ningún cambio."));
@@ -309,7 +336,7 @@ public final class DifficultyCommand {
                 .putAll(validated);
         ConfigManager.saveGeneral();
         int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
-        ok(ctx, "Guardados " + validated.size() + " atributo(s) para " + id + " y aplicados a " + updated + " mobs cargados.");
+        ok(ctx, "Guardados " + validated.size() + " atributo(s) para " + id + " y aplicados a " + updated + " mobs cargados. Formato usado: atributo valor, atributo valor.");
         return validated.size();
     }
 
