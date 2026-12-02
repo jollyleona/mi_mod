@@ -285,13 +285,41 @@ public final class DungeonManager {
                 for (int z = 0; z <= max.getZ() - min.getZ(); z++) {
                     BlockPos sourcePos = min.offset(x, y, z);
                     var state = mirror.getBlockState(sourcePos);
-                    if (state.is(Blocks.GOLD_BLOCK) || state.is(Blocks.DIAMOND_BLOCK)) state = Blocks.AIR.defaultBlockState();
+                    if (state.is(Blocks.GOLD_BLOCK) || state.is(Blocks.DIAMOND_BLOCK)) {
+                        state = Blocks.AIR.defaultBlockState();
+                    } else if (state.is(MiModMod.MINE_ORE_MARKER)) {
+                        state = chooseDungeonMineOre();
+                    }
                     BlockPos targetPos = destination.offset(x, y, z);
                     target.setBlock(targetPos, state, 3);
                     if (state.is(Blocks.CHEST) || state.is(Blocks.BARREL)) {
                         populateDungeonContainer(target, targetPos);
                     }
                 }
+    }
+
+    /** Replaces a template marker with a weighted vanilla ore when a room is copied. */
+    private static net.minecraft.world.level.block.state.BlockState chooseDungeonMineOre() {
+        List<GeneralConfig.OreConversionEntry> entries = ConfigManager.general().dungeonMineOreConversions;
+        if (entries == null || entries.isEmpty()) return Blocks.COAL_ORE.defaultBlockState();
+        double total = entries.stream().filter(e -> e != null && e.block != null && !e.block.isBlank())
+                .mapToDouble(e -> Math.max(0.0, e.chancePercent)).sum();
+        if (total <= 0.0) return Blocks.COAL_ORE.defaultBlockState();
+        double roll = RANDOM.nextDouble() * total;
+        for (GeneralConfig.OreConversionEntry entry : entries) {
+            if (entry == null || entry.block == null || entry.block.isBlank()) continue;
+            roll -= Math.max(0.0, entry.chancePercent);
+            if (roll < 0.0) {
+                try {
+                    var block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(entry.block));
+                    if (block != Blocks.AIR) return block.defaultBlockState();
+                } catch (Exception ignored) {
+                    MiModMod.LOGGER.warn("[mi_mod] invalid dungeon ore block id: {}", entry.block);
+                }
+                break;
+            }
+        }
+        return Blocks.COAL_ORE.defaultBlockState();
     }
 
     /**
