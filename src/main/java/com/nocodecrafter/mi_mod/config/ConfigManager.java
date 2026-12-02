@@ -69,9 +69,11 @@ public final class ConfigManager {
         }
         boolean migrateCreatureUnlocks = lf.creatureUnlocksVersion < 1;
         boolean migrateStageSettings = lf.stageSettingsVersion < 1;
-        if (migrateStageSettings) {
-            applyInitialStagePreset(lf);
-            lf.stageSettingsVersion = 1;
+        boolean migrateStageEquipment = lf.stageSettingsVersion < 2;
+        if (migrateStageSettings) applyInitialStagePreset(lf);
+        if (migrateStageEquipment) applyInicioEquipment(lf);
+        if (migrateStageSettings || migrateStageEquipment) {
+            lf.stageSettingsVersion = 2;
             write(levelsPath, lf);
         }
         levels = sanitize(lf);
@@ -115,9 +117,11 @@ public final class ConfigManager {
             if (lf != null) {
                 boolean migrateCreatureUnlocks = lf.creatureUnlocksVersion < 1;
                 boolean migrateStageSettings = lf.stageSettingsVersion < 1;
-                if (migrateStageSettings) {
-                    applyInitialStagePreset(lf);
-                    lf.stageSettingsVersion = 1;
+                boolean migrateStageEquipment = lf.stageSettingsVersion < 2;
+                if (migrateStageSettings) applyInitialStagePreset(lf);
+                if (migrateStageEquipment) applyInicioEquipment(lf);
+                if (migrateStageSettings || migrateStageEquipment) {
+                    lf.stageSettingsVersion = 2;
                     write(wl, lf);
                 }
                 levels = sanitize(lf);
@@ -189,6 +193,35 @@ public final class ConfigManager {
         addSpawnEffect(inicio, "minecraft:cave_spider", 0.40, "minecraft:speed", 0);
         addSpawnEffect(inicio, "minecraft:enderman", 0.01, "minecraft:invisibility", 0);
         addSpawnEffect(inicio, "minecraft:creeper", 0.005, "minecraft:speed", 2);
+    }
+
+    /** Adds the new Inicio equipment variants to existing configs without replacing user-defined entries. */
+    private static void applyInicioEquipment(LevelsFile file) {
+        if (file.levels == null || file.levels.size() < 2) return;
+        LevelConfig inicio = file.levels.get(1);
+        if (inicio.spawnModifiers == null) inicio.spawnModifiers = new ArrayList<>();
+        boolean hasPowerI = inicio.spawnModifiers.stream().anyMatch(m -> m != null
+                && "minecraft:skeleton".equals(m.entity) && "minecraft:bow".equals(m.item)
+                && "minecraft:power".equals(m.enchantment) && m.enchantmentLevel == 1);
+        boolean hasPowerII = inicio.spawnModifiers.stream().anyMatch(m -> m != null
+                && "minecraft:skeleton".equals(m.entity) && "minecraft:bow".equals(m.item)
+                && "minecraft:power".equals(m.enchantment) && m.enchantmentLevel == 2);
+        boolean hasDiamondAxe = inicio.spawnModifiers.stream().anyMatch(m -> m != null
+                && "minecraft:vindicator".equals(m.entity) && "minecraft:diamond_axe".equals(m.item));
+        if (!hasPowerI) addSpawnEquipment(inicio, "minecraft:skeleton", 0.20, "minecraft:bow", "minecraft:power", 1);
+        if (!hasPowerII) addSpawnEquipment(inicio, "minecraft:skeleton", 0.05, "minecraft:bow", "minecraft:power", 2);
+        if (!hasDiamondAxe) addSpawnEquipment(inicio, "minecraft:vindicator", 0.02, "minecraft:diamond_axe", "", 0);
+    }
+
+    private static void addSpawnEquipment(LevelConfig level, String entity, double chance, String item,
+                                          String enchantment, int enchantmentLevel) {
+        LevelConfig.SpawnModifier modifier = new LevelConfig.SpawnModifier();
+        modifier.entity = entity;
+        modifier.chance = chance;
+        modifier.item = item;
+        modifier.enchantment = enchantment;
+        modifier.enchantmentLevel = enchantmentLevel;
+        level.spawnModifiers.add(modifier);
     }
 
     private static void addSpawnEffect(LevelConfig level, String entity, double chance, String effect, int amplifier) {
