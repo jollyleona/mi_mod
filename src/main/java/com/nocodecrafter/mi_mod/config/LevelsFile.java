@@ -21,9 +21,6 @@ public class LevelsFile {
         inicio.mobOverrides.put("minecraft:zombie", new LevelConfig.MobOverride(1.25, 1.0, 1.0));
 
         addSpawnEffect(inicio, "minecraft:zombie", 0.05, "minecraft:strength", 1);
-        addSpawnEnchantment(inicio, "minecraft:skeleton", 0.20, "minecraft:bow", "minecraft:power", 1);
-        addSpawnEnchantment(inicio, "minecraft:skeleton", 0.05, "minecraft:bow", "minecraft:power", 2);
-        addSpawnItem(inicio, "minecraft:vindicator", 0.02, "minecraft:diamond_axe");
         addSpawnEffect(inicio, "minecraft:spider", 0.40, "minecraft:speed", 0);
         addSpawnEffect(inicio, "minecraft:cave_spider", 0.40, "minecraft:speed", 0);
         addSpawnEffect(inicio, "minecraft:enderman", 0.01, "minecraft:invisibility", 0);
@@ -58,22 +55,4 @@ public class LevelsFile {
         level.spawnModifiers.add(modifier);
     }
 
-    private static void addSpawnItem(LevelConfig level, String entity, double chance, String item) {
-        LevelConfig.SpawnModifier modifier = new LevelConfig.SpawnModifier();
-        modifier.entity = entity;
-        modifier.chance = chance;
-        modifier.item = item;
-        level.spawnModifiers.add(modifier);
-    }
-
-    private static void addSpawnEnchantment(LevelConfig level, String entity, double chance, String item,
-                                             String enchantment, int enchantmentLevel) {
-        LevelConfig.SpawnModifier modifier = new LevelConfig.SpawnModifier();
-        modifier.entity = entity;
-        modifier.chance = chance;
-        modifier.item = item;
-        modifier.enchantment = enchantment;
-        modifier.enchantmentLevel = enchantmentLevel;
-        level.spawnModifiers.add(modifier);
-    }
 }
