@@ -25,6 +25,7 @@ import net.minecraft.world.entity.SpawnPlacementTypes;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityType;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.SpawnEggItem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -38,6 +39,9 @@ public class MiModMod implements ModInitializer {
                     builder -> builder.spawnRestriction(SpawnPlacementTypes.IN_WATER,
                             Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, DragonCrabEntity::canSpawn))
                     .sized(1.35F, 0.9F).clientTrackingRange(8).build());
+    public static final Item DRAGON_CRAB_SPAWN_EGG = Registry.register(
+            BuiltInRegistries.ITEM, id("dragon_crab_spawn_egg"),
+            new SpawnEggItem(DRAGON_CRAB, 0x245B67, 0xD98243, new Item.Properties()));
     public static final Item CRAB_SHELL = Registry.register(
             BuiltInRegistries.ITEM, id("crab_shell"), new Item(new Item.Properties()));
 
