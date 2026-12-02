@@ -189,185 +189,242 @@ public final class DungeonManager {
             saveInstances(server);
         }
         if (ConfigManager.general().dungeonForceAdventureMode) forceAdventure(player);
-        player.teleportTo(dungeon, instance.x + 0.5, 70.0, instance.z + 0.5,
-                Set.of(), player.getYRot(), player.getXRot());
+        player.teleportTo(dungeon, instance.spawnPoint.getX() + 0.5, instance.spawnPoint.getY(),
+                instance.spawnPoint.getZ() + 0.5, Set.of(), player.getYRot(), player.getXRot());
         player.displayClientMessage(Component.literal("Expedición: Mina Abandonada · dificultad propia de Minas")
                 .withStyle(ChatFormatting.GOLD), true);
     }
 
     /**
-     * Builds a 4x4 connected room network. Most rooms are combat, crossroads or corridors;
-     * one parkour room and one ore room are deliberately uncommon in each expedition.
-     * Three terminal rooms become escape points, so dead ends are useful destinations.
+     * Each expedition gets a different connected footprint of 12-20 rooms on a 4x5 grid.
+     * Room classes keep their established hierarchy, while their exact proportions vary.
      */
+    private static final int GRID_WIDTH = 4;
+    private static final int GRID_HEIGHT = 5;
+    private static final int GRID_STEP = 18;
+
     private static void buildDungeon(MinecraftServer server, ServerLevel target, Instance in) {
         ServerLevel mirror = server.getLevel(MIRROR_MINES);
         if (mirror == null) return;
         clearArea(target, in);
         in.exitGates.clear();
 
-        final int gridSize = 4;
-        final int gridStartX = in.x - 28;
-        final int gridStartZ = in.z - 28;
-        final int gridStep = 18;
+        int roomCount = 12 + RANDOM.nextInt(9);
+        List<Integer> roomCells = generateRoomCells(roomCount);
+        int startCell = roomCells.get(0);
+        List<RoomEdge> connections = generateRoomConnections(roomCells);
 
-        // Fixed room mix: 14/16 rooms belong to the three main categories.
-        // The rare parkour and ore rooms remain present but are only one each.
-        List<Room> roomPool = new ArrayList<>();
-        for (int i = 0; i < 6; i++) roomPool.add(Room.ENEMY);
-        for (int i = 0; i < 4; i++) roomPool.add(Room.CROSSROADS);
-        for (int i = 0; i < 3; i++) roomPool.add(Room.CORRIDOR);
-        roomPool.add(Room.PARKOUR);
-        roomPool.add(Room.ORE);
+        List<Room> roomPool = createRoomMix(roomCount);
         Collections.shuffle(roomPool, RANDOM);
+        Map<Integer, Room> roomTypes = new HashMap<>();
+        for (int i = 0; i < roomCells.size(); i++) roomTypes.put(roomCells.get(i), roomPool.get(i));
 
-        Room[][] roomTypes = new Room[gridSize][gridSize];
-        int poolIndex = 0;
-        for (int index = 0; index < gridSize * gridSize; index++) {
-            int row = index / gridSize;
-            int col = index % gridSize;
-            if (index == 5) {
-                roomTypes[row][col] = Room.CROSSROADS;
-            } else {
-                roomTypes[row][col] = roomPool.get(poolIndex++);
-            }
+        // The entrance always opens into a crossroads, but its position changes with the shape.
+        if (roomTypes.get(startCell) != Room.CROSSROADS) {
+            int crossroadsCell = roomCells.stream()
+                    .filter(cell -> roomTypes.get(cell) == Room.CROSSROADS)
+                    .findFirst().orElseThrow();
+            Room displaced = roomTypes.put(startCell, Room.CROSSROADS);
+            roomTypes.put(crossroadsCell, displaced);
         }
 
-        // A connected maze-like graph with a couple of loops for alternate routes.
-        List<RoomEdge> connections = generateRoomConnections();
+        final int gridStartX = in.x - 34;
+        final int gridStartZ = in.z - 43;
+        Map<Integer, BlockPos> roomOrigins = new HashMap<>();
+        List<BlockPos> enemyRoomCenters = new ArrayList<>();
+
+        for (int cell : roomCells) {
+            int row = cell / GRID_WIDTH;
+            int col = cell % GRID_WIDTH;
+            int minX = gridStartX + col * GRID_STEP;
+            int minZ = gridStartZ + row * GRID_STEP;
+            BlockPos origin = new BlockPos(minX, 68, minZ);
+            roomOrigins.put(cell, origin);
+
+            Room room = roomTypes.get(cell);
+            copyRoom(mirror, target, room, origin);
+            if (room == Room.ENEMY) enemyRoomCenters.add(new BlockPos(minX + 7, 69, minZ + 7));
+        }
+
+        // Put the player inside the randomly selected central crossroads.
+        BlockPos startOrigin = roomOrigins.get(startCell);
+        in.spawnPoint = new BlockPos(startOrigin.getX() + 7, 69, startOrigin.getZ() + 7);
+
         List<Integer> deadEnds = new ArrayList<>();
-        for (int index = 0; index < gridSize * gridSize; index++) {
-            if (index != 5 && roomDegree(connections, index) == 1) deadEnds.add(index);
+        for (int cell : roomCells) {
+            if (cell != startCell && roomDegree(connections, cell) == 1) deadEnds.add(cell);
         }
         Collections.shuffle(deadEnds, RANDOM);
-
-        // These terminal rooms have no onward tunnel: their outer wall contains an escape gate.
+        int exitCount = Math.min(deadEnds.size(), 2 + RANDOM.nextInt(2));
         Map<Integer, RoomSide> exitSides = new HashMap<>();
-        int exitCount = Math.min(3, deadEnds.size());
         for (int i = 0; i < exitCount; i++) {
             int terminal = deadEnds.get(i);
-            int neighbour = -1;
             for (RoomEdge edge : connections) {
                 if (edge.contains(terminal)) {
-                    neighbour = edge.other(terminal);
+                    exitSides.put(terminal, directionBetween(terminal, edge.other(terminal)).opposite());
                     break;
                 }
             }
-            if (neighbour >= 0) {
-                exitSides.put(terminal, directionBetween(terminal, neighbour).opposite());
-            }
         }
 
-        List<BlockPos> enemyRoomCenters = new ArrayList<>();
-        for (int index = 0; index < gridSize * gridSize; index++) {
-            int row = index / gridSize;
-            int col = index % gridSize;
-            int minX = gridStartX + col * gridStep;
-            int minZ = gridStartZ + row * gridStep;
-            Room room = roomTypes[row][col];
-
-            copyRoom(mirror, target, room, new BlockPos(minX, 68, minZ));
-            if (room == Room.ENEMY) enemyRoomCenters.add(new BlockPos(minX + 7, 69, minZ + 7));
-
-            // Only connected sides are opened. Unused doorways are sealed, making the
-            // graph readable and ensuring every terminal is a genuine dead end.
+        // Open only the passages belonging to this dungeon's graph. Terminal walls are
+        // opened toward their escape portal; all other unused sides remain sealed.
+        for (int cell : roomCells) {
+            BlockPos origin = roomOrigins.get(cell);
+            int minX = origin.getX();
+            int minZ = origin.getZ();
             for (RoomSide side : RoomSide.values()) {
                 boolean connected = false;
                 for (RoomEdge edge : connections) {
-                    if (edge.contains(index)
-                            && directionBetween(index, edge.other(index)) == side) {
+                    if (edge.contains(cell) && directionBetween(cell, edge.other(cell)) == side) {
                         connected = true;
                         break;
                     }
                 }
-                setRoomDoorway(target, minX, minZ, side, connected);
+                boolean escapeSide = exitSides.get(cell) == side;
+                setRoomDoorway(target, minX, minZ, side, connected || escapeSide);
             }
         }
 
-        // Join each pair of neighbouring rooms with a seven-block-wide mine corridor.
+        // Connect neighbouring rooms using the corridors implied by the generated graph.
         for (RoomEdge edge : connections) {
-            int firstRow = edge.first() / gridSize;
-            int firstCol = edge.first() % gridSize;
-            int secondRow = edge.second() / gridSize;
-            int secondCol = edge.second() % gridSize;
-            int firstX = gridStartX + firstCol * gridStep;
-            int firstZ = gridStartZ + firstRow * gridStep;
-            int secondX = gridStartX + secondCol * gridStep;
-            int secondZ = gridStartZ + secondRow * gridStep;
-
+            BlockPos first = roomOrigins.get(edge.first());
+            BlockPos second = roomOrigins.get(edge.second());
+            int firstRow = edge.first() / GRID_WIDTH;
+            int secondRow = edge.second() / GRID_WIDTH;
             if (firstRow == secondRow) {
-                buildTunnelSegment(target, firstX + 14, firstZ + 7, secondX, secondZ + 7);
+                buildTunnelSegment(target, first.getX() + 14, first.getZ() + 7,
+                        second.getX(), second.getZ() + 7);
             } else {
-                buildTunnelSegment(target, firstX + 7, firstZ + 14, secondX + 7, secondZ);
+                buildTunnelSegment(target, first.getX() + 7, first.getZ() + 14,
+                        second.getX() + 7, second.getZ());
             }
         }
 
-        // Add the exits only after the room walls and connecting tunnels are complete.
         for (Map.Entry<Integer, RoomSide> exit : exitSides.entrySet()) {
-            int row = exit.getKey() / gridSize;
-            int col = exit.getKey() % gridSize;
-            int minX = gridStartX + col * gridStep;
-            int minZ = gridStartZ + row * gridStep;
-            ExitGate gate = gateAtRoomSide(minX, minZ, exit.getValue());
+            BlockPos origin = roomOrigins.get(exit.getKey());
+            ExitGate gate = gateAtRoomSide(origin.getX(), origin.getZ(), exit.getValue());
             in.exitGates.add(gate);
             placeExitGate(target, in.id, gate);
         }
 
         spawnMineEnemies(target, in, enemyRoomCenters);
+        MiModMod.LOGGER.info("[mi_mod] generated Mine expedition with {} rooms, {} enemy rooms, {} crossroads, {} corridors, {} parkour rooms and {} ore rooms",
+                roomCount,
+                roomPool.stream().filter(room -> room == Room.ENEMY).count(),
+                roomPool.stream().filter(room -> room == Room.CROSSROADS).count(),
+                roomPool.stream().filter(room -> room == Room.CORRIDOR).count(),
+                roomPool.stream().filter(room -> room == Room.PARKOUR).count(),
+                roomPool.stream().filter(room -> room == Room.ORE).count());
     }
 
-    private static List<RoomEdge> generateRoomConnections() {
-        List<RoomEdge> connections = new ArrayList<>();
-        // The spawn room is the central crossroads and always has at least two routes.
-        connections.add(new RoomEdge(4, 5));
-        connections.add(new RoomEdge(1, 5));
-        Set<Integer> visited = new HashSet<>(Set.of(1, 4, 5));
+    private static List<Room> createRoomMix(int roomCount) {
+        List<Room> rooms = new ArrayList<>();
+        // Rare room types are guaranteed to appear, but remain a small share of each dungeon.
+        rooms.add(Room.PARKOUR);
+        rooms.add(Room.ORE);
+        // Keep all three main room families represented in every generated expedition.
+        rooms.add(Room.ENEMY);
+        rooms.add(Room.CROSSROADS);
+        rooms.add(Room.CORRIDOR);
 
-        while (visited.size() < 16) {
+        // These weights vary per expedition around the established enemy-heavy balance.
+        double enemyWeight = 5.0 + RANDOM.nextDouble() * 3.0;
+        double crossroadsWeight = 4.0 + RANDOM.nextDouble() * 3.0;
+        double corridorWeight = 2.0 + RANDOM.nextDouble() * 2.0;
+        double totalWeight = enemyWeight + crossroadsWeight + corridorWeight;
+
+        while (rooms.size() < roomCount) {
+            double roll = RANDOM.nextDouble() * totalWeight;
+            if (roll < enemyWeight) rooms.add(Room.ENEMY);
+            else if ((roll -= enemyWeight) < crossroadsWeight) rooms.add(Room.CROSSROADS);
+            else rooms.add(Room.CORRIDOR);
+        }
+        return rooms;
+    }
+
+    /** Grow a random connected footprint outward from one of the four central grid cells. */
+    private static List<Integer> generateRoomCells(int roomCount) {
+        List<Integer> centralCells = List.of(5, 6, 9, 10);
+        int start = centralCells.get(RANDOM.nextInt(centralCells.size()));
+        List<Integer> cells = new ArrayList<>();
+        Set<Integer> selected = new HashSet<>();
+        cells.add(start);
+        selected.add(start);
+
+        while (cells.size() < roomCount) {
+            List<Integer> frontier = new ArrayList<>();
+            Set<Integer> seen = new HashSet<>();
+            for (int cell : cells) {
+                for (int neighbour : gridNeighbours(cell)) {
+                    if (!selected.contains(neighbour) && seen.add(neighbour)) frontier.add(neighbour);
+                }
+            }
+            if (frontier.isEmpty()) throw new IllegalStateException("Could not grow a connected Mine room layout");
+            int next = frontier.get(RANDOM.nextInt(frontier.size()));
+            cells.add(next);
+            selected.add(next);
+        }
+        return cells;
+    }
+
+    /** Make a random spanning tree, then add a small number of loops without erasing leaves. */
+    private static List<RoomEdge> generateRoomConnections(List<Integer> roomCells) {
+        List<RoomEdge> connections = new ArrayList<>();
+        Set<Integer> selected = new HashSet<>(roomCells);
+        Set<Integer> visited = new HashSet<>();
+        int root = roomCells.get(0);
+        visited.add(root);
+
+        List<Integer> rootNeighbours = gridNeighbours(root).stream()
+                .filter(selected::contains).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        Collections.shuffle(rootNeighbours, RANDOM);
+        for (int i = 0; i < Math.min(2, rootNeighbours.size()); i++) {
+            int neighbour = rootNeighbours.get(i);
+            connections.add(new RoomEdge(Math.min(root, neighbour), Math.max(root, neighbour)));
+            visited.add(neighbour);
+        }
+
+        while (visited.size() < roomCells.size()) {
             List<RoomEdge> frontier = new ArrayList<>();
             for (int from : visited) {
                 for (int to : gridNeighbours(from)) {
-                    if (!visited.contains(to)) frontier.add(new RoomEdge(Math.min(from, to), Math.max(from, to)));
+                    if (selected.contains(to) && !visited.contains(to)) {
+                        frontier.add(new RoomEdge(Math.min(from, to), Math.max(from, to)));
+                    }
                 }
             }
-            if (frontier.isEmpty()) break;
+            if (frontier.isEmpty()) throw new IllegalStateException("Generated Mine rooms are disconnected");
             RoomEdge chosen = frontier.get(RANDOM.nextInt(frontier.size()));
             connections.add(chosen);
             visited.add(visited.contains(chosen.first()) ? chosen.second() : chosen.first());
         }
 
-        // Add up to two loops between rooms that are not leaves. This keeps alternate
-        // routes available without removing the terminal rooms used for escape gates.
         List<RoomEdge> possibleLoops = new ArrayList<>();
-        for (int row = 0; row < 4; row++) {
-            for (int col = 0; col < 4; col++) {
-                int index = row * 4 + col;
-                if (col < 3) addLoopCandidate(connections, possibleLoops, index, index + 1);
-                if (row < 3) addLoopCandidate(connections, possibleLoops, index, index + 4);
+        for (int cell : roomCells) {
+            for (int neighbour : gridNeighbours(cell)) {
+                if (cell < neighbour && selected.contains(neighbour)
+                        && !hasRoomConnection(connections, cell, neighbour)
+                        && roomDegree(connections, cell) >= 2
+                        && roomDegree(connections, neighbour) >= 2) {
+                    possibleLoops.add(new RoomEdge(cell, neighbour));
+                }
             }
         }
         Collections.shuffle(possibleLoops, RANDOM);
-        int loopCount = Math.min(2, possibleLoops.size());
+        int loopCount = possibleLoops.isEmpty() ? 0 : 1 + RANDOM.nextInt(Math.min(3, possibleLoops.size()));
         for (int i = 0; i < loopCount; i++) connections.add(possibleLoops.get(i));
         return connections;
     }
 
-    private static void addLoopCandidate(List<RoomEdge> connections, List<RoomEdge> candidates,
-                                         int first, int second) {
-        if (hasRoomConnection(connections, first, second)) return;
-        if (roomDegree(connections, first) >= 2 && roomDegree(connections, second) >= 2) {
-            candidates.add(new RoomEdge(first, second));
-        }
-    }
-
     private static List<Integer> gridNeighbours(int index) {
-        int row = index / 4;
-        int col = index % 4;
+        int row = index / GRID_WIDTH;
+        int col = index % GRID_WIDTH;
         List<Integer> neighbours = new ArrayList<>(4);
-        if (row > 0) neighbours.add(index - 4);
-        if (row < 3) neighbours.add(index + 4);
+        if (row > 0) neighbours.add(index - GRID_WIDTH);
+        if (row < GRID_HEIGHT - 1) neighbours.add(index + GRID_WIDTH);
         if (col > 0) neighbours.add(index - 1);
-        if (col < 3) neighbours.add(index + 1);
+        if (col < GRID_WIDTH - 1) neighbours.add(index + 1);
         return neighbours;
     }
 
@@ -385,8 +442,8 @@ public final class DungeonManager {
     }
 
     private static RoomSide directionBetween(int from, int to) {
-        int rowDifference = to / 4 - from / 4;
-        int colDifference = to % 4 - from % 4;
+        int rowDifference = to / GRID_WIDTH - from / GRID_WIDTH;
+        int colDifference = to % GRID_WIDTH - from % GRID_WIDTH;
         if (rowDifference < 0) return RoomSide.NORTH;
         if (rowDifference > 0) return RoomSide.SOUTH;
         if (colDifference < 0) return RoomSide.WEST;
@@ -1004,7 +1061,7 @@ public final class DungeonManager {
 
     private static void clearArea(ServerLevel world, Instance in) {
         for (int x = in.x - 42; x <= in.x + 42; x++)
-            for (int z = in.z - 42; z <= in.z + 42; z++)
+            for (int z = in.z - 50; z <= in.z + 50; z++)
                 for (int y = 60; y <= 82; y++)
                     world.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
     }
@@ -1024,6 +1081,10 @@ public final class DungeonManager {
                 s.slotX=i.x; s.slotZ=i.z; s.name=i.name; s.difficulty=i.difficulty;
                 s.label=i.labelUuid == null ? "" : i.labelUuid.toString(); s.started=i.started;
                 s.emptySinceGameTime=i.emptySinceGameTime;
+                s.hasSpawnPoint = true;
+                s.spawnX = i.spawnPoint.getX();
+                s.spawnY = i.spawnPoint.getY();
+                s.spawnZ = i.spawnPoint.getZ();
                 s.exits = new ArrayList<>();
                 for (ExitGate gate : i.exitGates) {
                     SavedExit exit = new SavedExit();
@@ -1050,6 +1111,7 @@ public final class DungeonManager {
                 Instance i = new Instance(UUID.fromString(s.id), dimension, new BlockPos(s.x,s.y,s.z),
                         s.slotX,s.slotZ,s.name,s.difficulty);
                 if (s.label != null && !s.label.isBlank()) i.labelUuid=UUID.fromString(s.label);
+                if (s.hasSpawnPoint) i.spawnPoint = new BlockPos(s.spawnX, s.spawnY, s.spawnZ);
                 i.emptySinceGameTime=s.emptySinceGameTime;
                 i.started=s.started;
                 INSTANCES.put(i.id,i);
@@ -1083,6 +1145,8 @@ public final class DungeonManager {
     private static final class SavedInstance {
         String id, dimension, name, difficulty, label;
         int x,y,z,slotX,slotZ;
+        int spawnX, spawnY, spawnZ;
+        boolean hasSpawnPoint;
         boolean started;
         long emptySinceGameTime = -1L;
         List<SavedExit> exits;
@@ -1115,11 +1179,13 @@ public final class DungeonManager {
         final int x,z;
         final String name,difficulty;
         final List<ExitGate> exitGates = new ArrayList<>();
+        BlockPos spawnPoint;
         UUID labelUuid;
         boolean started;
         long emptySinceGameTime = -1L;
         Instance(UUID id, ResourceKey<Level> dim, BlockPos origin, int x, int z, String name, String difficulty) {
             this.id=id; this.originDimension=dim; this.origin=origin; this.x=x; this.z=z; this.name=name; this.difficulty=difficulty;
+            this.spawnPoint = new BlockPos(x, 69, z);
         }
     }
 
