@@ -8,6 +8,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.SpawnPlacements;
+import net.minecraft.world.entity.SpawnPlacementType;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 public final class DragonCrabManager {
@@ -15,7 +16,7 @@ public final class DragonCrabManager {
 
     public static void init() {
         FabricDefaultAttributeRegistry.register(MiModMod.DRAGON_CRAB, DragonCrabEntity.createAttributes());
-        SpawnPlacements.register(MiModMod.DRAGON_CRAB, SpawnPlacements.Type.IN_WATER,
+        SpawnPlacements.register(MiModMod.DRAGON_CRAB, SpawnPlacementType.IN_WATER,
                 Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, DragonCrabEntity::canSpawn);
         BiomeModifications.addSpawn(BiomeSelectors.tag(BiomeTags.IS_OCEAN), MobCategory.MONSTER,
                 MiModMod.DRAGON_CRAB, 1, 1, 1);
