@@ -68,6 +68,12 @@ public final class ConfigManager {
             if (!Files.exists(levelsPath)) write(levelsPath, lf);
         }
         boolean migrateCreatureUnlocks = lf.creatureUnlocksVersion < 1;
+        boolean migrateStageSettings = lf.stageSettingsVersion < 1;
+        if (migrateStageSettings) {
+            applyInitialStagePreset(lf);
+            lf.stageSettingsVersion = 1;
+            write(levelsPath, lf);
+        }
         levels = sanitize(lf);
         if (migrateCreatureUnlocks) {
             applyDefaultCreatureUnlocks(levels);
@@ -108,6 +114,12 @@ public final class ConfigManager {
             LevelsFile lf = read(wl, LevelsFile.class);
             if (lf != null) {
                 boolean migrateCreatureUnlocks = lf.creatureUnlocksVersion < 1;
+                boolean migrateStageSettings = lf.stageSettingsVersion < 1;
+                if (migrateStageSettings) {
+                    applyInitialStagePreset(lf);
+                    lf.stageSettingsVersion = 1;
+                    write(wl, lf);
+                }
                 levels = sanitize(lf);
                 levelsSource = "mundo";
                 activeLevelsPath = wl;
@@ -138,6 +150,48 @@ public final class ConfigManager {
         SpecialCreaturesFile file = new SpecialCreaturesFile();
         file.creatures = new ArrayList<>(specialCreatures);
         write(activeSpecialCreaturesPath, file);
+    }
+
+    /** Migrates existing worlds to the user-defined Calma and Inicio presets once. */
+    private static void applyInitialStagePreset(LevelsFile file) {
+        if (file.levels == null || file.levels.size() < 2) return;
+        LevelConfig calma = file.levels.get(0);
+        calma.name = "Calma";
+        calma.startDay = 0;
+        calma.mobHealthMultiplier = 1.0;
+        calma.mobDamageMultiplier = 1.0;
+        calma.mobSpeedMultiplier = 1.0;
+        calma.extraMobChance = 0.0;
+        calma.mobEffects.clear();
+        calma.mobOverrides.clear();
+        calma.spawnModifiers.clear();
+        calma.worldDifficulty = "";
+
+        LevelConfig inicio = file.levels.get(1);
+        inicio.name = "Inicio";
+        inicio.mobHealthMultiplier = 1.0;
+        inicio.mobDamageMultiplier = 1.0;
+        inicio.mobSpeedMultiplier = 1.0;
+        inicio.extraMobChance = 0.0;
+        inicio.mobEffects.clear();
+        inicio.mobOverrides.clear();
+        inicio.spawnModifiers.clear();
+        inicio.worldDifficulty = "";
+        inicio.mobOverrides.put("minecraft:zombie", new LevelConfig.MobOverride(1.25, 1.0, 1.0));
+        addSpawnEffect(inicio, "minecraft:zombie", 0.05, "minecraft:strength", 1);
+        addSpawnEffect(inicio, "minecraft:spider", 0.40, "minecraft:speed", 0);
+        addSpawnEffect(inicio, "minecraft:cave_spider", 0.40, "minecraft:speed", 0);
+        addSpawnEffect(inicio, "minecraft:enderman", 0.01, "minecraft:invisibility", 0);
+        addSpawnEffect(inicio, "minecraft:creeper", 0.005, "minecraft:speed", 2);
+    }
+
+    private static void addSpawnEffect(LevelConfig level, String entity, double chance, String effect, int amplifier) {
+        LevelConfig.SpawnModifier modifier = new LevelConfig.SpawnModifier();
+        modifier.entity = entity;
+        modifier.chance = chance;
+        modifier.effect = effect;
+        modifier.amplifier = amplifier;
+        level.spawnModifiers.add(modifier);
     }
 
     private static void applyDefaultCreatureUnlocks(List<LevelConfig> levels) {
