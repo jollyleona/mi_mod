@@ -21,6 +21,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.SpawnPlacementTypes;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityType;
 import net.minecraft.world.item.Item;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,8 +34,10 @@ public class MiModMod implements ModInitializer {
 
     public static final EntityType<DragonCrabEntity> DRAGON_CRAB = Registry.register(
             BuiltInRegistries.ENTITY_TYPE, id("dragon_crab"),
-            EntityType.Builder.of(DragonCrabEntity::new, MobCategory.MONSTER)
-                    .sized(1.35F, 0.9F).clientTrackingRange(8).build("dragon_crab"));
+            FabricEntityType.Builder.createMob(DragonCrabEntity::new, MobCategory.MONSTER,
+                    builder -> builder.spawnRestriction(SpawnPlacementTypes.IN_WATER,
+                            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, DragonCrabEntity::canSpawn))
+                    .sized(1.35F, 0.9F).clientTrackingRange(8).build());
     public static final Item CRAB_SHELL = Registry.register(
             BuiltInRegistries.ITEM, id("crab_shell"), new Item(new Item.Properties()));
 
