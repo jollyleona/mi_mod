@@ -41,7 +41,8 @@ public final class MobLootManager {
         load();
         LootTableEvents.MODIFY_DROPS.register((table, context, drops) -> {
             Entity entity = context.getParamOrNull(LootContextParams.THIS_ENTITY);
-            if (!(entity instanceof LivingEntity)) return;
+            if (!(entity instanceof LivingEntity living)) return;
+            if (!table.is(living.getLootTable())) return;
             String id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
             List<Entry> entries = CUSTOM.get(id);
             if (entries == null) return;
