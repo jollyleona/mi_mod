@@ -32,6 +32,62 @@ jobs:
       - name: Build mod
         run: ./gradlew --no-daemon clean build
 
+      - name: Smoke test dedicated Minecraft server with the mod
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p run
+          printf 'eula=true\\n' > run/eula.txt
+          cat > run/server.properties <<'EOF'
+          online-mode=false
+          server-port=25575
+          level-name=smoke-test-world
+          level-type=minecraft:flat
+          max-players=1
+          spawn-protection=0
+          view-distance=2
+          simulation-distance=2
+          motd=mi_mod automated smoke test
+          EOF
+
+          ./gradlew --no-daemon runServer > server-smoke-console.log 2>&1 &
+          SERVER_PID=$!
+          cleanup() {
+            kill "$SERVER_PID" 2>/dev/null || true
+            wait "$SERVER_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          echo "Waiting for Fabric server startup..."
+          STARTED=false
+          for attempt in $(seq 1 180); do
+            if grep -q "Done (" run/logs/latest.log 2>/dev/null; then
+              STARTED=true
+              break
+            fi
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "Server process exited before becoming ready."
+              cat server-smoke-console.log
+              test -f run/logs/latest.log && cat run/logs/latest.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [ "$STARTED" != true ]; then
+            echo "Timed out waiting for the server to become ready."
+            cat server-smoke-console.log
+            test -f run/logs/latest.log && cat run/logs/latest.log
+            exit 1
+          fi
+
+          if ! grep -Fq "[mi_mod] loaded" run/logs/latest.log; then
+            echo "Minecraft started, but the mi_mod initialization marker was not found."
+            cat run/logs/latest.log
+            exit 1
+          fi
+          echo "PASS: Fabric dedicated server reached Done and mi_mod initialized."
+
       - name: Show generated JARs
         run: |
           echo "JAR files generated:"
