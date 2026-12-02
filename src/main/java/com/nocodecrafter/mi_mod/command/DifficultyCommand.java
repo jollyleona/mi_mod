@@ -180,9 +180,7 @@ public final class DifficultyCommand {
                                         .suggests((ctx, builder) -> {
                                             for (ResourceLocation attributeId : BuiltInRegistries.ATTRIBUTE.keySet()) {
                                                 var attribute = BuiltInRegistries.ATTRIBUTE.get(attributeId);
-                                                String shortName = attributeId.getNamespace().equals("minecraft")
-                                                        ? attributeId.getPath().replace("generic.", "") : attributeId.toString();
-                                                builder.suggest(shortName, Component.translatable(attribute.getDescriptionId()));
+                                                // Keep the executable registry ID, but show the readable attribute name.
                                                 builder.suggest(attributeId.toString(), Component.translatable(attribute.getDescriptionId()));
                                             }
                                             return builder.buildFuture();
