@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p run
-          printf 'eula=true\\n' > run/eula.txt
+          printf 'eula=true\n' > run/eula.txt
           cat > run/server.properties <<'EOF'
           online-mode=false
           server-port=25575
