@@ -109,10 +109,26 @@ public final class MobLootManager {
                 if (pools != null) for (JsonElement poolElement : pools) {
                     if (!poolElement.isJsonObject()) continue;
                     JsonObject pool = poolElement.getAsJsonObject();
-                    double chance = readChance(pool.getAsJsonArray("conditions"), 100.0);
+                    double poolChance = readChance(pool.getAsJsonArray("conditions"), 100.0);
                     JsonArray entries = pool.getAsJsonArray("entries");
-                    if (entries != null) for (JsonElement entry : entries) {
-                        collectEntry(entry, chance, collected);
+                    if (entries != null && !entries.isEmpty()) {
+                        double totalWeight = 0.0;
+                        for (JsonElement entry : entries) {
+                            if (!entry.isJsonObject()) continue;
+                            JsonObject entryObject = entry.getAsJsonObject();
+                            totalWeight += entryObject.has("weight")
+                                    ? Math.max(1.0, entryObject.get("weight").getAsDouble()) : 1.0;
+                        }
+                        double rolls = readRolls(pool.get("rolls"));
+                        for (JsonElement entry : entries) {
+                            if (!entry.isJsonObject()) continue;
+                            JsonObject entryObject = entry.getAsJsonObject();
+                            double weight = entryObject.has("weight")
+                                    ? Math.max(1.0, entryObject.get("weight").getAsDouble()) : 1.0;
+                            double oneRollChance = totalWeight <= 0.0 ? 1.0 : weight / totalWeight;
+                            double selectionChance = 100.0 * (1.0 - Math.pow(1.0 - oneRollChance, rolls));
+                            collectEntry(entry, poolChance * selectionChance, collected);
+                        }
                     }
                 }
                 return new ArrayList<>(collected.values());
@@ -170,6 +186,21 @@ public final class MobLootManager {
                 collectEntry(child, chance * (totalWeight == 0 ? 1.0 : (double) weight / totalWeight), output);
             }
         }
+    }
+
+    private static double readRolls(JsonElement rolls) {
+        if (rolls == null || rolls.isJsonNull()) return 1.0;
+        if (rolls.isJsonPrimitive() && rolls.getAsJsonPrimitive().isNumber()) {
+            return Math.max(1.0, Math.min(100.0, rolls.getAsDouble()));
+        }
+        if (rolls.isJsonObject()) {
+            JsonObject range = rolls.getAsJsonObject();
+            if (range.has("min") && range.has("max")) {
+                return Math.max(1.0, Math.min(100.0,
+                        (range.get("min").getAsDouble() + range.get("max").getAsDouble()) / 2.0));
+            }
+        }
+        return 1.0;
     }
 
     private static double readChance(JsonArray conditions, double inherited) {
