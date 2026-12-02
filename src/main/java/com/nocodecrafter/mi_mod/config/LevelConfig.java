@@ -18,6 +18,8 @@ public class LevelConfig {
     public List<EffectEntry> mobEffects = new ArrayList<>();
     /** Per-entity multipliers; absent entries use the stage-wide values above. */
     public Map<String, MobOverride> mobOverrides = new LinkedHashMap<>();
+    /** Mutually exclusive random modifiers rolled when a hostile mob first loads. */
+    public List<SpawnModifier> spawnModifiers = new ArrayList<>();
 
     public static class MobOverride {
         public double healthMultiplier = 1.0;
@@ -28,6 +30,21 @@ public class LevelConfig {
             this.healthMultiplier = health; this.damageMultiplier = damage; this.speedMultiplier = speed;
         }
     }
+
+    public static class SpawnModifier {
+        public String entity = "";
+        public double chance = 0.0;
+        /** Optional potion effect, using a Minecraft registry ID. */
+        public String effect = "";
+        /** Minecraft amplifier: 0 = level I, 1 = level II, etc. */
+        public int amplifier = 0;
+        /** Optional equipment item registry ID. */
+        public String item = "";
+        /** Optional enchantment registry ID for the equipped item. */
+        public String enchantment = "";
+        public int enchantmentLevel = 0;
+    }
+
     public int playerMaxHealth = 20;
     public boolean naturalRegeneration = true;
     public String worldDifficulty = "";
@@ -42,9 +59,7 @@ public class LevelConfig {
     public static class EffectEntry {
         public String effect = "minecraft:speed";
         public int amplifier = 0;
-
         public EffectEntry() {}
-
         public EffectEntry(String effect, int amplifier) {
             this.effect = effect;
             this.amplifier = amplifier;
