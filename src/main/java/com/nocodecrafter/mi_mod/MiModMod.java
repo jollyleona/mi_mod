@@ -2,8 +2,6 @@ package com.nocodecrafter.mi_mod;
 
 import com.nocodecrafter.mi_mod.command.DifficultyCommand;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
-import com.nocodecrafter.mi_mod.entity.DragonCrabEntity;
-import com.nocodecrafter.mi_mod.entity.DragonCrabManager;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import com.nocodecrafter.mi_mod.mechanics.MobLootManager;
 import com.nocodecrafter.mi_mod.mechanics.PlayerMechanics;
@@ -16,34 +14,13 @@ import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
 import com.nocodecrafter.mi_mod.progression.ProgressionManager;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.MobCategory;
-import net.minecraft.world.entity.SpawnPlacementTypes;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityType;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.SpawnEggItem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class MiModMod implements ModInitializer {
     public static final String MOD_ID = "mi_mod";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
-
-    public static final EntityType<DragonCrabEntity> DRAGON_CRAB = Registry.register(
-            BuiltInRegistries.ENTITY_TYPE, id("dragon_crab"),
-            FabricEntityType.Builder.createMob(DragonCrabEntity::new, MobCategory.MONSTER,
-                    builder -> builder.spawnRestriction(SpawnPlacementTypes.IN_WATER,
-                            Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, DragonCrabEntity::canSpawn))
-                    .sized(1.35F, 0.9F).clientTrackingRange(8).build());
-    public static final Item DRAGON_CRAB_SPAWN_EGG = Registry.register(
-            BuiltInRegistries.ITEM, id("dragon_crab_spawn_egg"),
-            new SpawnEggItem(DRAGON_CRAB, 0x245B67, 0xD98243, new Item.Properties()));
-    public static final Item CRAB_SHELL = Registry.register(
-            BuiltInRegistries.ITEM, id("crab_shell"), new Item(new Item.Properties()));
 
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
@@ -55,7 +32,6 @@ public class MiModMod implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(MobSelectorPayload.TYPE, MobSelectorPayload.STREAM_CODEC);
         ConfigManager.loadGlobal();
         SpawnControlManager.init();
-        DragonCrabManager.init();
         ProgressionManager.init();
         MobMechanics.init();
         MobLootManager.init();
@@ -63,7 +39,7 @@ public class MiModMod implements ModInitializer {
         PlayerMechanics.init();
         PermadeathManager.init();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, env) -> DifficultyCommand.register(dispatcher));
-        LOGGER.info("[mi_mod] loaded {} difficulty levels, permadeath {}, dragon_crab registered",
+        LOGGER.info("[mi_mod] loaded {} difficulty levels, permadeath {}",
                 ConfigManager.levels().size(), ConfigManager.general().permadeath.enabled ? "ON" : "OFF");
     }
 }

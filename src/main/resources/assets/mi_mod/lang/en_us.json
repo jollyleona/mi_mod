@@ -1,8 +1,5 @@
 {
-  "key.mi_mod.config": "Open difficulty configuration",
+  "key.mi_mod.config": "Abrir configuración de dificultad",
   "category.mi_mod": "Mi Mod",
-  "screen.mi_mod.config": "Mi Mod difficulty configuration",
-  "entity.mi_mod.dragon_crab": "Dragon Crab",
-  "item.mi_mod.crab_shell": "Crab Shell",
-  "item.mi_mod.dragon_crab_spawn_egg": "Dragon Crab Spawn Egg"
+  "screen.mi_mod.config": "Configuración de dificultad de Mi Mod"
 }
