@@ -24,6 +24,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.storage.LevelResource;
@@ -64,6 +65,11 @@ public final class DungeonManager {
 
     private static void tick(MinecraftServer server) {
         tickCounter++;
+        for (UUID id : new ArrayList<>(PREVIOUS_MODES.keySet())) {
+            ServerPlayer tracked = server.getPlayerList().getPlayer(id);
+            if (tracked == null) PREVIOUS_MODES.remove(id);
+            else if (!tracked.serverLevel().dimension().equals(DUNGEONS)) restorePlayerMode(tracked);
+        }
         if (tickCounter % 12000L == 0L && ConfigManager.general().dungeonRandomSpawnEnabled
                 && RANDOM.nextDouble() * 100.0 < ConfigManager.general().dungeonRandomSpawnChancePercent
                 && INSTANCES.size() < Math.max(1, ConfigManager.general().dungeonMaxActive)) {
@@ -178,7 +184,7 @@ public final class DungeonManager {
         copyRoom(mirror, target, Room.ORE, new BlockPos(in.x - 7, 68, in.z - 29));
         copyRoom(mirror, target, Room.ENEMY, new BlockPos(in.x - 7, 68, in.z + 15));
         copyRoom(mirror, target, Room.PARKOUR, new BlockPos(in.x - 29, 68, in.z - 7));
-        copyRoom(mirror, target, Room.CROSSROADS, new BlockPos(in.x + 15, 68, in.z - 7));
+        copyRoom(mirror, target, Room.CORRIDOR, new BlockPos(in.x + 15, 68, in.z - 7));
         copyRoom(mirror, target, Room.CROSSROADS, new BlockPos(in.x - 7, 68, in.z - 7));
         buildConnector(target, in.x - 3, 68, in.z - 14, true);
         buildConnector(target, in.x - 3, 68, in.z + 7, true);
@@ -414,6 +420,7 @@ public final class DungeonManager {
     private static String key(ServerLevel world, BlockPos pos) { return world.dimension().location() + "|" + pos.asLong(); }
 
     private static void saveInstances(MinecraftServer server) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) restorePlayerMode(player);
         try {
             if (persistencePath == null) persistencePath = server.getWorldPath(LevelResource.ROOT).resolve("mi_mod/dungeons.json");
             Files.createDirectories(persistencePath.getParent());
