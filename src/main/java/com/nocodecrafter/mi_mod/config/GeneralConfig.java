@@ -15,12 +15,30 @@ public class GeneralConfig {
     public List<ScheduledMobModifier> scheduledMobModifiers = new ArrayList<>();
     /** Direct base-attribute values applied to newly spawned mobs; key = entity ID. */
     public java.util.Map<String, java.util.Map<String, Double>> mobAttributeOverrides = new java.util.LinkedHashMap<>();
+    /** Per-mob effects rolled independently on spawn; chance is a percentage from 0 to 100. */
+    public java.util.Map<String, List<MobEffectOverride>> mobEffectOverrides = new java.util.LinkedHashMap<>();
     /** Direct base-attribute values for players; keys are UUIDs or the global key "everyone". */
     public java.util.Map<String, java.util.Map<String, Double>> playerAttributeOverrides = new java.util.LinkedHashMap<>();
     public List<String> excludedMobs = new ArrayList<>(List.of(
             "minecraft:ender_dragon", "minecraft:wither", "minecraft:elder_guardian", "minecraft:warden"));
     public Mechanics mechanics = new Mechanics();
     public Permadeath permadeath = new Permadeath();
+
+
+    public static class MobEffectOverride {
+        public String effect = "";
+        /** Potion amplifier: 0 = level I, 1 = level II, etc. */
+        public int amplifier = 0;
+        /** Independent spawn probability, from 0 to 100. */
+        public double chance = 0.0;
+
+        public MobEffectOverride() {}
+        public MobEffectOverride(String effect, int amplifier, double chance) {
+            this.effect = effect;
+            this.amplifier = amplifier;
+            this.chance = chance;
+        }
+    }
 
     public static class Mechanics {
         public static final List<String> NAMES = List.of(
