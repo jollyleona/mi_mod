@@ -5,6 +5,7 @@ import com.nocodecrafter.mi_mod.progression.ProgressionManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -31,6 +32,7 @@ import net.minecraft.util.RandomSource;
 
 public class DragonCrabEntity extends PathfinderMob {
     private int playerTargetMemory;
+    private int attackAnimationTicks;
 
     public DragonCrabEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
@@ -64,6 +66,7 @@ public class DragonCrabEntity extends PathfinderMob {
     @Override
     public void tick() {
         super.tick();
+        if (attackAnimationTicks > 0) attackAnimationTicks--;
         var speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null) speed.setBaseValue(this.isInWaterOrBubble() ? 0.30 : 0.07);
 
@@ -102,6 +105,16 @@ public class DragonCrabEntity extends PathfinderMob {
                 && this.getTarget().distanceToSqr(this) > 324.0) {
             this.setTarget(null);
         }
+    }
+
+    @Override
+    public boolean doHurtTarget(ServerLevel level, Entity target) {
+        attackAnimationTicks = 10;
+        return super.doHurtTarget(level, target);
+    }
+
+    public int getAttackAnimationTicks() {
+        return attackAnimationTicks;
     }
 
     private boolean isPlayerLookingDirectlyAt(Player player) {
