@@ -58,6 +58,7 @@ public final class MobMechanics {
     private static void onLoad(Entity entity, ServerLevel level) {
         if (!(entity instanceof Mob mob)) return;
         applyConfiguredAttributes(mob);
+        applyConfiguredEffects(mob);
         applyScheduledModifiers(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(level.getServer()));
         if (!(mob instanceof Enemy) || mob.getTags().contains(TAG_SCALED)) return;
         String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
@@ -116,20 +117,65 @@ public final class MobMechanics {
         }
     }
 
-    /** Reloads custom attributes on all currently loaded mobs. */
+    private static final String CUSTOM_EFFECT_TAG_PREFIX = "mi_mod_custom_effect_";
+
+    /** Replaces effects previously assigned by this system, then independently rolls every configured effect. */
+    public static void applyConfiguredEffects(Mob mob) {
+        for (String tag : new java.util.ArrayList<>(mob.getTags())) {
+            if (!tag.startsWith(CUSTOM_EFFECT_TAG_PREFIX)) continue;
+            try {
+                String encoded = tag.substring(CUSTOM_EFFECT_TAG_PREFIX.length());
+                String effectName = new String(java.util.Base64.getUrlDecoder().decode(encoded),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                ResourceLocation oldEffect = ResourceLocation.tryParse(effectName);
+                if (oldEffect != null) {
+                    BuiltInRegistries.MOB_EFFECT.getHolder(oldEffect).ifPresent(mob::removeEffect);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore malformed tracking tags, but remove them so they cannot accumulate.
+            }
+            mob.removeTag(tag);
+        }
+
+        String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        List<GeneralConfig.MobEffectOverride> configured = ConfigManager.general().mobEffectOverrides.get(entityId);
+        if (configured == null) return;
+        for (GeneralConfig.MobEffectOverride entry : configured) {
+            if (entry == null || entry.effect == null || entry.effect.isBlank()) continue;
+            double chance = Math.max(0.0, Math.min(100.0, entry.chance));
+            if (chance <= 0.0 || mob.getRandom().nextDouble() * 100.0 >= chance) continue;
+            ResourceLocation effectId = ResourceLocation.tryParse(entry.effect);
+            if (effectId == null) continue;
+            BuiltInRegistries.MOB_EFFECT.getHolder(effectId).ifPresent(holder -> {
+                mob.addEffect(new MobEffectInstance(holder, MobEffectInstance.INFINITE_DURATION,
+                        Math.max(0, entry.amplifier), false, false));
+                String encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                        effectId.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                mob.addTag(CUSTOM_EFFECT_TAG_PREFIX + encoded);
+            });
+        }
+    }
+
+    /** Reloads custom attributes and configured effects on currently loaded mobs. */
     public static int reloadConfiguredAttributes(MinecraftServer server) {
         return reloadConfiguredAttributes(server, null);
     }
 
-    /** Reloads custom attributes on currently loaded mobs, optionally restricted to one entity type ID. */
+    /** Reloads custom attributes/effects on loaded mobs, optionally restricted to one entity type ID. */
     public static int reloadConfiguredAttributes(MinecraftServer server, String entityId) {
         int updated = 0;
+        LevelConfig activeLevel = com.nocodecrafter.mi_mod.progression.ProgressionManager.currentLevel(server);
         for (ServerLevel level : server.getAllLevels()) {
             for (Entity entity : level.getAllEntities()) {
                 if (!(entity instanceof Mob mob)) continue;
                 String currentId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
                 if (entityId != null && !entityId.equals(currentId)) continue;
                 applyConfiguredAttributes(mob);
+                applyConfiguredEffects(mob);
+                if (mob instanceof Enemy && mob.getTags().contains(TAG_SCALED)
+                        && !ConfigManager.general().excludedMobs.contains(currentId)) {
+                    applyScaling(mob, activeLevel, false);
+                }
                 updated++;
             }
         }
@@ -216,6 +262,9 @@ public final class MobMechanics {
         double healthMultiplier = lvl.mobHealthMultiplier * (override == null ? 1.0 : override.healthMultiplier);
         double damageMultiplier = lvl.mobDamageMultiplier * (override == null ? 1.0 : override.damageMultiplier);
         double speedMultiplier = lvl.mobSpeedMultiplier * (override == null ? 1.0 : override.speedMultiplier);
+        healthMultiplier = preserveHigherManualValue(mob, Attributes.MAX_HEALTH, "minecraft:generic.max_health", healthMultiplier);
+        damageMultiplier = preserveHigherManualValue(mob, Attributes.ATTACK_DAMAGE, "minecraft:generic.attack_damage", damageMultiplier);
+        speedMultiplier = preserveHigherManualValue(mob, Attributes.MOVEMENT_SPEED, "minecraft:generic.movement_speed", speedMultiplier);
         applyModifier(mob, Attributes.MAX_HEALTH, HEALTH_ID,
                 mechanics.mobHealth ? healthMultiplier : 1.0);
         double newMaxHealth = mob.getMaxHealth();
@@ -252,6 +301,26 @@ public final class MobMechanics {
                 && lvl.extraMobChance > 0 && mob.getRandom().nextDouble() < lvl.extraMobChance) {
             PENDING_EXTRAS.add(mob);
         }
+    }
+
+    /**
+     * Stage multipliers are treated as minimum target values. A manually configured higher
+     * base attribute remains unchanged; a later stage only raises it if its target exceeds it.
+     */
+    private static double preserveHigherManualValue(Mob mob, Holder<Attribute> attribute,
+                                                      String attributeId, double stageMultiplier) {
+        AttributeInstance current = mob.getAttribute(attribute);
+        if (current == null || stageMultiplier <= 1.0) return stageMultiplier;
+        Entity vanillaEntity = mob.getType().create(mob.level());
+        if (!(vanillaEntity instanceof Mob vanillaMob)) return stageMultiplier;
+        AttributeInstance vanillaAttribute = vanillaMob.getAttribute(attribute);
+        if (vanillaAttribute == null) return stageMultiplier;
+        double vanillaBase = vanillaAttribute.getBaseValue();
+        double configuredBase = current.getBaseValue();
+        if (vanillaBase <= 0.0 || configuredBase <= 0.0) return stageMultiplier;
+        double stageTarget = vanillaBase * stageMultiplier;
+        double finalTarget = Math.max(configuredBase, stageTarget);
+        return finalTarget / configuredBase;
     }
 
     /** Scheduled values multiply the already-applied stage difficulty instead of replacing it. */
