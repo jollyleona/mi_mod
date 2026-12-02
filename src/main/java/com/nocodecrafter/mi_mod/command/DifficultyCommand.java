@@ -290,6 +290,9 @@ public final class DifficultyCommand {
                         .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
                                 .executes(DifficultyCommand::editEveryoneAttribute)));
         return Commands.literal("player")
+                .then(Commands.literal("inv")
+                        .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                .executes(DifficultyCommand::openPlayerInventory)))
                 .then(Commands.literal("edit").then(editEveryone).then(editPlayer))
                 .then(Commands.literal("info")
                         .then(Commands.literal("everyone").executes(DifficultyCommand::playerEveryoneInfo))
@@ -300,6 +303,27 @@ public final class DifficultyCommand {
                         .then(Commands.literal("everyone").executes(DifficultyCommand::reloadAllPlayers))
                         .then(Commands.argument("player", GameProfileArgument.gameProfile())
                                 .executes(DifficultyCommand::reloadSelectedPlayers)));
+    }
+
+    private static int openPlayerInventory(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerPlayer admin = ctx.getSource().getPlayerOrException();
+        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+        if (profiles.size() != 1) {
+            ctx.getSource().sendFailure(Component.literal("Selecciona exactamente un jugador."));
+            return 0;
+        }
+        GameProfile profile = profiles.iterator().next();
+        ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayer(profile.getId());
+        if (target == null) {
+            ctx.getSource().sendFailure(Component.literal("El jugador debe estar conectado para abrir su inventario."));
+            return 0;
+        }
+        admin.openMenu(new net.minecraft.world.SimpleMenuProvider(
+                (syncId, adminInventory, opener) -> net.minecraft.world.inventory.ChestMenu.sixRows(
+                        syncId, target.getInventory(), new net.minecraft.world.SimpleContainer(54)),
+                Component.literal("Inventario de " + target.getGameProfile().getName())));
+        ok(ctx, "Abriendo el inventario real de " + target.getGameProfile().getName() + ".");
+        return 1;
     }
 
     private static int editEveryoneAttribute(CommandContext<CommandSourceStack> ctx) {
