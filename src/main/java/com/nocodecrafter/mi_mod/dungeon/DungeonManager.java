@@ -401,21 +401,9 @@ public final class DungeonManager {
             };
             if (!(entity instanceof Mob mob)) continue;
             mob.moveTo(in.x + RANDOM.nextInt(9) - 4, 69, in.z + 22 + RANDOM.nextInt(7), RANDOM.nextFloat() * 360, 0);
-            scaleMob(mob);
+            DungeonMineMobManager.apply(mob);
             world.addFreshEntity(mob);
         }
-    }
-
-    private static void scaleMob(Mob mob) {
-        double health = Math.max(0.1, ConfigManager.general().dungeonMineHealthMultiplier);
-        double damage = Math.max(0.1, ConfigManager.general().dungeonMineDamageMultiplier);
-        double speed = Math.max(0.1, ConfigManager.general().dungeonMineSpeedMultiplier);
-        AttributeInstance maxHealth = mob.getAttribute(Attributes.MAX_HEALTH);
-        if (maxHealth != null) { maxHealth.setBaseValue(maxHealth.getBaseValue() * health); mob.setHealth((float) maxHealth.getValue()); }
-        AttributeInstance attack = mob.getAttribute(Attributes.ATTACK_DAMAGE);
-        if (attack != null) attack.setBaseValue(attack.getBaseValue() * damage);
-        AttributeInstance movement = mob.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (movement != null) movement.setBaseValue(movement.getBaseValue() * speed);
     }
 
     private static void buildMirrorTemplatesIfMissing(ServerLevel world) {

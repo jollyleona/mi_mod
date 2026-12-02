@@ -1,6 +1,8 @@
 package com.nocodecrafter.mi_mod.mechanics;
 
 import com.nocodecrafter.mi_mod.MiModMod;
+import com.nocodecrafter.mi_mod.dungeon.DungeonManager;
+import com.nocodecrafter.mi_mod.dungeon.DungeonMineMobManager;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.config.LevelConfig;
@@ -42,6 +44,7 @@ public final class MobMechanics {
     private MobMechanics() {}
 
     public static void init() {
+        DungeonMineMobManager.init();
         ServerEntityEvents.ENTITY_LOAD.register(MobMechanics::onLoad);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             spawnExtras();
@@ -57,6 +60,11 @@ public final class MobMechanics {
 
     private static void onLoad(Entity entity, ServerLevel level) {
         if (!(entity instanceof Mob mob)) return;
+        // The dungeon dimension has its own balance. Do not mix in overworld stages or overrides.
+        if (level.dimension().equals(DungeonManager.DUNGEONS)) {
+            DungeonMineMobManager.apply(mob);
+            return;
+        }
         applyConfiguredAttributes(mob);
         applyConfiguredEffects(mob);
         applyScheduledModifiers(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(level.getServer()));
@@ -166,6 +174,7 @@ public final class MobMechanics {
         int updated = 0;
         LevelConfig activeLevel = com.nocodecrafter.mi_mod.progression.ProgressionManager.currentLevel(server);
         for (ServerLevel level : server.getAllLevels()) {
+            if (level.dimension().equals(DungeonManager.DUNGEONS)) continue;
             for (Entity entity : level.getAllEntities()) {
                 if (!(entity instanceof Mob mob)) continue;
                 String currentId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
@@ -185,6 +194,7 @@ public final class MobMechanics {
     /** Recalculates already loaded mobs when the world enters a new difficulty level. */
     public static void refreshAll(MinecraftServer server, LevelConfig levelConfig) {
         for (ServerLevel level : server.getAllLevels()) {
+            if (level.dimension().equals(DungeonManager.DUNGEONS)) continue;
             for (Entity entity : level.getAllEntities()) {
                 if (!(entity instanceof Mob mob) || !(mob instanceof Enemy) || !mob.getTags().contains(TAG_SCALED)) continue;
                 String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
@@ -197,6 +207,7 @@ public final class MobMechanics {
     /** Re-evaluates scheduled changes on every loaded mob when the world day changes. */
     public static void refreshScheduled(MinecraftServer server, long day) {
         for (ServerLevel level : server.getAllLevels()) {
+            if (level.dimension().equals(DungeonManager.DUNGEONS)) continue;
             for (Entity entity : level.getAllEntities()) {
                 if (entity instanceof Mob mob) applyScheduledModifiers(mob, day);
             }
