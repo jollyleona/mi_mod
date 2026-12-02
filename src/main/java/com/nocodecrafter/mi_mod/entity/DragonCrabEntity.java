@@ -2,10 +2,17 @@ package com.nocodecrafter.mi_mod.entity;
 
 import com.nocodecrafter.mi_mod.MiModMod;
 import com.nocodecrafter.mi_mod.progression.ProgressionManager;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BiomeTags;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -18,25 +25,28 @@ import net.minecraft.world.entity.ai.goal.RandomSwimmingGoal;
 import net.minecraft.world.entity.ai.navigation.AmphibiousPathNavigation;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.animal.Cod;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
-import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.core.BlockPos;
-import net.minecraft.tags.BiomeTags;
-import net.minecraft.util.RandomSource;
 
 public class DragonCrabEntity extends PathfinderMob {
+    private static final EntityDataAccessor<Integer> ATTACK_ANIMATION_TICKS =
+            SynchedEntityData.defineId(DragonCrabEntity.class, EntityDataSerializers.INT);
     private int playerTargetMemory;
-    private int attackAnimationTicks;
 
     public DragonCrabEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         this.xpReward = 5;
+    }
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(ATTACK_ANIMATION_TICKS, 0);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -66,7 +76,9 @@ public class DragonCrabEntity extends PathfinderMob {
     @Override
     public void tick() {
         super.tick();
-        if (attackAnimationTicks > 0) attackAnimationTicks--;
+        int animationTicks = this.entityData.get(ATTACK_ANIMATION_TICKS);
+        if (animationTicks > 0) this.entityData.set(ATTACK_ANIMATION_TICKS, animationTicks - 1);
+
         var speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null) speed.setBaseValue(this.isInWaterOrBubble() ? 0.30 : 0.07);
 
@@ -109,12 +121,12 @@ public class DragonCrabEntity extends PathfinderMob {
 
     @Override
     public boolean doHurtTarget(Entity target) {
-        attackAnimationTicks = 10;
+        this.entityData.set(ATTACK_ANIMATION_TICKS, 10);
         return super.doHurtTarget(target);
     }
 
     public int getAttackAnimationTicks() {
-        return attackAnimationTicks;
+        return this.entityData.get(ATTACK_ANIMATION_TICKS);
     }
 
     private boolean isPlayerLookingDirectlyAt(Player player) {
