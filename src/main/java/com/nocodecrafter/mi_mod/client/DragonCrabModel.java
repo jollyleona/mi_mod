@@ -46,25 +46,25 @@ public class DragonCrabModel extends HierarchicalModel<DragonCrabEntity> {
                 .addBox(-7.0F, -4.0F, -9.0F, 14.0F, 8.0F, 18.0F), PartPose.offset(0.0F, 17.0F, 0.0F));
         root.addOrReplaceChild("shell", CubeListBuilder.create().texOffs(0, 40)
                 .addBox(-7.5F, -2.0F, -9.5F, 15.0F, 3.0F, 19.0F), PartPose.offset(0.0F, 14.0F, 0.0F));
-        root.addOrReplaceChild("head", CubeListBuilder.create().texOffs(0, 18)
+        root.addOrReplaceChild("head", CubeListBuilder.create().texOffs(0, 28)
                 .addBox(-4.0F, -2.5F, -7.0F, 8.0F, 5.0F, 7.0F), PartPose.offset(0.0F, 17.0F, -9.0F));
-        root.addOrReplaceChild("dorsal_fin", CubeListBuilder.create().texOffs(48, 0)
+        root.addOrReplaceChild("dorsal_fin", CubeListBuilder.create().texOffs(70, 12)
                 .addBox(-1.0F, -5.0F, -2.0F, 2.0F, 5.0F, 5.0F), PartPose.offset(0.0F, 14.0F, 1.0F));
-        root.addOrReplaceChild("tail", CubeListBuilder.create().texOffs(36, 18)
+        root.addOrReplaceChild("tail", CubeListBuilder.create().texOffs(70, 0)
                 .addBox(-2.0F, -1.5F, 0.0F, 4.0F, 3.0F, 12.0F), PartPose.offset(0.0F, 17.0F, 9.0F));
-        root.addOrReplaceChild("left_leg_front", CubeListBuilder.create().texOffs(0, 30)
+        root.addOrReplaceChild("left_leg_front", CubeListBuilder.create().texOffs(70, 23)
                 .addBox(-1.0F, -1.0F, -1.0F, 2.0F, 9.0F, 2.0F), PartPose.offset(6.0F, 18.0F, -5.5F));
-        root.addOrReplaceChild("right_leg_front", CubeListBuilder.create().texOffs(10, 30)
+        root.addOrReplaceChild("right_leg_front", CubeListBuilder.create().texOffs(80, 23)
                 .addBox(-1.0F, -1.0F, -1.0F, 2.0F, 9.0F, 2.0F), PartPose.offset(-6.0F, 18.0F, -5.5F));
-        root.addOrReplaceChild("left_leg_back", CubeListBuilder.create().texOffs(20, 30)
+        root.addOrReplaceChild("left_leg_back", CubeListBuilder.create().texOffs(90, 23)
                 .addBox(-1.0F, -1.0F, -1.0F, 2.0F, 9.0F, 2.0F), PartPose.offset(6.0F, 18.0F, 7.0F));
-        root.addOrReplaceChild("right_leg_back", CubeListBuilder.create().texOffs(30, 30)
+        root.addOrReplaceChild("right_leg_back", CubeListBuilder.create().texOffs(100, 23)
                 .addBox(-1.0F, -1.0F, -1.0F, 2.0F, 9.0F, 2.0F), PartPose.offset(-6.0F, 18.0F, 7.0F));
-        root.addOrReplaceChild("left_claw", CubeListBuilder.create().texOffs(42, 30)
+        root.addOrReplaceChild("left_claw", CubeListBuilder.create().texOffs(70, 39)
                 .addBox(0.0F, -1.0F, -2.0F, 4.0F, 4.0F, 5.0F), PartPose.offset(6.0F, 19.0F, -9.0F));
-        root.addOrReplaceChild("right_claw", CubeListBuilder.create().texOffs(42, 30)
+        root.addOrReplaceChild("right_claw", CubeListBuilder.create().texOffs(92, 39)
                 .addBox(-4.0F, -1.0F, -2.0F, 4.0F, 4.0F, 5.0F), PartPose.offset(-6.0F, 19.0F, -9.0F));
-        return LayerDefinition.create(mesh, 64, 64);
+        return LayerDefinition.create(mesh, 128, 64);
     }
 
     @Override
