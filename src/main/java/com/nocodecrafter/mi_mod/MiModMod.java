@@ -30,7 +30,11 @@ import net.minecraft.world.entity.SpawnPlacementTypes;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityType;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.minecraft.world.level.block.Block;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,6 +53,11 @@ public class MiModMod implements ModInitializer {
             new SpawnEggItem(DRAGON_CRAB, 0x1B4664, 0xC75F4E, new Item.Properties()));
     public static final DungeonGateBlock DUNGEON_GATE = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_gate"),
             new DungeonGateBlock(BlockBehaviour.Properties.of().strength(-1.0F).noCollission().noOcclusion().lightLevel(state -> 12)));
+    /** Creative-only marker used in mirror mine templates; converted when rooms are copied. */
+    public static final Block MINE_ORE_MARKER = Registry.register(BuiltInRegistries.BLOCK, id("mine_ore_marker"),
+            new Block(BlockBehaviour.Properties.of().strength(3.0F).requiresCorrectToolForDrops()));
+    public static final Item MINE_ORE_MARKER_ITEM = Registry.register(BuiltInRegistries.ITEM, id("mine_ore_marker"),
+            new BlockItem(MINE_ORE_MARKER, new Item.Properties()));
     public static final Item DUNGEON_SIGIL = Registry.register(BuiltInRegistries.ITEM, id("dungeon_sigil"),
             new DungeonSigilItem(new Item.Properties().stacksTo(16)));
     public static final Item CRAB_SHELL = Registry.register(
@@ -62,6 +71,7 @@ public class MiModMod implements ModInitializer {
     public void onInitialize() {
         PayloadTypeRegistry.playS2C().register(StageEditorPayload.TYPE, StageEditorPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(MobSelectorPayload.TYPE, MobSelectorPayload.STREAM_CODEC);
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.NATURAL_BLOCKS).register(entries -> entries.accept(MINE_ORE_MARKER_ITEM));
         ConfigManager.loadGlobal();
         SpawnControlManager.init();
         DragonCrabManager.init();
