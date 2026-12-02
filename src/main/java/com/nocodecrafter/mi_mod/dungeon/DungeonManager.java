@@ -298,6 +298,12 @@ public final class DungeonManager {
                 }
     }
 
+    /** Converts a placed marker immediately outside the mine mirror dimension. */
+    public static void convertPlacedMineMarker(Level level, BlockPos pos) {
+        if (level.isClientSide || level.dimension().equals(MIRROR_MINES)) return;
+        level.setBlock(pos, chooseDungeonMineOre(), 3);
+    }
+
     /** Replaces a template marker with a weighted vanilla ore when a room is copied. */
     private static net.minecraft.world.level.block.state.BlockState chooseDungeonMineOre() {
         List<GeneralConfig.OreConversionEntry> entries = ConfigManager.general().dungeonMineOreConversions;

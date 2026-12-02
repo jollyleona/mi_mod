@@ -5,6 +5,7 @@ import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.entity.DragonCrabEntity;
 import com.nocodecrafter.mi_mod.dungeon.DungeonGateBlock;
 import com.nocodecrafter.mi_mod.dungeon.DungeonManager;
+import com.nocodecrafter.mi_mod.dungeon.MineOreMarkerBlock;
 import com.nocodecrafter.mi_mod.dungeon.DungeonCommand;
 import com.nocodecrafter.mi_mod.dungeon.DungeonSigilItem;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -55,7 +56,7 @@ public class MiModMod implements ModInitializer {
             new DungeonGateBlock(BlockBehaviour.Properties.of().strength(-1.0F).noCollission().noOcclusion().lightLevel(state -> 12)));
     /** Creative-only marker used in mirror mine templates; converted when rooms are copied. */
     public static final Block MINE_ORE_MARKER = Registry.register(BuiltInRegistries.BLOCK, id("mine_ore_marker"),
-            new Block(BlockBehaviour.Properties.of().strength(3.0F).requiresCorrectToolForDrops()));
+            new MineOreMarkerBlock(BlockBehaviour.Properties.of().strength(3.0F).requiresCorrectToolForDrops()));
     public static final Item MINE_ORE_MARKER_ITEM = Registry.register(BuiltInRegistries.ITEM, id("mine_ore_marker"),
             new BlockItem(MINE_ORE_MARKER, new Item.Properties()));
     public static final Item DUNGEON_SIGIL = Registry.register(BuiltInRegistries.ITEM, id("dungeon_sigil"),
