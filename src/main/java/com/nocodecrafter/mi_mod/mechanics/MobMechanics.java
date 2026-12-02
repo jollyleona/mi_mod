@@ -7,7 +7,6 @@ import com.nocodecrafter.mi_mod.config.LevelConfig;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.Holder;
-import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -15,7 +14,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -23,8 +21,6 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -102,25 +98,7 @@ public final class MobMechanics {
             }
         }
 
-        if (modifier.item == null || modifier.item.isBlank()) return;
-        ResourceLocation itemId = ResourceLocation.tryParse(modifier.item);
-        if (itemId == null) return;
-        ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(itemId));
-        if (stack.isEmpty()) return;
-
-        if (modifier.enchantment != null && !modifier.enchantment.isBlank()
-                && modifier.enchantmentLevel > 0) {
-            ResourceLocation enchantmentId = ResourceLocation.tryParse(modifier.enchantment);
-            if (enchantmentId != null) {
-                BuiltInRegistries.ENCHANTMENT.getHolder(enchantmentId).ifPresent(holder -> {
-                    ItemStack enchanted = EnchantmentHelper.enchantItem(mob.getRandom(), stack,
-                            modifier.enchantmentLevel, mob.level().registryAccess(), Optional.of(HolderSet.direct(holder)));
-                    mob.setItemSlot(EquipmentSlot.MAINHAND, enchanted);
-                });
-                return;
-            }
-        }
-        mob.setItemSlot(EquipmentSlot.MAINHAND, stack);
+    
     }
 
     /** Applies administrator-configured base values to a mob as it loads/spawns. */
