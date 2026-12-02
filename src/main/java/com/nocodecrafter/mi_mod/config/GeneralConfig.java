@@ -34,39 +34,56 @@ public class GeneralConfig {
     public double dungeonMineDamageMultiplier = 1.0;
     public double dungeonMineSpeedMultiplier = 1.0;
     public int dungeonMineMobCount = 1;
-    /** Weighted random loot pool used to fill every chest/barrel copied from a mine mirror room. */
-    public List<DungeonLootEntry> dungeonMineLoot = new ArrayList<>(List.of(
-            new DungeonLootEntry("minecraft:coal", 3, 12, 12),
-            new DungeonLootEntry("minecraft:raw_iron", 2, 6, 10),
-            new DungeonLootEntry("minecraft:raw_copper", 3, 10, 10),
-            new DungeonLootEntry("minecraft:raw_gold", 1, 4, 6),
-            new DungeonLootEntry("minecraft:redstone", 2, 8, 8),
-            new DungeonLootEntry("minecraft:lapis_lazuli", 2, 6, 7),
-            new DungeonLootEntry("minecraft:iron_ingot", 1, 4, 7),
-            new DungeonLootEntry("minecraft:copper_ingot", 2, 6, 7),
-            new DungeonLootEntry("minecraft:gold_ingot", 1, 3, 4),
-            new DungeonLootEntry("minecraft:diamond", 1, 2, 2),
-            new DungeonLootEntry("minecraft:emerald", 1, 2, 2),
-            new DungeonLootEntry("minecraft:torch", 4, 16, 8),
-            new DungeonLootEntry("minecraft:bread", 1, 4, 6),
-            new DungeonLootEntry("minecraft:arrow", 4, 16, 5),
-            new DungeonLootEntry("minecraft:string", 2, 6, 4),
-            new DungeonLootEntry("minecraft:bone", 1, 5, 4)
+    /** Independent per-item chance tables for mine barrels and chests. */
+    public List<DungeonLootEntry> dungeonMineBarrelLoot = new ArrayList<>(List.of(
+            new DungeonLootEntry("minecraft:baked_potato", 2, 8, 40.0),
+            new DungeonLootEntry("minecraft:raw_iron", 1, 4, 30.0),
+            new DungeonLootEntry("minecraft:raw_gold", 1, 2, 20.0),
+            new DungeonLootEntry("minecraft:diamond", 1, 1, 5.0),
+            new DungeonLootEntry("minecraft:iron_pickaxe", 1, 1, 5.0),
+            new DungeonLootEntry("minecraft:chicken", 2, 4, 30.0),
+            new DungeonLootEntry("minecraft:string", 1, 3, 70.0),
+            new DungeonLootEntry("minecraft:cobweb", 1, 3, 75.0),
+            new DungeonLootEntry("minecraft:coal", 1, 5, 35.0),
+            new DungeonLootEntry("minecraft:bread", 1, 6, 45.0),
+            new DungeonLootEntry("minecraft:name_tag", 1, 1, 2.0)
+    ));
+    public List<DungeonLootEntry> dungeonMineChestLoot = new ArrayList<>(List.of(
+            new DungeonLootEntry("minecraft:baked_potato", 4, 15, 80.0),
+            new DungeonLootEntry("minecraft:raw_iron", 1, 7, 40.0),
+            new DungeonLootEntry("minecraft:iron_ingot", 1, 3, 15.0),
+            new DungeonLootEntry("minecraft:raw_gold", 1, 4, 35.0),
+            new DungeonLootEntry("minecraft:gold_ingot", 1, 2, 15.0),
+            new DungeonLootEntry("minecraft:diamond", 1, 2, 10.0),
+            new DungeonLootEntry("minecraft:iron_pickaxe", 1, 1, 1.0, "minecraft:efficiency:8"),
+            new DungeonLootEntry("minecraft:string", 1, 5, 55.0),
+            new DungeonLootEntry("minecraft:leather", 1, 5, 55.0),
+            new DungeonLootEntry("minecraft:coal_block", 1, 2, 25.0),
+            new DungeonLootEntry("minecraft:golden_apple", 1, 1, 15.0),
+            new DungeonLootEntry("minecraft:name_tag", 1, 1, 5.0),
+            new DungeonLootEntry("minecraft:enchanted_golden_apple", 1, 1, 2.5)
     ));
 
-    /** One weighted entry in a dungeon chest/barrel loot table. */
+    /** One independently rolled entry in a dungeon container loot table. */
     public static class DungeonLootEntry {
         public String item = "minecraft:coal";
         public int minCount = 1;
         public int maxCount = 1;
-        public int weight = 1;
+        /** Percentage chance for this entry to appear, independently of other entries. */
+        public double chancePercent = 0.0;
+        /** Optional enchantment in the form minecraft:efficiency:8. */
+        public String enchantment = "";
 
         public DungeonLootEntry() {}
-        public DungeonLootEntry(String item, int minCount, int maxCount, int weight) {
+        public DungeonLootEntry(String item, int minCount, int maxCount, double chancePercent) {
+            this(item, minCount, maxCount, chancePercent, "");
+        }
+        public DungeonLootEntry(String item, int minCount, int maxCount, double chancePercent, String enchantment) {
             this.item = item;
             this.minCount = minCount;
             this.maxCount = maxCount;
-            this.weight = weight;
+            this.chancePercent = chancePercent;
+            this.enchantment = enchantment;
         }
     }
 
