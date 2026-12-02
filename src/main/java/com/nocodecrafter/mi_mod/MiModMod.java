@@ -38,7 +38,7 @@ public class MiModMod implements ModInitializer {
             FabricEntityType.Builder.createMob(DragonCrabEntity::new, MobCategory.MONSTER,
                     builder -> builder.spawnRestriction(SpawnPlacementTypes.IN_WATER,
                             Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, DragonCrabEntity::canSpawn))
-                    .sized(1.35F, 0.9F).clientTrackingRange(8).build());
+                    .sized(2.2F, 1.2F).clientTrackingRange(8).build());
     public static final Item DRAGON_CRAB_SPAWN_EGG = Registry.register(
             BuiltInRegistries.ITEM, id("dragon_crab_spawn_egg"),
             new SpawnEggItem(DRAGON_CRAB, 0x1B4664, 0xC75F4E, new Item.Properties()));
