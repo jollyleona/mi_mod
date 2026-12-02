@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -21,6 +22,9 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -65,7 +69,56 @@ public final class MobMechanics {
 
         boolean isExtra = mob.getTags().contains(TAG_EXTRA);
         mob.addTag(TAG_SCALED);
-        applyScaling(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentLevel(level.getServer()), !isExtra);
+        LevelConfig activeLevel = com.nocodecrafter.mi_mod.progression.ProgressionManager.currentLevel(level.getServer());
+        applySpawnModifiers(mob, activeLevel);
+        applyScaling(mob, activeLevel, !isExtra);
+    }
+
+    /** Rolls one mutually exclusive spawn variant for the mob, with invisible potion particles and infinite duration. */
+    private static void applySpawnModifiers(Mob mob, LevelConfig level) {
+        if (level.spawnModifiers == null || level.spawnModifiers.isEmpty()) return;
+        String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        double roll = mob.getRandom().nextDouble();
+        double cumulativeChance = 0.0;
+        for (LevelConfig.SpawnModifier modifier : level.spawnModifiers) {
+            if (modifier == null || !entityId.equals(modifier.entity)) continue;
+            double chance = Math.max(0.0, Math.min(1.0, modifier.chance));
+            if (chance <= 0.0) continue;
+            if (roll < cumulativeChance + chance) {
+                applySpawnModifier(mob, modifier);
+                return;
+            }
+            cumulativeChance += chance;
+        }
+    }
+
+    private static void applySpawnModifier(Mob mob, LevelConfig.SpawnModifier modifier) {
+        if (modifier.effect != null && !modifier.effect.isBlank()) {
+            ResourceLocation effectId = ResourceLocation.tryParse(modifier.effect);
+            if (effectId != null) {
+                BuiltInRegistries.MOB_EFFECT.getHolder(effectId).ifPresent(holder ->
+                        mob.addEffect(new MobEffectInstance(holder, MobEffectInstance.INFINITE_DURATION,
+                                Math.max(0, modifier.amplifier), false, false)));
+            }
+        }
+        if (modifier.item == null || modifier.item.isBlank()) return;
+        ResourceLocation itemId = ResourceLocation.tryParse(modifier.item);
+        if (itemId == null) return;
+        ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(itemId));
+        if (stack.isEmpty()) return;
+        if (modifier.enchantment != null && !modifier.enchantment.isBlank()
+                && modifier.enchantmentLevel > 0) {
+            ResourceLocation enchantmentId = ResourceLocation.tryParse(modifier.enchantment);
+            if (enchantmentId != null) {
+                BuiltInRegistries.ENCHANTMENT.getHolder(enchantmentId).ifPresent(holder -> {
+                    ItemStack enchanted = EnchantmentHelper.enchantItem(mob.getRandom(), stack,
+                            modifier.enchantmentLevel, mob.level().registryAccess(), Optional.of(holder));
+                    mob.setItemSlot(EquipmentSlot.MAINHAND, enchanted);
+                });
+                return;
+            }
+        }
+        mob.setItemSlot(EquipmentSlot.MAINHAND, stack);
     }
 
     /** Applies administrator-configured base values to a mob as it loads/spawns. */
