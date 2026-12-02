@@ -225,6 +225,7 @@ public final class ConfigManager {
                 if (l.worldDifficulty == null) l.worldDifficulty = "";
                 if (l.mobEffects == null) l.mobEffects = new ArrayList<>();
                 if (l.mobOverrides == null) l.mobOverrides = new java.util.LinkedHashMap<>();
+                if (l.spawnModifiers == null) l.spawnModifiers = new ArrayList<>();
                 if (l.unlockedMechanics == null) l.unlockedMechanics = new ArrayList<>();
                 if (l.unlockedCreatures == null) l.unlockedCreatures = new ArrayList<>();
                 if (l.unlockedEvents == null) l.unlockedEvents = new ArrayList<>();
