@@ -44,9 +44,9 @@ public class DragonCrabEntity extends PathfinderMob {
     }
 
     @Override
-    protected void defineSynchedData() {
-        super.defineSynchedData();
-        this.entityData.define(ATTACK_ANIMATION_TICKS, 0);
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(ATTACK_ANIMATION_TICKS, 0);
     }
 
     public static AttributeSupplier.Builder createAttributes() {
