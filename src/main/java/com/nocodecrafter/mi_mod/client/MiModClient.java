@@ -7,7 +7,7 @@ import com.nocodecrafter.mi_mod.network.MobSelectorPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityModelLayerRegistry;
-import net.minecraft.client.renderer.entity.EntityRenderers;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 
 /** Client networking and render registrations. */
 public final class MiModClient implements ClientModInitializer {
@@ -19,6 +19,6 @@ public final class MiModClient implements ClientModInitializer {
                 context.client().execute(() -> context.client().setScreen(
                         new DifficultyConfigScreen(payload.selectedIndex(), payload.levelsJson(), payload.blockedSpawnsJson()))));
         EntityModelLayerRegistry.registerModelLayer(DragonCrabModel.LAYER, DragonCrabModel::createBodyLayer);
-        EntityRenderers.register(MiModMod.DRAGON_CRAB, DragonCrabRenderer::new);
+        EntityRendererRegistry.register(MiModMod.DRAGON_CRAB, DragonCrabRenderer::new);
     }
 }
