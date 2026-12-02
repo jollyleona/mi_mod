@@ -85,11 +85,22 @@ public final class DungeonManager {
             if (dungeonWorld == null) continue;
             AABB area = new AABB(instance.x - 42, 0, instance.z - 42, instance.x + 42, 320, instance.z + 42);
             boolean occupied = dungeonWorld.players().stream().anyMatch(p -> area.contains(p.position()));
-            if (!occupied) {
-                removeGate(server, instance);
-                clearArea(dungeonWorld, instance);
-                iterator.remove();
-                changed = true;
+            long gameTime = dungeonWorld.getGameTime();
+            if (occupied) {
+                if (instance.emptySinceGameTime != -1L) {
+                    instance.emptySinceGameTime = -1L;
+                    changed = true;
+                }
+            } else {
+                if (instance.emptySinceGameTime == -1L) {
+                    instance.emptySinceGameTime = gameTime;
+                    changed = true;
+                } else if (gameTime - instance.emptySinceGameTime >= 24000L) {
+                    removeGate(server, instance);
+                    clearArea(dungeonWorld, instance);
+                    iterator.remove();
+                    changed = true;
+                }
             }
         }
         if (changed) saveInstances(server);
@@ -186,16 +197,63 @@ public final class DungeonManager {
         copyRoom(mirror, target, Room.PARKOUR, new BlockPos(in.x - 29, 68, in.z - 7));
         copyRoom(mirror, target, Room.CORRIDOR, new BlockPos(in.x + 15, 68, in.z - 7));
         copyRoom(mirror, target, Room.CROSSROADS, new BlockPos(in.x - 7, 68, in.z - 7));
+        // Ensure every room can connect to more than one route, even when a template has solid walls.
+        openRoomExits(target, in.x - 7, in.z - 29);
+        openRoomExits(target, in.x - 7, in.z + 15);
+        openRoomExits(target, in.x - 29, in.z - 7);
+        openRoomExits(target, in.x + 15, in.z - 7);
+        openRoomExits(target, in.x - 7, in.z - 7);
+        // Spokes connect each outer room to the central crossroads.
         buildConnector(target, in.x - 3, 68, in.z - 14, true);
         buildConnector(target, in.x - 3, 68, in.z + 7, true);
         buildConnector(target, in.x - 14, 68, in.z - 3, false);
         buildConnector(target, in.x + 7, 68, in.z - 3, false);
+        // A perimeter loop links the four outer rooms, creating alternative routes instead of dead ends.
+        buildTunnelSegment(target, in.x + 7, in.z - 22, in.x + 22, in.z - 22);
+        buildTunnelSegment(target, in.x + 22, in.z - 22, in.x + 22, in.z - 7);
+        buildTunnelSegment(target, in.x + 22, in.z + 7, in.x + 22, in.z + 22);
+        buildTunnelSegment(target, in.x + 22, in.z + 22, in.x + 7, in.z + 22);
+        buildTunnelSegment(target, in.x - 7, in.z + 22, in.x - 22, in.z + 22);
+        buildTunnelSegment(target, in.x - 22, in.z + 22, in.x - 22, in.z + 7);
+        buildTunnelSegment(target, in.x - 22, in.z - 7, in.x - 22, in.z - 22);
+        buildTunnelSegment(target, in.x - 22, in.z - 22, in.x - 7, in.z - 22);
         spawnMineEnemies(target, in);
         BlockPos exit = new BlockPos(in.x - 1, 69, in.z - 20);
         for (int dx = 0; dx < 2; dx++) for (int dy = 0; dy < 3; dy++) {
             BlockPos p = exit.offset(dx, dy, 0);
             target.setBlock(p, MiModMod.DUNGEON_GATE.defaultBlockState(), 3);
             GATE_LINKS.put(key(target, p), in.id);
+        }
+    }
+
+    private static void openRoomExits(ServerLevel world, int minX, int minZ) {
+        int centerX = minX + 7, centerZ = minZ + 7;
+        for (int offset = -3; offset <= 3; offset++) {
+            for (int y = 69; y <= 72; y++) {
+                world.setBlock(new BlockPos(centerX + offset, y, minZ), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(centerX + offset, y, minZ + 14), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(minX, y, centerZ + offset), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(minX + 14, y, centerZ + offset), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+    }
+
+    private static void buildTunnelSegment(ServerLevel world, int x1, int z1, int x2, int z2) {
+        if (x1 != x2 && z1 != z2) return;
+        int dx = Integer.compare(x2, x1), dz = Integer.compare(z2, z1);
+        int length = Math.max(Math.abs(x2 - x1), Math.abs(z2 - z1));
+        for (int step = 0; step <= length; step++) {
+            int cx = x1 + dx * step, cz = z1 + dz * step;
+            for (int width = -3; width <= 3; width++) {
+                int px = cx + (dx == 0 ? width : 0);
+                int pz = cz + (dz == 0 ? width : 0);
+                world.setBlock(new BlockPos(px, 68, pz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                for (int h = 1; h <= 4; h++) {
+                    BlockPos space = new BlockPos(px, 68 + h, pz);
+                    if (Math.abs(width) == 3) world.setBlock(space, Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                    else world.setBlock(space, Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
         }
     }
 
@@ -431,6 +489,7 @@ public final class DungeonManager {
                 s.x=i.origin.getX(); s.y=i.origin.getY(); s.z=i.origin.getZ();
                 s.slotX=i.x; s.slotZ=i.z; s.name=i.name; s.difficulty=i.difficulty;
                 s.label=i.labelUuid == null ? "" : i.labelUuid.toString(); s.started=i.started;
+                s.emptySinceGameTime=i.emptySinceGameTime;
                 saved.add(s);
             }
             Files.writeString(persistencePath, GSON.toJson(saved));
@@ -449,6 +508,7 @@ public final class DungeonManager {
                 Instance i = new Instance(UUID.fromString(s.id), dimension, new BlockPos(s.x,s.y,s.z),
                         s.slotX,s.slotZ,s.name,s.difficulty);
                 if (s.label != null && !s.label.isBlank()) i.labelUuid=UUID.fromString(s.label);
+                i.emptySinceGameTime=s.emptySinceGameTime;
                 INSTANCES.put(i.id,i);
                 ServerLevel origin=server.getLevel(dimension);
                 if(origin!=null) placeGate(origin,i.origin,i.id);
@@ -462,6 +522,7 @@ public final class DungeonManager {
         String id, dimension, name, difficulty, label;
         int x,y,z,slotX,slotZ;
         boolean started;
+        long emptySinceGameTime = -1L;
     }
     private record ReturnPoint(ResourceKey<Level> dimension, BlockPos pos, float yaw, float pitch) {}
     private static final class Instance {
@@ -472,6 +533,7 @@ public final class DungeonManager {
         final String name,difficulty;
         UUID labelUuid;
         boolean started;
+        long emptySinceGameTime = -1L;
         Instance(UUID id, ResourceKey<Level> dim, BlockPos origin, int x, int z, String name, String difficulty) {
             this.id=id; this.originDimension=dim; this.origin=origin; this.x=x; this.z=z; this.name=name; this.difficulty=difficulty;
         }
