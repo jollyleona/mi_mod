@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.nocodecrafter.mi_mod.MiModMod;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
+import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.progression.ProgressionManager;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
