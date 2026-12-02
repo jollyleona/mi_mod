@@ -6,7 +6,6 @@ import com.nocodecrafter.mi_mod.MiModMod;
 import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -71,7 +70,7 @@ public final class MobLootManager {
             Entity entity = type.create(admin.serverLevel());
             if (!(entity instanceof LivingEntity living)) return List.of();
             ResourceKey<LootTable> key = type.getDefaultLootTable();
-            LootTable table = admin.server.getLootData().getLootTable(key.location());
+            LootTable table = admin.serverLevel().getServer().reloadableRegistries().getLootTable(key);
             LootParams params = new LootParams.Builder(admin.serverLevel())
                     .withParameter(LootContextParams.THIS_ENTITY, living)
                     .withParameter(LootContextParams.ORIGIN, living.position())
