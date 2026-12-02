@@ -235,7 +235,7 @@ public final class DifficultyCommand {
             count++;
         }
         ctx.getSource().sendSuccess(() -> Component.literal(
-                "Edita con /dm mob " + id + " edit <atributo> <valor> [<atributo> <valor> ...]. Usa /dm mob reload " + id
+                "Edita con /dm mob edit " + id + " <atributo> <valor>. Después usa /dm mob reload " + id
                         + " para actualizar los mobs cargados de ese tipo; los nuevos recibirán el valor al aparecer."), false);
         return count;
     }
@@ -259,7 +259,7 @@ public final class DifficultyCommand {
 
     private static List<String> commandTokens(String raw) {
         List<String> tokens = new java.util.ArrayList<>();
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\"([^\"]*)\"|(\\S+)").matcher(raw);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\\"([^\\\"]*)\\\"|(\\\\S+)").matcher(raw);
         while (matcher.find()) tokens.add(matcher.group(1) != null ? matcher.group(1) : matcher.group(2));
         return tokens;
     }

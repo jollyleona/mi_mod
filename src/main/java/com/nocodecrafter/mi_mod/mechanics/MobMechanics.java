@@ -60,19 +60,15 @@ public final class MobMechanics {
         applyConfiguredAttributes(mob);
         applyConfiguredEffects(mob);
         applyScheduledModifiers(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(level.getServer()));
-        if (!(mob instanceof Enemy)) return;
+        if (!(mob instanceof Enemy) || mob.getTags().contains(TAG_SCALED)) return;
         String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
         if (ConfigManager.general().excludedMobs.contains(typeId)) return;
 
         boolean isExtra = mob.getTags().contains(TAG_EXTRA);
-        boolean newlyScaled = !mob.getTags().contains(TAG_SCALED);
+        mob.addTag(TAG_SCALED);
         LevelConfig activeLevel = com.nocodecrafter.mi_mod.progression.ProgressionManager.currentLevel(level.getServer());
-        if (newlyScaled) {
-            mob.addTag(TAG_SCALED);
-            applySpawnModifiers(mob, activeLevel);
-        }
-        // Recalculate on chunk reload too, so mobs that were unloaded during a stage change get current values.
-        applyScaling(mob, activeLevel, newlyScaled && !isExtra);
+        applySpawnModifiers(mob, activeLevel);
+        applyScaling(mob, activeLevel, !isExtra);
     }
 
     /** Rolls one mutually exclusive spawn variant for the mob, with invisible potion particles and infinite duration. */
@@ -314,7 +310,7 @@ public final class MobMechanics {
     private static double preserveHigherManualValue(Mob mob, Holder<Attribute> attribute,
                                                       String attributeId, double stageMultiplier) {
         AttributeInstance current = mob.getAttribute(attribute);
-        if (current == null) return stageMultiplier;
+        if (current == null || stageMultiplier <= 1.0) return stageMultiplier;
         Entity vanillaEntity = mob.getType().create(mob.level());
         if (!(vanillaEntity instanceof Mob vanillaMob)) return stageMultiplier;
         AttributeInstance vanillaAttribute = vanillaMob.getAttribute(attribute);
@@ -322,7 +318,7 @@ public final class MobMechanics {
         double vanillaBase = vanillaAttribute.getBaseValue();
         double configuredBase = current.getBaseValue();
         if (vanillaBase <= 0.0 || configuredBase <= 0.0) return stageMultiplier;
-        double stageTarget = vanillaBase * Math.max(0.0, stageMultiplier);
+        double stageTarget = vanillaBase * stageMultiplier;
         double finalTarget = Math.max(configuredBase, stageTarget);
         return finalTarget / configuredBase;
     }
