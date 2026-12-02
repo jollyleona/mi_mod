@@ -128,6 +128,7 @@ public final class ProgressionManager {
                 }
             }
             if (level.mobOverrides != null) result.mobOverrides.putAll(level.mobOverrides);
+            if (level.spawnModifiers != null) result.spawnModifiers.addAll(level.spawnModifiers);
             appendUnique(result.unlockedMechanics, level.unlockedMechanics);
             appendUnique(result.unlockedCreatures, level.unlockedCreatures);
             appendUnique(result.unlockedEvents, level.unlockedEvents);
