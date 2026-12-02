@@ -148,6 +148,11 @@ public final class MobLootManager {
         }
 
         @Override
+        public int getMaxStackSize() {
+            return 100;
+        }
+
+        @Override
         public int getMaxStackSize(ItemStack stack) {
             return 100;
         }
