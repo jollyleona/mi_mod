@@ -192,7 +192,12 @@ public final class DifficultyCommand {
                                         .then(Commands.argument("level", IntegerArgumentType.integer(1, 256))
                                                 .then(Commands.argument("chance", DoubleArgumentType.doubleArg(0.0, 100.0))
                                                         .executes(DifficultyCommand::setMobEffect)))))
-                        .then(Commands.literal("reset").executes(DifficultyCommand::resetMob)));
+                        .then(Commands.literal("reset").executes(DifficultyCommand::resetMob)))
+                .then(Commands.literal("reload")
+                        .executes(DifficultyCommand::reloadAllMobs)
+                        .then(Commands.argument("mob", StringArgumentType.word())
+                                .suggests(mobSuggestions)
+                                .executes(DifficultyCommand::reloadOneMob)));
     }
 
     private static String normalizeEntityId(String raw) {
