@@ -41,7 +41,7 @@ public class MiModMod implements ModInitializer {
                     .sized(1.35F, 0.9F).clientTrackingRange(8).build());
     public static final Item DRAGON_CRAB_SPAWN_EGG = Registry.register(
             BuiltInRegistries.ITEM, id("dragon_crab_spawn_egg"),
-            new SpawnEggItem(DRAGON_CRAB, 0x245B67, 0xD98243, new Item.Properties()));
+            new SpawnEggItem(DRAGON_CRAB, 0x1B4664, 0xC75F4E, new Item.Properties()));
     public static final Item CRAB_SHELL = Registry.register(
             BuiltInRegistries.ITEM, id("crab_shell"), new Item(new Item.Properties()));
 
