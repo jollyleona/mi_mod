@@ -154,25 +154,20 @@ public final class DifficultyCommand {
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> mobCommand() {
         var mobSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
-                (ctx, builder) -> SharedSuggestionProvider.suggest(
-                        BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(ResourceLocation::toString), builder);
-        var attributeSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
-                (ctx, builder) -> SharedSuggestionProvider.suggest(
-                        BuiltInRegistries.ATTRIBUTE.keySet().stream().map(ResourceLocation::toString), builder);
+                (ctx, builder) -> {
+                    for (ResourceLocation id : BuiltInRegistries.ENTITY_TYPE.keySet()) {
+                        var type = BuiltInRegistries.ENTITY_TYPE.get(id);
+                        String insertion = id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
+                        builder.suggest(insertion, Component.translatable(type.getDescriptionId()));
+                    }
+                    return builder.buildFuture();
+                };
         return Commands.literal("mob")
-                .then(Commands.literal("info")
-                        .then(Commands.argument("mob", StringArgumentType.word())
-                                .suggests(mobSuggestions)
-                                .executes(DifficultyCommand::mobInfo)))
-                .then(Commands.literal("edit")
-                        .then(Commands.argument("mob", StringArgumentType.word())
-                                .suggests(mobSuggestions)
-                                .then(Commands.argument("changes", StringArgumentType.greedyString())
-                                        .executes(DifficultyCommand::editMobAttributes))))
                 .then(Commands.argument("mob", StringArgumentType.word())
                         .suggests(mobSuggestions)
                         .then(Commands.literal("loot")
-                                .executes(DifficultyCommand::openMobLoot))
+                                .executes(DifficultyCommand::openMobLoot)
+                                .then(Commands.literal("reset").executes(DifficultyCommand::resetMobLoot)))
                         .then(Commands.literal("edit")
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
                                         .executes(DifficultyCommand::editMobAttributes)))
@@ -186,12 +181,8 @@ public final class DifficultyCommand {
                                                 .executes(DifficultyCommand::clearOneMobEffect))
                                         .then(Commands.argument("level", IntegerArgumentType.integer(1, 256))
                                                 .then(Commands.argument("chance", DoubleArgumentType.doubleArg(0.0, 100.0))
-                                                        .executes(DifficultyCommand::setMobEffect))))))
-                .then(Commands.literal("reload")
-                        .executes(DifficultyCommand::reloadAllMobs)
-                        .then(Commands.argument("mob", StringArgumentType.word())
-                                .suggests(mobSuggestions)
-                                .executes(DifficultyCommand::reloadOneMob)));
+                                                        .executes(DifficultyCommand::setMobEffect)))))
+                        .then(Commands.literal("reset").executes(DifficultyCommand::resetMob)));
     }
 
     private static String normalizeEntityId(String raw) {
@@ -300,6 +291,39 @@ public final class DifficultyCommand {
         int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
         ok(ctx, "Guardados " + validated.size() + " atributo(s) para " + id + " y aplicados a " + updated + " mobs cargados.");
         return validated.size();
+    }
+
+    private static int resetMobLoot(CommandContext<CommandSourceStack> ctx) {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (id == null || createMob(ctx, id) == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe un mob editable con ese ID."));
+            return 0;
+        }
+        MobLootManager.reset(id);
+        ok(ctx, "Botín original restaurado para " + id + ".");
+        return 1;
+    }
+
+    private static int resetMob(CommandContext<CommandSourceStack> ctx) {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (id == null || createMob(ctx, id) == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe un mob editable con ese ID."));
+            return 0;
+        }
+        GeneralConfig general = ConfigManager.general();
+        general.mobAttributeOverrides.remove(id);
+        general.mobEffectOverrides.remove(id);
+        ConfigManager.saveGeneral();
+        for (LevelConfig level : ConfigManager.levels()) {
+            if (level.mobOverrides != null) level.mobOverrides.remove(id);
+        }
+        ConfigManager.saveLevels();
+        MobLootManager.reset(id);
+        int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
+        ProgressionManager.refresh(ctx.getSource().getServer(), true);
+        ok(ctx, "Restablecidos atributos, efectos y botín original de " + id
+                + ". Se conservan los multiplicadores generales de la etapa activa. Mobs recargados: " + updated + ".");
+        return 1;
     }
 
     private static int setMobEffect(CommandContext<CommandSourceStack> ctx) {
