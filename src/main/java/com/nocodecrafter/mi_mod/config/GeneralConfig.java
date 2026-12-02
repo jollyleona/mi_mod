@@ -51,7 +51,8 @@ public class GeneralConfig {
             new DungeonLootEntry("minecraft:spider_eye", 2, 3, 30.0),
             new DungeonLootEntry("minecraft:experience_bottle", 1, 3, 15.0),
             new DungeonLootEntry("minecraft:amethyst_shard", 1, 4, 15.0),
-            new DungeonLootEntry("minecraft:golden_carrot", 1, 2, 5.0)
+            new DungeonLootEntry("minecraft:golden_carrot", 1, 2, 5.0),
+            new DungeonLootEntry("minecraft:raw_copper", 3, 12, 50.0)
     ));
     public List<DungeonLootEntry> dungeonMineChestLoot = new ArrayList<>(List.of(
             new DungeonLootEntry("minecraft:baked_potato", 4, 15, 80.0),
@@ -71,8 +72,36 @@ public class GeneralConfig {
             new DungeonLootEntry("minecraft:fermented_spider_eye", 1, 2, 5.0),
             new DungeonLootEntry("minecraft:experience_bottle", 1, 5, 20.0),
             new DungeonLootEntry("minecraft:amethyst_shard", 2, 8, 20.0),
-            new DungeonLootEntry("minecraft:golden_carrot", 3, 6, 7.5)
+            new DungeonLootEntry("minecraft:golden_carrot", 3, 6, 7.5),
+            new DungeonLootEntry("minecraft:raw_copper", 5, 18, 60.0),
+            new DungeonLootEntry("minecraft:copper_ingot", 1, 9, 30.0),
+            new DungeonLootEntry("minecraft:emerald", 1, 2, 10.0),
+            new DungeonLootEntry("minecraft:lapis_lazuli", 10, 25, 20.0),
+            new DungeonLootEntry("minecraft:redstone", 6, 30, 20.0)
     ));
+
+    /** Weighted conversion table for the creative-only mine ore marker block. Weights are percentages. */
+    public List<OreConversionEntry> dungeonMineOreConversions = new ArrayList<>(List.of(
+            new OreConversionEntry("minecraft:coal_ore", 25.0),
+            new OreConversionEntry("minecraft:copper_ore", 22.0),
+            new OreConversionEntry("minecraft:iron_ore", 15.0),
+            new OreConversionEntry("minecraft:lapis_ore", 10.0),
+            new OreConversionEntry("minecraft:redstone_ore", 10.0),
+            new OreConversionEntry("minecraft:gold_ore", 8.0),
+            new OreConversionEntry("minecraft:emerald_ore", 5.0),
+            new OreConversionEntry("minecraft:diamond_ore", 4.0),
+            new OreConversionEntry("minecraft:ancient_debris", 1.0)
+    ));
+
+    public static class OreConversionEntry {
+        public String block = "minecraft:coal_ore";
+        public double chancePercent = 0.0;
+        public OreConversionEntry() {}
+        public OreConversionEntry(String block, double chancePercent) {
+            this.block = block;
+            this.chancePercent = chancePercent;
+        }
+    }
 
     /** One independently rolled entry in a dungeon container loot table. */
     public static class DungeonLootEntry {
