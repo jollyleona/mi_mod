@@ -212,9 +212,9 @@ public final class MobMechanics {
 
         String mobId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
         LevelConfig.MobOverride override = lvl.mobOverrides == null ? null : lvl.mobOverrides.get(mobId);
-        double healthMultiplier = override == null ? lvl.mobHealthMultiplier : override.healthMultiplier;
-        double damageMultiplier = override == null ? lvl.mobDamageMultiplier : override.damageMultiplier;
-        double speedMultiplier = override == null ? lvl.mobSpeedMultiplier : override.speedMultiplier;
+        double healthMultiplier = lvl.mobHealthMultiplier * (override == null ? 1.0 : override.healthMultiplier);
+        double damageMultiplier = lvl.mobDamageMultiplier * (override == null ? 1.0 : override.damageMultiplier);
+        double speedMultiplier = lvl.mobSpeedMultiplier * (override == null ? 1.0 : override.speedMultiplier);
         applyModifier(mob, Attributes.MAX_HEALTH, HEALTH_ID,
                 mechanics.mobHealth ? healthMultiplier : 1.0);
         double newMaxHealth = mob.getMaxHealth();
