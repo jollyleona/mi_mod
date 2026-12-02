@@ -182,12 +182,47 @@ public final class DungeonManager {
                 }
             }
         }
+        // Open doorways from the central chamber into each side chamber.
+        for (int offset = -1; offset <= 1; offset++) {
+            for (int y = floor + 1; y <= floor + 3; y++) {
+                world.setBlock(new BlockPos(in.x - 7, y, in.z + offset), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(in.x - 6, y, in.z + offset), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(in.x + 6, y, in.z + offset), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(in.x + 7, y, in.z + offset), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(in.x + offset, y, in.z - 7), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(in.x + offset, y, in.z - 6), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(in.x + offset, y, in.z + 6), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(in.x + offset, y, in.z + 7), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+        // Populate side chambers with hostile mobs when the instance is first generated.
+        for (int room = 1; room <= 4; room++) {
+            int cx = in.x + (room == 1 ? -11 : room == 2 ? 11 : 0);
+            int cz = in.z + (room == 3 ? -11 : room == 4 ? 11 : 0);
+            for (int n = 0; n < 3; n++) {
+                BlockPos spawn = new BlockPos(cx + RANDOM.nextInt(7) - 3, floor + 1,
+                        cz + RANDOM.nextInt(7) - 3);
+                spawnDungeonMob(world, spawn);
+            }
+        }
         // Return gate is a frameless 2x3 field at the entrance.
         BlockPos exit = new BlockPos(in.x - 1, floor + 1, in.z - 17);
         for (int dx = 0; dx < 2; dx++) for (int dy = 0; dy < 3; dy++) {
             BlockPos p = exit.offset(dx, dy, 0);
             world.setBlock(p, MiModMod.DUNGEON_GATE.defaultBlockState(), 3);
             GATE_LINKS.put(key(world, p), in.id);
+        }
+    }
+
+    private static void spawnDungeonMob(ServerLevel world, BlockPos pos) {
+        Entity mob = switch (RANDOM.nextInt(3)) {
+            case 0 -> EntityType.ZOMBIE.create(world);
+            case 1 -> EntityType.SKELETON.create(world);
+            default -> EntityType.SPIDER.create(world);
+        };
+        if (mob != null) {
+            mob.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, RANDOM.nextFloat() * 360.0F, 0.0F);
+            world.addFreshEntity(mob);
         }
     }
 
