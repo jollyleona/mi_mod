@@ -38,6 +38,11 @@ public class LevelConfig {
         public String effect = "";
         /** Minecraft amplifier: 0 = level I, 1 = level II, etc. */
         public int amplifier = 0;
+        /** Optional equipment item registry ID. */
+        public String item = "";
+        /** Optional enchantment registry ID for the equipped item. */
+        public String enchantment = "";
+        public int enchantmentLevel = 0;
     }
 
     public int playerMaxHealth = 20;
