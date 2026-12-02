@@ -124,25 +124,53 @@ public final class DungeonMineMobManager {
     }
 
     private static void applyArmor(Mob mob) {
-        // Keep these dungeon variants free of the normal equipment rolled by vanilla spawns.
-        mob.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        // Every zombie and skeleton in the Mine dungeon carries one of the specified pickaxes.
+        Item pickaxe;
+        int pickaxeRoll = mob.getRandom().nextInt(100);
+        if (pickaxeRoll < 60) pickaxe = Items.WOODEN_PICKAXE;
+        else if (pickaxeRoll < 90) pickaxe = Items.STONE_PICKAXE;
+        else pickaxe = Items.IRON_PICKAXE;
+
+        ItemStack tool = new ItemStack(pickaxe);
+        int enchantRoll = mob.getRandom().nextInt(100);
+        int sharpnessLevel = enchantRoll < 60 ? 0
+                : enchantRoll < 85 ? 1
+                : enchantRoll < 95 ? 2 : 3;
+        if (sharpnessLevel > 0) applyEnchantment(mob, tool, "minecraft:sharpness", sharpnessLevel);
+        mob.setItemSlot(EquipmentSlot.MAINHAND, tool);
         mob.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
 
+        // Helmet: leather 50%, chainmail 30%, iron 20%.
         int helmetRoll = mob.getRandom().nextInt(100);
         Item helmet = helmetRoll < 50 ? Items.LEATHER_HELMET
                 : helmetRoll < 80 ? Items.CHAINMAIL_HELMET : Items.IRON_HELMET;
         mob.setItemSlot(EquipmentSlot.HEAD, new ItemStack(helmet));
 
-        // 84% no chestplate, 15% iron, 1% diamond.
+        // Chestplate: none 84%, iron 15%, diamond with Thorns V 1%.
         int chestRoll = mob.getRandom().nextInt(100);
         ItemStack chest = ItemStack.EMPTY;
-        if (chestRoll < 15) chest = new ItemStack(Items.IRON_CHESTPLATE);
-        else if (chestRoll == 15) chest = new ItemStack(Items.DIAMOND_CHESTPLATE);
+        if (chestRoll < 15) {
+            chest = new ItemStack(Items.IRON_CHESTPLATE);
+        } else if (chestRoll == 15) {
+            chest = new ItemStack(Items.DIAMOND_CHESTPLATE);
+            applyEnchantment(mob, chest, "minecraft:thorns", 5);
+        }
         mob.setItemSlot(EquipmentSlot.CHEST, chest);
 
         mob.setItemSlot(EquipmentSlot.LEGS, ItemStack.EMPTY);
         mob.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
         for (EquipmentSlot slot : EquipmentSlot.values()) mob.setDropChance(slot, 0.0F);
+    }
+
+    private static void applyEnchantment(Mob mob, ItemStack stack, String enchantmentId, int level) {
+        if (!(mob.level() instanceof ServerLevel serverLevel)) return;
+        ResourceLocation id = ResourceLocation.tryParse(enchantmentId);
+        if (id == null) return;
+        var key = net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.ENCHANTMENT, id);
+        serverLevel.registryAccess().lookupOrThrow(
+                net.minecraft.core.registries.Registries.ENCHANTMENT)
+                .get(key).ifPresent(holder -> stack.enchant(holder, level));
     }
 
     /**
