@@ -22,6 +22,8 @@ public class DragonCrabModel extends HierarchicalModel<DragonCrabEntity> {
     private final ModelPart leftClaw;
     private final ModelPart rightClaw;
     private final ModelPart tail;
+    private final ModelPart dorsalFin;
+    private final ModelPart body;
 
     public DragonCrabModel(ModelPart root) {
         this.root = root;
@@ -32,6 +34,8 @@ public class DragonCrabModel extends HierarchicalModel<DragonCrabEntity> {
         this.leftClaw = root.getChild("left_claw");
         this.rightClaw = root.getChild("right_claw");
         this.tail = root.getChild("tail");
+        this.dorsalFin = root.getChild("dorsal_fin");
+        this.body = root.getChild("body");
     }
 
     public static LayerDefinition createBodyLayer() {
@@ -68,13 +72,28 @@ public class DragonCrabModel extends HierarchicalModel<DragonCrabEntity> {
     @Override
     public void setupAnim(DragonCrabEntity entity, float limbSwing, float limbSwingAmount,
                           float ageInTicks, float netHeadYaw, float headPitch) {
-        float swing = Mth.cos(limbSwing * 0.6662F) * 0.45F * limbSwingAmount;
-        leftLegFront.zRot = swing;
-        rightLegBack.zRot = swing;
-        rightLegFront.zRot = -swing;
-        leftLegBack.zRot = -swing;
-        leftClaw.yRot = Mth.sin(ageInTicks * 0.12F) * 0.08F;
-        rightClaw.yRot = -leftClaw.yRot;
-        tail.yRot = Mth.sin(ageInTicks * 0.10F) * 0.18F;
+        boolean swimming = entity.isInWaterOrBubble();
+        float walk = Mth.cos(limbSwing * 0.8F) * 0.65F * limbSwingAmount;
+        float swim = Mth.sin(ageInTicks * 0.45F) * (swimming ? 0.55F : 0.035F);
+
+        // Alternating crab gait on land.
+        leftLegFront.zRot = swimming ? swim : walk;
+        rightLegBack.zRot = swimming ? -swim : walk;
+        rightLegFront.zRot = swimming ? -swim : -walk;
+        leftLegBack.zRot = swimming ? swim : -walk;
+
+        // Tail and fins propel the creature underwater.
+        tail.yRot = Mth.sin(ageInTicks * (swimming ? 0.55F : 0.12F)) * (swimming ? 0.42F : 0.12F);
+        dorsalFin.zRot = swimming ? Mth.sin(ageInTicks * 0.5F) * 0.12F : 0.0F;
+        body.xRot = swimming ? Mth.sin(ageInTicks * 0.35F) * 0.045F : 0.0F;
+
+        // Idle claw movement, overridden by a forward snapping attack.
+        float idleClaw = Mth.sin(ageInTicks * 0.12F) * 0.06F;
+        float attack = entity.getAttackAnimationTicks() > 0
+                ? Mth.sin((entity.getAttackAnimationTicks() / 10.0F) * Mth.PI) : 0.0F;
+        leftClaw.yRot = idleClaw - attack * 0.85F;
+        rightClaw.yRot = -idleClaw + attack * 0.85F;
+        leftClaw.xRot = -attack * 0.35F;
+        rightClaw.xRot = -attack * 0.35F;
     }
 }
