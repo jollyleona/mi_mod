@@ -170,6 +170,13 @@ public final class DifficultyCommand {
                                         .suggests(attributeSuggestions)
                                         .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
                                                 .executes(DifficultyCommand::editMobAttribute)))))
+                .then(Commands.argument("mob", StringArgumentType.word())
+                        .suggests(mobSuggestions)
+                        .then(Commands.literal("edit")
+                                .then(Commands.argument("attribute", StringArgumentType.word())
+                                        .suggests(attributeSuggestions)
+                                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
+                                                .executes(DifficultyCommand::editMobAttribute)))))
                 .then(Commands.literal("reload")
                         .executes(DifficultyCommand::reloadAllMobs)
                         .then(Commands.argument("mob", StringArgumentType.word())
@@ -242,8 +249,12 @@ public final class DifficultyCommand {
                 .computeIfAbsent(id, ignored -> new java.util.LinkedHashMap<>())
                 .put(attributeId.toString(), value);
         ConfigManager.saveGeneral();
-        ok(ctx, "Guardado " + attributeId + " = " + formatNumber(value) + " para " + id
-                + ". Afectará a los mobs nuevos; usa /dm mob reload " + id + " para actualizar los que ya están cargados.");
+        double original = mob.getAttribute(holder).getBaseValue();
+        ok(ctx, "Atributo " + attributeId + " de " + id
+                + " · original: " + formatNumber(original)
+                + " · personalizado: " + formatNumber(value)
+                + " · cambio: " + (value >= original ? "+" : "") + formatNumber(value - original)
+                + ". Se aplicará a los mobs nuevos; usa /dm mob reload " + id + " para actualizar los cargados.");
         return 1;
     }
 
