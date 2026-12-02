@@ -281,8 +281,8 @@ public final class DungeonManager {
                         break;
                     }
                 }
-                boolean escapeSide = exitSides.get(cell) == side;
-                setRoomDoorway(target, minX, minZ, side, connected || escapeSide);
+                // Escape portals replace only their own 2x3 section of the solid wall.
+                setRoomDoorway(target, minX, minZ, side, connected);
             }
         }
 
@@ -351,6 +351,15 @@ public final class DungeonManager {
         Set<Integer> selected = new HashSet<>();
         cells.add(start);
         selected.add(start);
+
+        // Reserve two adjacent rooms for the entrance hub so the start is never a leaf.
+        List<Integer> initialNeighbours = gridNeighbours(start);
+        Collections.shuffle(initialNeighbours, RANDOM);
+        for (int i = 0; i < Math.min(2, initialNeighbours.size()); i++) {
+            int neighbour = initialNeighbours.get(i);
+            cells.add(neighbour);
+            selected.add(neighbour);
+        }
 
         while (cells.size() < roomCount) {
             List<Integer> frontier = new ArrayList<>();
