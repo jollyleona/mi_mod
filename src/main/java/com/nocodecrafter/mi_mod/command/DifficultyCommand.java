@@ -170,6 +170,16 @@ public final class DifficultyCommand {
                                 .then(Commands.literal("reset").executes(DifficultyCommand::resetMobLoot)))
                         .then(Commands.literal("edit")
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
+                                        .suggests((ctx, builder) -> {
+                                            for (ResourceLocation attributeId : BuiltInRegistries.ATTRIBUTE.keySet()) {
+                                                var attribute = BuiltInRegistries.ATTRIBUTE.get(attributeId);
+                                                String shortName = attributeId.getNamespace().equals("minecraft")
+                                                        ? attributeId.getPath().replace("generic.", "") : attributeId.toString();
+                                                builder.suggest(shortName, Component.translatable(attribute.getDescriptionId()));
+                                                builder.suggest(attributeId.toString(), Component.translatable(attribute.getDescriptionId()));
+                                            }
+                                            return builder.buildFuture();
+                                        })
                                         .executes(DifficultyCommand::editMobAttributes)))
                         .then(Commands.literal("effect")
                                 .then(Commands.literal("clear")
