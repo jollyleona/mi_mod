@@ -3,6 +3,11 @@ package com.nocodecrafter.mi_mod;
 import com.nocodecrafter.mi_mod.command.DifficultyCommand;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.entity.DragonCrabEntity;
+import com.nocodecrafter.mi_mod.dungeon.DungeonGateBlock;
+import com.nocodecrafter.mi_mod.dungeon.DungeonManager;
+import com.nocodecrafter.mi_mod.dungeon.DungeonCommand;
+import com.nocodecrafter.mi_mod.dungeon.DungeonSigilItem;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import com.nocodecrafter.mi_mod.entity.DragonCrabManager;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import com.nocodecrafter.mi_mod.mechanics.MobLootManager;
@@ -42,6 +47,10 @@ public class MiModMod implements ModInitializer {
     public static final Item DRAGON_CRAB_SPAWN_EGG = Registry.register(
             BuiltInRegistries.ITEM, id("dragon_crab_spawn_egg"),
             new SpawnEggItem(DRAGON_CRAB, 0x1B4664, 0xC75F4E, new Item.Properties()));
+    public static final DungeonGateBlock DUNGEON_GATE = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_gate"),
+            new DungeonGateBlock(BlockBehaviour.Properties.of().strength(-1.0F).noCollission().noOcclusion().lightLevel(state -> 12)));
+    public static final Item DUNGEON_SIGIL = Registry.register(BuiltInRegistries.ITEM, id("dungeon_sigil"),
+            new DungeonSigilItem(new Item.Properties().stacksTo(16)));
     public static final Item CRAB_SHELL = Registry.register(
             BuiltInRegistries.ITEM, id("crab_shell"), new Item(new Item.Properties()));
 
@@ -56,13 +65,14 @@ public class MiModMod implements ModInitializer {
         ConfigManager.loadGlobal();
         SpawnControlManager.init();
         DragonCrabManager.init();
+        DungeonManager.init();
         ProgressionManager.init();
         MobMechanics.init();
         MobLootManager.init();
         SpecialCreatureManager.init();
         PlayerMechanics.init();
         PermadeathManager.init();
-        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, env) -> DifficultyCommand.register(dispatcher));
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, env) -> { DifficultyCommand.register(dispatcher); DungeonCommand.register(dispatcher); });
         LOGGER.info("[mi_mod] loaded {} difficulty levels, permadeath {}, dragon_crab registered",
                 ConfigManager.levels().size(), ConfigManager.general().permadeath.enabled ? "ON" : "OFF");
     }

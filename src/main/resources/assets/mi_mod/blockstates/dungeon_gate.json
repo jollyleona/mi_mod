@@ -1,0 +1,5 @@
+{
+  "variants": {
+    "": { "model": "mi_mod:block/dungeon_gate" }
+  }
+}

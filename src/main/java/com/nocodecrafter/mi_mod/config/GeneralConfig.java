@@ -23,6 +23,10 @@ public class GeneralConfig {
             "minecraft:ender_dragon", "minecraft:wither", "minecraft:elder_guardian", "minecraft:warden"));
     public Mechanics mechanics = new Mechanics();
     public Permadeath permadeath = new Permadeath();
+    /** Random public dungeon-gate spawn roll, checked every 12000 server ticks. */
+    public boolean dungeonRandomSpawnEnabled = true;
+    public double dungeonRandomSpawnChancePercent = 5.0;
+    public int dungeonMaxActive = 3;
 
 
     public static class MobEffectOverride {
