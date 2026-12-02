@@ -3,6 +3,7 @@ package com.nocodecrafter.mi_mod;
 import com.nocodecrafter.mi_mod.command.DifficultyCommand;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
+import com.nocodecrafter.mi_mod.mechanics.MobLootManager;
 import com.nocodecrafter.mi_mod.mechanics.PlayerMechanics;
 import com.nocodecrafter.mi_mod.mechanics.SpecialCreatureManager;
 import com.nocodecrafter.mi_mod.mechanics.SpawnControlManager;
@@ -33,6 +34,7 @@ public class MiModMod implements ModInitializer {
         SpawnControlManager.init();
         ProgressionManager.init();
         MobMechanics.init();
+        MobLootManager.init();
         SpecialCreatureManager.init();
         PlayerMechanics.init();
         PermadeathManager.init();
