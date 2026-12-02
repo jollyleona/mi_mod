@@ -310,7 +310,7 @@ public final class MobMechanics {
     private static double preserveHigherManualValue(Mob mob, Holder<Attribute> attribute,
                                                       String attributeId, double stageMultiplier) {
         AttributeInstance current = mob.getAttribute(attribute);
-        if (current == null || stageMultiplier <= 1.0) return stageMultiplier;
+        if (current == null) return stageMultiplier;
         Entity vanillaEntity = mob.getType().create(mob.level());
         if (!(vanillaEntity instanceof Mob vanillaMob)) return stageMultiplier;
         AttributeInstance vanillaAttribute = vanillaMob.getAttribute(attribute);
@@ -318,7 +318,7 @@ public final class MobMechanics {
         double vanillaBase = vanillaAttribute.getBaseValue();
         double configuredBase = current.getBaseValue();
         if (vanillaBase <= 0.0 || configuredBase <= 0.0) return stageMultiplier;
-        double stageTarget = vanillaBase * stageMultiplier;
+        double stageTarget = vanillaBase * Math.max(0.0, stageMultiplier);
         double finalTarget = Math.max(configuredBase, stageTarget);
         return finalTarget / configuredBase;
     }
