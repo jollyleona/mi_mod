@@ -1,6 +1,5 @@
 package com.nocodecrafter.mi_mod.client;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.nocodecrafter.mi_mod.MiModMod;
 import com.nocodecrafter.mi_mod.entity.DragonCrabEntity;
 import net.minecraft.client.model.HierarchicalModel;
@@ -51,15 +50,15 @@ public class DragonCrabModel extends HierarchicalModel<DragonCrabEntity> {
                 .addBox(-1.5F, -1.0F, 0.0F, 3.0F, 3.0F, 8.0F), PartPose.offset(0.0F, 17.0F, 5.0F));
         root.addOrReplaceChild("left_leg_front", CubeListBuilder.create().texOffs(0, 30)
                 .addBox(-1.0F, -1.0F, -1.0F, 2.0F, 9.0F, 2.0F), PartPose.offset(5.0F, 18.0F, -3.0F));
-        root.addOrReplaceChild("right_leg_front", CubeListBuilder.create().texOffs(8, 30)
+        root.addOrReplaceChild("right_leg_front", CubeListBuilder.create().texOffs(10, 30)
                 .addBox(-1.0F, -1.0F, -1.0F, 2.0F, 9.0F, 2.0F), PartPose.offset(-5.0F, 18.0F, -3.0F));
-        root.addOrReplaceChild("left_leg_back", CubeListBuilder.create().texOffs(16, 30)
+        root.addOrReplaceChild("left_leg_back", CubeListBuilder.create().texOffs(20, 30)
                 .addBox(-1.0F, -1.0F, -1.0F, 2.0F, 9.0F, 2.0F), PartPose.offset(5.0F, 18.0F, 3.0F));
-        root.addOrReplaceChild("right_leg_back", CubeListBuilder.create().texOffs(24, 30)
+        root.addOrReplaceChild("right_leg_back", CubeListBuilder.create().texOffs(30, 30)
                 .addBox(-1.0F, -1.0F, -1.0F, 2.0F, 9.0F, 2.0F), PartPose.offset(-5.0F, 18.0F, 3.0F));
-        root.addOrReplaceChild("left_claw", CubeListBuilder.create().texOffs(36, 30)
+        root.addOrReplaceChild("left_claw", CubeListBuilder.create().texOffs(42, 30)
                 .addBox(0.0F, -1.0F, -2.0F, 4.0F, 4.0F, 5.0F), PartPose.offset(5.0F, 19.0F, -5.0F));
-        root.addOrReplaceChild("right_claw", CubeListBuilder.create().texOffs(36, 30)
+        root.addOrReplaceChild("right_claw", CubeListBuilder.create().texOffs(42, 30)
                 .addBox(-4.0F, -1.0F, -2.0F, 4.0F, 4.0F, 5.0F), PartPose.offset(-5.0F, 19.0F, -5.0F));
         return LayerDefinition.create(mesh, 64, 64);
     }
@@ -76,18 +75,18 @@ public class DragonCrabModel extends HierarchicalModel<DragonCrabEntity> {
         float walk = Mth.cos(limbSwing * 0.8F) * 0.65F * limbSwingAmount;
         float swim = Mth.sin(ageInTicks * 0.45F) * (swimming ? 0.55F : 0.035F);
 
-        // Alternating crab gait on land.
+        // Alternating gait on land, with a wider paddling stroke in water.
         leftLegFront.zRot = swimming ? swim : walk;
         rightLegBack.zRot = swimming ? -swim : walk;
         rightLegFront.zRot = swimming ? -swim : -walk;
         leftLegBack.zRot = swimming ? swim : -walk;
 
-        // Tail and fins propel the creature underwater.
+        // Tail and dorsal fin propel the creature underwater.
         tail.yRot = Mth.sin(ageInTicks * (swimming ? 0.55F : 0.12F)) * (swimming ? 0.42F : 0.12F);
         dorsalFin.zRot = swimming ? Mth.sin(ageInTicks * 0.5F) * 0.12F : 0.0F;
         body.xRot = swimming ? Mth.sin(ageInTicks * 0.35F) * 0.045F : 0.0F;
 
-        // Idle claw movement, overridden by a forward snapping attack.
+        // Claws idle gently and snap forward during the synced attack animation.
         float idleClaw = Mth.sin(ageInTicks * 0.12F) * 0.06F;
         float attack = entity.getAttackAnimationTicks() > 0
                 ? Mth.sin((entity.getAttackAnimationTicks() / 10.0F) * Mth.PI) : 0.0F;
