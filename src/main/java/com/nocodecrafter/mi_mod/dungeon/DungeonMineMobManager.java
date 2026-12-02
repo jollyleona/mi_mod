@@ -1,18 +1,18 @@
 package com.nocodecrafter.mi_mod.dungeon;
 
-import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -44,20 +44,27 @@ public final class DungeonMineMobManager {
 
     private DungeonMineMobManager() {}
 
-    public static void init() {
-        LootTableEvents.MODIFY_DROPS.register((table, context, drops) -> {
-            var entity = context.getParamOrNull(LootContextParams.THIS_ENTITY);
-            if (!(entity instanceof Mob mob) || !isMineDungeonMob(mob)) return;
+    /**
+     * Replaces the vanilla loot table for the configured Mine mobs, but only in the
+     * dungeon dimension. Called by the LivingEntity loot mixin at the exact drop point.
+     *
+     * @return true when vanilla loot should be cancelled.
+     */
+    public static boolean replaceDungeonLoot(Mob mob) {
+        if (!isMineDungeonMob(mob)) return false;
+        if (!(mob.level() instanceof ServerLevel level)) return true;
 
-            // Replace vanilla drops only for the four configured mobs inside the dungeon dimension.
-            drops.clear();
-            for (MineDrop entry : MINE_DROPS) {
-                if (context.getRandom().nextDouble() * 100.0 >= entry.chancePercent()) continue;
-                int count = entry.minCount()
-                        + context.getRandom().nextInt(entry.maxCount() - entry.minCount() + 1);
-                drops.add(new ItemStack(entry.item(), count));
-            }
-        });
+        var random = mob.getRandom();
+        for (MineDrop entry : MINE_DROPS) {
+            if (random.nextDouble() * 100.0 >= entry.chancePercent()) continue;
+            int count = entry.minCount()
+                    + random.nextInt(entry.maxCount() - entry.minCount() + 1);
+            ItemEntity drop = new ItemEntity(level, mob.getX(), mob.getY(), mob.getZ(),
+                    new ItemStack(entry.item(), count));
+            drop.setDefaultPickUpDelay();
+            level.addFreshEntity(drop);
+        }
+        return true;
     }
 
     /**
@@ -117,7 +124,7 @@ public final class DungeonMineMobManager {
     }
 
     private static void applyArmor(Mob mob) {
-        // Do not allow default hand equipment to be carried over by naturally equipped spawns.
+        // Keep these dungeon variants free of the normal equipment rolled by vanilla spawns.
         mob.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         mob.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
 

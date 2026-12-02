@@ -44,7 +44,6 @@ public final class MobMechanics {
     private MobMechanics() {}
 
     public static void init() {
-        DungeonMineMobManager.init();
         ServerEntityEvents.ENTITY_LOAD.register(MobMechanics::onLoad);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             spawnExtras();

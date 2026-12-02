@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.nocodecrafter.mi_mod.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "LivingEntityLootMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
