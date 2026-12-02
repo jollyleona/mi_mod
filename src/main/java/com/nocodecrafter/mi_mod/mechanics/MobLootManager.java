@@ -18,6 +18,10 @@ import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.LootPool;
+import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.world.level.storage.loot.functions.SetItemCountFunction;
+import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 
@@ -39,22 +43,33 @@ public final class MobLootManager {
 
     public static void init() {
         load();
-        LootTableEvents.MODIFY_DROPS.register((table, context, drops) -> {
-            Entity entity = context.getParamOrNull(LootContextParams.THIS_ENTITY);
-            if (!(entity instanceof LivingEntity living)) return;
-            if (!table.is(living.getLootTable())) return;
-            String id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString();
-            List<Entry> entries = CUSTOM.get(id);
-            if (entries == null) return;
-            drops.clear();
+        LootTableEvents.REPLACE.register((key, original, source, registries) -> {
+            String mobId = findMobForLootTable(key);
+            if (mobId == null) return null;
+            List<Entry> entries = CUSTOM.get(mobId);
+            if (entries == null) return null;
+            LootTable.Builder replacement = LootTable.lootTable();
             for (Entry entry : entries) {
                 ResourceLocation itemId = ResourceLocation.tryParse(entry.item);
-                if (itemId == null) continue;
+                if (itemId == null || entry.count <= 0) continue;
                 var item = BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
-                if (item == null || entry.count <= 0) continue;
-                drops.add(new ItemStack(item, Math.min(100, entry.count)));
+                if (item == null) continue;
+                var lootItem = LootItem.lootTableItem(item);
+                if (entry.count != 1) {
+                    lootItem.apply(SetItemCountFunction.setCount(ConstantValue.exactly(entry.count)));
+                }
+                replacement.withPool(LootPool.lootPool().add(lootItem));
             }
+            return replacement.build();
         });
+    }
+
+    private static String findMobForLootTable(ResourceKey<LootTable> key) {
+        for (ResourceLocation entityId : BuiltInRegistries.ENTITY_TYPE.keySet()) {
+            EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.get(entityId);
+            if (type != null && key.equals(type.getDefaultLootTable())) return entityId.toString();
+        }
+        return null;
     }
 
     public static void openEditor(ServerPlayer admin, String mobId, EntityType<?> type) {
@@ -99,7 +114,7 @@ public final class MobLootManager {
         return result;
     }
 
-    private static void save(String mobId, SimpleContainer container) {
+    private static void save(String mobId, SimpleContainer container, Player player) {
         List<Entry> entries = new ArrayList<>();
         for (int i = 0; i < container.getContainerSize(); i++) {
             ItemStack stack = container.getItem(i);
@@ -108,6 +123,13 @@ public final class MobLootManager {
         }
         CUSTOM.put(mobId, entries);
         persist();
+        if (player instanceof ServerPlayer serverPlayer) {
+            var server = serverPlayer.serverLevel().getServer();
+            server.reloadResources(server.getPackRepository().getSelectedIds())
+                    .whenComplete((unused, error) -> {
+                        if (error != null) MiModMod.LOGGER.error("[mi_mod] Could not reload loot tables after editing {}: {}", mobId, error.toString());
+                    });
+        }
     }
 
     private static void load() {
@@ -160,7 +182,7 @@ public final class MobLootManager {
         @Override
         public void stopOpen(Player player) {
             super.stopOpen(player);
-            save(mobId, this);
+            save(mobId, this, player);
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     "Botín de " + mobId + " guardado (" + countItems() + " casillas ocupadas)."), true);
         }
