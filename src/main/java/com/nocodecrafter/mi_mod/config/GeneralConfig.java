@@ -46,7 +46,12 @@ public class GeneralConfig {
             new DungeonLootEntry("minecraft:cobweb", 1, 3, 75.0),
             new DungeonLootEntry("minecraft:coal", 1, 5, 35.0),
             new DungeonLootEntry("minecraft:bread", 1, 6, 45.0),
-            new DungeonLootEntry("minecraft:name_tag", 1, 1, 2.0)
+            new DungeonLootEntry("minecraft:name_tag", 1, 1, 2.0),
+            new DungeonLootEntry("minecraft:iron_nugget", 5, 16, 50.0),
+            new DungeonLootEntry("minecraft:spider_eye", 2, 3, 30.0),
+            new DungeonLootEntry("minecraft:experience_bottle", 1, 3, 15.0),
+            new DungeonLootEntry("minecraft:amethyst_shard", 1, 4, 15.0),
+            new DungeonLootEntry("minecraft:golden_carrot", 1, 2, 5.0)
     ));
     public List<DungeonLootEntry> dungeonMineChestLoot = new ArrayList<>(List.of(
             new DungeonLootEntry("minecraft:baked_potato", 4, 15, 80.0),
@@ -61,7 +66,12 @@ public class GeneralConfig {
             new DungeonLootEntry("minecraft:coal_block", 1, 2, 25.0),
             new DungeonLootEntry("minecraft:golden_apple", 1, 1, 15.0),
             new DungeonLootEntry("minecraft:name_tag", 1, 1, 5.0),
-            new DungeonLootEntry("minecraft:enchanted_golden_apple", 1, 1, 2.5)
+            new DungeonLootEntry("minecraft:enchanted_golden_apple", 1, 1, 2.5),
+            new DungeonLootEntry("minecraft:spider_eye", 2, 5, 30.0),
+            new DungeonLootEntry("minecraft:fermented_spider_eye", 1, 2, 5.0),
+            new DungeonLootEntry("minecraft:experience_bottle", 1, 5, 20.0),
+            new DungeonLootEntry("minecraft:amethyst_shard", 2, 8, 20.0),
+            new DungeonLootEntry("minecraft:golden_carrot", 3, 6, 7.5)
     ));
 
     /** One independently rolled entry in a dungeon container loot table. */
