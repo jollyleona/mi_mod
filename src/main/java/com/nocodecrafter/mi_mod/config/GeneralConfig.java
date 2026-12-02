@@ -34,6 +34,41 @@ public class GeneralConfig {
     public double dungeonMineDamageMultiplier = 1.0;
     public double dungeonMineSpeedMultiplier = 1.0;
     public int dungeonMineMobCount = 1;
+    /** Weighted random loot pool used to fill every chest/barrel copied from a mine mirror room. */
+    public List<DungeonLootEntry> dungeonMineLoot = new ArrayList<>(List.of(
+            new DungeonLootEntry("minecraft:coal", 3, 12, 12),
+            new DungeonLootEntry("minecraft:raw_iron", 2, 6, 10),
+            new DungeonLootEntry("minecraft:raw_copper", 3, 10, 10),
+            new DungeonLootEntry("minecraft:raw_gold", 1, 4, 6),
+            new DungeonLootEntry("minecraft:redstone", 2, 8, 8),
+            new DungeonLootEntry("minecraft:lapis_lazuli", 2, 6, 7),
+            new DungeonLootEntry("minecraft:iron_ingot", 1, 4, 7),
+            new DungeonLootEntry("minecraft:copper_ingot", 2, 6, 7),
+            new DungeonLootEntry("minecraft:gold_ingot", 1, 3, 4),
+            new DungeonLootEntry("minecraft:diamond", 1, 2, 2),
+            new DungeonLootEntry("minecraft:emerald", 1, 2, 2),
+            new DungeonLootEntry("minecraft:torch", 4, 16, 8),
+            new DungeonLootEntry("minecraft:bread", 1, 4, 6),
+            new DungeonLootEntry("minecraft:arrow", 4, 16, 5),
+            new DungeonLootEntry("minecraft:string", 2, 6, 4),
+            new DungeonLootEntry("minecraft:bone", 1, 5, 4)
+    ));
+
+    /** One weighted entry in a dungeon chest/barrel loot table. */
+    public static class DungeonLootEntry {
+        public String item = "minecraft:coal";
+        public int minCount = 1;
+        public int maxCount = 1;
+        public int weight = 1;
+
+        public DungeonLootEntry() {}
+        public DungeonLootEntry(String item, int minCount, int maxCount, int weight) {
+            this.item = item;
+            this.minCount = minCount;
+            this.maxCount = maxCount;
+            this.weight = weight;
+        }
+    }
 
 
     public static class MobEffectOverride {
