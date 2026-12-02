@@ -287,8 +287,12 @@ public final class DungeonManager {
                     BlockPos sourcePos = min.offset(x, y, z);
                     var state = mirror.getBlockState(sourcePos);
                     // The dungeon is dark by default, even when a template has decorative light sources.
-                    if (state.getLightEmission() > 0 || state.is(Blocks.GOLD_BLOCK) || state.is(Blocks.DIAMOND_BLOCK)) {
+                    if (state.getLightEmission() > 0) {
                         state = Blocks.AIR.defaultBlockState();
+                    } else if (state.is(Blocks.GOLD_BLOCK)) {
+                        state = Blocks.DEEPSLATE_TILES.defaultBlockState();
+                    } else if (state.is(Blocks.DIAMOND_BLOCK)) {
+                        state = Blocks.POLISHED_DEEPSLATE.defaultBlockState();
                     } else if (state.is(MiModMod.MINE_ORE_MARKER)) {
                         state = chooseDungeonMineOre();
                     }
@@ -408,81 +412,313 @@ public final class DungeonManager {
         }
     }
 
+    /** Version of the starter blueprints written into the mirror dimension. */
+    private static final int MIRROR_TEMPLATE_VERSION = 1;
+
     private static void buildMirrorTemplatesIfMissing(ServerLevel world) {
-        for (Room room : Room.values()) {
-            if (world.getBlockState(room.min).is(Blocks.GOLD_BLOCK)
-                    && world.getBlockState(room.max).is(Blocks.DIAMOND_BLOCK)) continue;
-            buildRoom(world, room);
+        Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("mi_mod/mirror_mines_templates.version");
+        int installedVersion = 0;
+        try {
+            if (Files.exists(versionFile)) {
+                installedVersion = Integer.parseInt(Files.readString(versionFile).trim());
+            }
+        } catch (Exception exception) {
+            MiModMod.LOGGER.warn("[mi_mod] could not read mirror template version; refreshing starter rooms", exception);
+        }
+
+        // First installation of these blueprints refreshes the old skeletal prototypes once.
+        // After the version marker is saved, future server starts leave all player edits untouched.
+        if (installedVersion < MIRROR_TEMPLATE_VERSION) {
+            MiModMod.LOGGER.info("[mi_mod] generating first editable Mine mirror rooms");
+            for (Room room : Room.values()) buildRoom(world, room);
+            try {
+                Files.createDirectories(versionFile.getParent());
+                Files.writeString(versionFile, Integer.toString(MIRROR_TEMPLATE_VERSION));
+            } catch (Exception exception) {
+                MiModMod.LOGGER.error("[mi_mod] could not persist mirror template version; rooms may be regenerated next start", exception);
+            }
         }
     }
 
     private static void buildRoom(ServerLevel world, Room room) {
         int minX = room.min.getX(), minY = room.min.getY(), minZ = room.min.getZ();
         int maxX = room.max.getX(), maxY = room.max.getY(), maxZ = room.max.getZ();
-        for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
-            for (int y = minY; y <= maxY; y++) world.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
-            world.setBlock(new BlockPos(x, minY, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
-            if (room != Room.CORRIDOR && (x == minX || x == maxX || z == minZ || z == maxZ))
-                for (int y = minY + 1; y < maxY; y++)
-                    world.setBlock(new BlockPos(x, y, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+
+        // Remove the previous floating title for this blueprint before rebuilding it.
+        AABB roomBox = new AABB(minX - 2, minY - 2, minZ - 2, maxX + 2, maxY + 5, maxZ + 2);
+        for (ArmorStand oldLabel : world.getEntitiesOfClass(ArmorStand.class, roomBox)) {
+            if (oldLabel.getCustomName() != null
+                    && oldLabel.getCustomName().getString().contains(room.display)) {
+                oldLabel.discard();
+            }
         }
+
+        buildTemplateShell(world, room);
         switch (room) {
-            case ORE -> {
-                Block[] ores = {Blocks.COAL_ORE, Blocks.IRON_ORE, Blocks.COPPER_ORE, Blocks.GOLD_ORE,
-                        Blocks.REDSTONE_ORE, Blocks.LAPIS_ORE, Blocks.DIAMOND_ORE};
-                for (int i = 0; i < 28; i++) {
-                    int x = minX + 1 + RANDOM.nextInt(13), z = minZ + 1 + RANDOM.nextInt(13);
-                    Block ore = ores[i % ores.length];
-                    world.setBlock(new BlockPos(x, minY + 1, z), ore.defaultBlockState(), 3);
-                }
-                for (int x = minX + 2; x < maxX; x += 4)
-                    world.setBlock(new BlockPos(x, minY + 5, minZ + 2), Blocks.CHAIN.defaultBlockState(), 3);
-            }
-            case ENEMY -> {
-                for (int x = minX + 2; x < maxX; x += 4)
-                    for (int z = minZ + 2; z < maxZ; z += 4)
-                        world.setBlock(new BlockPos(x, minY + 1, z), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(minX + 7, minY + 1, minZ + 7), Blocks.MOSSY_COBBLESTONE.defaultBlockState(), 3);
-            }
-            case PARKOUR -> {
-                for (int i = 0; i < 6; i++) {
-                    int x = minX + 2 + i * 2, z = minZ + 3 + (i % 2) * 6;
-                    int y = minY + 1 + (i % 3);
-                    for (int dx = 0; dx < 2; dx++) for (int dz = 0; dz < 2; dz++)
-                        world.setBlock(new BlockPos(x + dx, y, z + dz), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
-                }
-                for (int x = minX + 1; x < maxX; x++) world.setBlock(new BlockPos(x, minY + 1, minZ + 7), Blocks.LAVA.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(minX + 1, minY + 1, minZ + 7), Blocks.AIR.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(maxX - 1, minY + 1, minZ + 7), Blocks.AIR.defaultBlockState(), 3);
-            }
-            case CORRIDOR -> {
-                for (int x = minX; x <= maxX; x++) for (int z = minZ + 5; z <= minZ + 9; z++)
-                    for (int y = minY + 1; y < maxY; y++)
-                        if (x == minX || x == maxX || z == minZ + 5 || z == minZ + 9)
-                            world.setBlock(new BlockPos(x, y, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
-                for (int x = minX + 2; x < maxX; x += 4)
-                    world.setBlock(new BlockPos(x, minY + 4, minZ + 5), Blocks.CHAIN.defaultBlockState(), 3);
-            }
-            case CROSSROADS -> {
-                for (int y = minY + 1; y < maxY; y++) {
-                    for (int i = 0; i < 4; i++) {
-                        int x = minX + 6 + (i == 0 ? -6 : i == 1 ? 6 : 0);
-                        int z = minZ + 6 + (i == 2 ? -6 : i == 3 ? 6 : 0);
-                        world.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
-                    }
-                }
-                // Keep the crossing unlit; players may place their own lights in the actual dungeon.
-            }
+            case ORE -> buildOreRoom(world, room);
+            case ENEMY -> buildEnemyRoom(world, room);
+            case PARKOUR -> buildParkourRoom(world, room);
+            case CORRIDOR -> buildCorridorRoom(world, room);
+            case CROSSROADS -> buildCrossroadsRoom(world, room);
         }
-        world.setBlock(room.min, Blocks.GOLD_BLOCK.defaultBlockState(), 3);
-        world.setBlock(room.max, Blocks.DIAMOND_BLOCK.defaultBlockState(), 3);
+
+        markTemplateBounds(world, room);
         ArmorStand label = new ArmorStand(EntityType.ARMOR_STAND, world);
-        label.setPos((minX + maxX) / 2.0 + 0.5, maxY + 1.2, (minZ + maxZ) / 2.0 + 0.5);
+        label.setPos((minX + maxX) / 2.0 + 0.5, minY + 4.5, (minZ + maxZ) / 2.0 + 0.5);
         label.setInvisible(true);
         label.setNoGravity(true);
         label.setCustomNameVisible(true);
-        label.setCustomName(Component.literal(room.display + " · límites: oro → diamante").withStyle(ChatFormatting.YELLOW));
+        label.setCustomName(Component.literal(room.display + " · PLANTILLA EDITABLE")
+                .withStyle(ChatFormatting.GOLD));
         world.addFreshEntity(label);
+    }
+
+    /** Creates a sealed 15×7×15 chamber with four wide, matching exits. */
+    private static void buildTemplateShell(ServerLevel world, Room room) {
+        int minX = room.min.getX(), minY = room.min.getY(), minZ = room.min.getZ();
+        int maxX = room.max.getX(), maxY = room.max.getY(), maxZ = room.max.getZ();
+
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                for (int y = minY; y <= maxY; y++)
+                    world.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x, minY, z), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x, maxY, z), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+            }
+        }
+
+        for (int y = minY + 1; y < maxY; y++) {
+            for (int x = minX; x <= maxX; x++) {
+                world.setBlock(new BlockPos(x, y, minZ), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x, y, maxZ), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+            }
+            for (int z = minZ; z <= maxZ; z++) {
+                world.setBlock(new BlockPos(minX, y, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(maxX, y, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+            }
+        }
+
+        // All four sides have a 7-block-wide, 4-block-high doorway for the branching layout.
+        int centerX = minX + 7, centerZ = minZ + 7;
+        for (int offset = -3; offset <= 3; offset++) {
+            for (int y = minY + 1; y <= minY + 4; y++) {
+                world.setBlock(new BlockPos(centerX + offset, y, minZ), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(centerX + offset, y, maxZ), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(minX, y, centerZ + offset), Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(maxX, y, centerZ + offset), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+
+        // Thick arches make each route legible without narrowing the opening.
+        for (int side : new int[]{-4, 4}) {
+            for (int y = minY + 1; y <= minY + 4; y++) {
+                world.setBlock(new BlockPos(centerX + side, y, minZ), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(centerX + side, y, maxZ), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(minX, y, centerZ + side), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(maxX, y, centerZ + side), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+            }
+            for (int offset = -3; offset <= 3; offset++) {
+                world.setBlock(new BlockPos(centerX + offset, minY + 5, minZ), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(centerX + offset, minY + 5, maxZ), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(minX, minY + 5, centerZ + offset), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(maxX, minY + 5, centerZ + offset), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+            }
+        }
+
+        // Four reinforced corner supports.
+        for (int x : new int[]{minX + 1, maxX - 1}) {
+            for (int z : new int[]{minZ + 1, maxZ - 1}) {
+                for (int y = minY + 1; y <= maxY - 1; y++)
+                    world.setBlock(new BlockPos(x, y, z), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+            }
+        }
+    }
+
+    private static void markTemplateBounds(ServerLevel world, Room room) {
+        int minX = room.min.getX(), minY = room.min.getY(), minZ = room.min.getZ();
+        int maxX = room.max.getX(), maxZ = room.max.getZ();
+
+        // A bright outline sits one block outside the copied volume, so it remains visible in the mirror
+        // but is never copied into generated dungeon instances.
+        for (int x = minX - 1; x <= maxX + 1; x++) {
+            world.setBlock(new BlockPos(x, minY, minZ - 1), Blocks.YELLOW_STAINED_GLASS.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(x, minY, maxZ + 1), Blocks.YELLOW_STAINED_GLASS.defaultBlockState(), 3);
+        }
+        for (int z = minZ; z <= maxZ; z++) {
+            world.setBlock(new BlockPos(minX - 1, minY, z), Blocks.YELLOW_STAINED_GLASS.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(maxX + 1, minY, z), Blocks.YELLOW_STAINED_GLASS.defaultBlockState(), 3);
+        }
+
+        // Corner markers keep the exact copy origin and opposite corner obvious.
+        world.setBlock(room.min, Blocks.GOLD_BLOCK.defaultBlockState(), 3);
+        world.setBlock(room.max, Blocks.DIAMOND_BLOCK.defaultBlockState(), 3);
+    }
+
+    private static void buildOreRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+
+        // Timber-like mine supports and overhead braces.
+        for (int dz : new int[]{3, 7, 11}) {
+            for (int dx : new int[]{3, 11}) {
+                for (int dy = 1; dy <= 4; dy++)
+                    world.setBlock(new BlockPos(x + dx, y + dy, z + dz), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+            }
+            for (int dx = 3; dx <= 11; dx++)
+                world.setBlock(new BlockPos(x + dx, y + 4, z + dz), Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+        }
+
+        // Mena X markers are deliberately used instead of real ores: they convert randomly only
+        // when this room is copied into a playable dungeon.
+        int[][] veins = {
+                {2,1,1},{3,1,1},{2,2,1},{3,2,1},{11,1,1},{12,1,1},{11,2,1},{12,2,1},
+                {2,1,13},{3,1,13},{2,2,13},{3,2,13},{11,1,13},{12,1,13},{11,2,13},{12,2,13},
+                {1,1,2},{1,1,3},{1,2,2},{1,2,3},{1,1,11},{1,1,12},{1,2,11},{1,2,12},
+                {13,1,2},{13,1,3},{13,2,2},{13,2,3},{13,1,11},{13,1,12},{13,2,11},{13,2,12}
+        };
+        for (int[] vein : veins) {
+            world.setBlock(new BlockPos(x + vein[0], y + vein[1], z + vein[2]),
+                    MiModMod.MINE_ORE_MARKER.defaultBlockState(), 3);
+        }
+
+        // A clear central working lane gives room to move and lets the player add their own supports.
+        for (int dz = 4; dz <= 10; dz++)
+            world.setBlock(new BlockPos(x + 7, y + 1, z + dz), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + 7, y + 1, z + 7), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+    }
+
+    private static void buildEnemyRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+
+        // Low central fighting dais and scattered cover.
+        for (int dx = 5; dx <= 9; dx++)
+            for (int dz = 5; dz <= 9; dz++)
+                world.setBlock(new BlockPos(x + dx, y + 1, z + dz), Blocks.CRACKED_DEEPSLATE_BRICKS.defaultBlockState(), 3);
+        for (int[] p : new int[][]{{3,3},{11,3},{3,11},{11,11}}) {
+            for (int dy = 1; dy <= 3; dy++)
+                world.setBlock(new BlockPos(x + p[0], y + dy, z + p[1]), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+        }
+
+        // Alternating cover barricades leave several routes through the arena.
+        for (int dx = 4; dx <= 6; dx++)
+            world.setBlock(new BlockPos(x + dx, y + 1, z + 4), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+        for (int dx = 8; dx <= 10; dx++)
+            world.setBlock(new BlockPos(x + dx, y + 1, z + 10), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+        for (int dz = 5; dz <= 7; dz++)
+            world.setBlock(new BlockPos(x + 10, y + 1, z + dz), Blocks.DEEPSLATE_BRICK_WALL.defaultBlockState(), 3);
+
+        // A barred storage cage and cobwebbed corners create a mine-ruin atmosphere.
+        for (int dx = 2; dx <= 4; dx++) {
+            for (int dz = 2; dz <= 4; dz++) {
+                if (dx == 2 || dx == 4 || dz == 2 || dz == 4)
+                    for (int dy = 1; dy <= 3; dy++)
+                        world.setBlock(new BlockPos(x + dx, y + dy, z + dz), Blocks.IRON_BARS.defaultBlockState(), 3);
+            }
+        }
+        world.setBlock(new BlockPos(x + 3, y + 1, z + 2), Blocks.AIR.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + 2, y + 4, z + 2), Blocks.COBWEB.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + 12, y + 4, z + 2), Blocks.COBWEB.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + 2, y + 4, z + 12), Blocks.COBWEB.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + 12, y + 4, z + 12), Blocks.COBWEB.defaultBlockState(), 3);
+    }
+
+    private static void buildParkourRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+
+        // A contained lava basin makes failed jumps costly; the solid rim stops it escaping.
+        for (int dx = 2; dx <= 12; dx++) {
+            for (int dz = 2; dz <= 12; dz++)
+                world.setBlock(new BlockPos(x + dx, y, z + dz), Blocks.LAVA.defaultBlockState(), 3);
+        }
+
+        // West-to-east stepping route with alternating height and direction.
+        placeParkourPlatform(world, x + 2, y + 1, z + 6, Blocks.POLISHED_BLACKSTONE_BRICKS);
+        placeParkourPlatform(world, x + 4, y + 2, z + 3, Blocks.POLISHED_DEEPSLATE);
+        placeParkourPlatform(world, x + 6, y + 3, z + 8, Blocks.COBBLED_DEEPSLATE);
+        placeParkourPlatform(world, x + 8, y + 4, z + 4, Blocks.POLISHED_BLACKSTONE_BRICKS);
+        placeParkourPlatform(world, x + 10, y + 2, z + 9, Blocks.POLISHED_DEEPSLATE);
+        placeParkourPlatform(world, x + 12, y + 1, z + 6, Blocks.POLISHED_BLACKSTONE_BRICKS);
+
+        // A few suspended chains give the room vertical depth without lighting it.
+        for (int dx : new int[]{4, 7, 10})
+            for (int dy = 3; dy <= 5; dy++)
+                world.setBlock(new BlockPos(x + dx, y + dy, z + 7), Blocks.CHAIN.defaultBlockState(), 3);
+    }
+
+    private static void placeParkourPlatform(ServerLevel world, int x, int y, int z, Block material) {
+        for (int dx = 0; dx < 2; dx++)
+            for (int dz = 0; dz < 2; dz++)
+                world.setBlock(new BlockPos(x + dx, y, z + dz), material.defaultBlockState(), 3);
+    }
+
+    private static void buildCorridorRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+
+        // Central five-wide route with repeating mine supports.
+        for (int dx = 1; dx <= 13; dx++) {
+            for (int dz = 5; dz <= 9; dz++)
+                world.setBlock(new BlockPos(x + dx, y + 1, z + dz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+        }
+        for (int dx : new int[]{3, 7, 11}) {
+            for (int dz : new int[]{4, 10}) {
+                for (int dy = 1; dy <= 4; dy++)
+                    world.setBlock(new BlockPos(x + dx, y + dy, z + dz), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x + dx, y + 4, z + 7), Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+            }
+        }
+
+        // Shallow side niches make the corridor feel mined rather than perfectly rectangular.
+        for (int dx : new int[]{2, 6, 10, 12}) {
+            for (int dz : new int[]{2, 12}) {
+                world.setBlock(new BlockPos(x + dx, y + 1, z + dz), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x + dx, y + 2, z + dz), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+            }
+        }
+
+        // One camouflaged maintenance panel prototype: matching trapdoors are set flush with
+        // the side wall; the player can turn this into a proper hidden entrance or replace it.
+        world.setBlock(new BlockPos(x + 7, y + 2, z + 1), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + 7, y + 3, z + 1), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + 7, y + 2, z + 2), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+    }
+
+    private static void buildCrossroadsRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+
+        // Four clear branches meet at a raised central compass platform.
+        for (int dx = 5; dx <= 9; dx++)
+            for (int dz = 5; dz <= 9; dz++)
+                world.setBlock(new BlockPos(x + dx, y + 1, z + dz), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+        for (int dx = 6; dx <= 8; dx++)
+            for (int dz = 6; dz <= 8; dz++)
+                world.setBlock(new BlockPos(x + dx, y + 2, z + dz), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+
+        // Directional floor strips distinguish the four exits but leave them fully walkable.
+        Block[] pathBlocks = {Blocks.COBBLED_DEEPSLATE, Blocks.POLISHED_BASALT, Blocks.CRACKED_DEEPSLATE_BRICKS, Blocks.TUFF_BRICKS};
+        for (int direction = 0; direction < 4; direction++) {
+            for (int step = 1; step <= 5; step++) {
+                for (int width = -1; width <= 1; width++) {
+                    int px = x + 7 + (direction == 0 ? width : direction == 1 ? width : direction == 2 ? 0 : 0);
+                    int pz = z + 7 + (direction == 0 ? -step : direction == 1 ? step : direction == 2 ? 0 : 0);
+                    if (direction == 2) { px = x + 7 - step; pz = z + 7 + width; }
+                    if (direction == 3) { px = x + 7 + step; pz = z + 7 + width; }
+                    world.setBlock(new BlockPos(px, y + 1, pz),
+                            pathBlocks[direction].defaultBlockState(), 3);
+                }
+            }
+        }
+
+        // Heavy corner pillars and overhead beams define the hub silhouette.
+        for (int dx : new int[]{2, 12}) {
+            for (int dz : new int[]{2, 12}) {
+                for (int dy = 1; dy <= 4; dy++)
+                    world.setBlock(new BlockPos(x + dx, y + dy, z + dz), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+            }
+        }
+        for (int dx = 3; dx <= 11; dx++) {
+            world.setBlock(new BlockPos(x + dx, y + 5, z + 2), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(x + dx, y + 5, z + 12), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+        }
     }
 
     private enum Room {
@@ -501,7 +737,7 @@ public final class DungeonManager {
         ServerLevel mirror = player.getServer().getLevel(MIRROR_MINES);
         if (mirror == null) { player.displayClientMessage(Component.literal("No se ha encontrado la dimensión espejo de Minas."), false); return; }
         MIRROR_RETURNS.put(player.getUUID(), new ReturnPoint(player.serverLevel().dimension(), player.blockPosition(), player.getYRot(), player.getXRot()));
-        player.teleportTo(mirror, 8.5, 72, 8.5, Set.of(), player.getYRot(), player.getXRot());
+        player.teleportTo(mirror, 7.5, 65.0, 7.5, Set.of(), player.getYRot(), player.getXRot());
         player.displayClientMessage(Component.literal("Dimensión espejo: Minas. Oro = inicio de sala; diamante = final de sala.")
                 .withStyle(ChatFormatting.GOLD), false);
     }

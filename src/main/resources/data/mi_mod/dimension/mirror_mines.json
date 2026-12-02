@@ -1,5 +1,5 @@
 {
-  "type": "mi_mod:dungeons",
+  "type": "mi_mod:mirror_mines",
   "generator": {
     "type": "minecraft:flat",
     "settings": {
