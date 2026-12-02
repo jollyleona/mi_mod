@@ -108,9 +108,9 @@ public class DragonCrabEntity extends PathfinderMob {
     }
 
     @Override
-    public boolean doHurtTarget(ServerLevel level, Entity target) {
+    public boolean doHurtTarget(Entity target) {
         attackAnimationTicks = 10;
-        return super.doHurtTarget(level, target);
+        return super.doHurtTarget(target);
     }
 
     public int getAttackAnimationTicks() {
