@@ -10,7 +10,7 @@ public class LevelsFile {
     /** Migration marker for the first built-in special-creature unlocks. */
     public int creatureUnlocksVersion = 1;
     /** Version of the built-in Calma/Inicio stage preset. */
-    public int stageSettingsVersion = 1;
+    public int stageSettingsVersion = 2;
 
     public static LevelsFile defaults() {
         LevelsFile f = new LevelsFile();
