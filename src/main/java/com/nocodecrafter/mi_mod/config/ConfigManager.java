@@ -69,9 +69,7 @@ public final class ConfigManager {
         }
         boolean migrateCreatureUnlocks = lf.creatureUnlocksVersion < 1;
         boolean migrateStageSettings = lf.stageSettingsVersion < 1;
-        boolean migrateStageEquipment = false;
         if (migrateStageSettings) applyInitialStagePreset(lf);
-        if (migrateStageEquipment) applyInicioEquipment(lf);
         if (migrateStageSettings) {
             lf.stageSettingsVersion = 1;
             write(levelsPath, lf);
@@ -117,9 +115,7 @@ public final class ConfigManager {
             if (lf != null) {
                 boolean migrateCreatureUnlocks = lf.creatureUnlocksVersion < 1;
                 boolean migrateStageSettings = lf.stageSettingsVersion < 1;
-                boolean migrateStageEquipment = false;
                 if (migrateStageSettings) applyInitialStagePreset(lf);
-                if (migrateStageEquipment) applyInicioEquipment(lf);
                 if (migrateStageSettings) {
                     lf.stageSettingsVersion = 1;
                     write(wl, lf);
