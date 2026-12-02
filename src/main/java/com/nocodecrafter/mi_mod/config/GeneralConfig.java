@@ -27,6 +27,13 @@ public class GeneralConfig {
     public boolean dungeonRandomSpawnEnabled = true;
     public double dungeonRandomSpawnChancePercent = 5.0;
     public int dungeonMaxActive = 3;
+    /** If true, players are temporarily switched to Adventure inside dungeons. Default false preserves their entry game mode. */
+    public boolean dungeonForceAdventureMode = false;
+    /** Mine dungeon balance is independent of the overworld difficulty progression. */
+    public double dungeonMineHealthMultiplier = 1.0;
+    public double dungeonMineDamageMultiplier = 1.0;
+    public double dungeonMineSpeedMultiplier = 1.0;
+    public int dungeonMineMobCount = 1;
 
 
     public static class MobEffectOverride {
