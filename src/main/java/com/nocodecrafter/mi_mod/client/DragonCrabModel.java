@@ -44,7 +44,7 @@ public class DragonCrabModel extends HierarchicalModel<DragonCrabEntity> {
                 .addBox(-6.0F, -3.0F, -5.0F, 12.0F, 6.0F, 10.0F), PartPose.offset(0.0F, 17.0F, 0.0F));
         root.addOrReplaceChild("head", CubeListBuilder.create().texOffs(0, 18)
                 .addBox(-4.0F, -2.0F, -5.0F, 8.0F, 4.0F, 5.0F), PartPose.offset(0.0F, 17.0F, -5.0F));
-        root.addOrReplaceChild("dorsal_fin", CubeListBuilder.create().texOffs(36, 0)
+        root.addOrReplaceChild("dorsal_fin", CubeListBuilder.create().texOffs(48, 0)
                 .addBox(-1.0F, -5.0F, -2.0F, 2.0F, 5.0F, 5.0F), PartPose.offset(0.0F, 14.0F, 1.0F));
         root.addOrReplaceChild("tail", CubeListBuilder.create().texOffs(36, 18)
                 .addBox(-1.5F, -1.0F, 0.0F, 3.0F, 3.0F, 8.0F), PartPose.offset(0.0F, 17.0F, 5.0F));
