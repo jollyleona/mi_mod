@@ -4,7 +4,10 @@
   "package": "com.nocodecrafter.mi_mod.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "LivingEntityLootMixin"
+    "LivingEntityLootMixin",
+    "BlockItemPlacementMixin",
+    "ExplosionMixin",
+    "FireBlockMixin"
   ],
   "injectors": {
     "defaultRequire": 1

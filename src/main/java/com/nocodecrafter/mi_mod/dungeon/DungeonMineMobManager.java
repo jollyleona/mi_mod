@@ -115,12 +115,15 @@ public final class DungeonMineMobManager {
         return -1.0;
     }
 
-    private static boolean isMineDungeonMob(Mob mob) {
-        if (!mob.level().dimension().equals(DungeonManager.DUNGEONS)) return false;
+    public static boolean isAllowedDungeonMob(Mob mob) {
         return mob.getType() == EntityType.ZOMBIE
                 || mob.getType() == EntityType.SKELETON
                 || mob.getType() == EntityType.SPIDER
                 || mob.getType() == EntityType.CAVE_SPIDER;
+    }
+
+    private static boolean isMineDungeonMob(Mob mob) {
+        return mob.level().dimension().equals(DungeonManager.DUNGEONS) && isAllowedDungeonMob(mob);
     }
 
     private static void applyArmor(Mob mob) {

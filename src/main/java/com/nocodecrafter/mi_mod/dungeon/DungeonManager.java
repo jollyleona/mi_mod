@@ -56,6 +56,7 @@ public final class DungeonManager {
     private DungeonManager() {}
 
     public static void init() {
+        DungeonProtectionManager.init();
         ServerTickEvents.END_SERVER_TICK.register(DungeonManager::tick);
         ServerLifecycleEvents.SERVER_STARTED.register(DungeonManager::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPING.register(DungeonManager::saveInstances);
@@ -285,7 +286,8 @@ public final class DungeonManager {
                 for (int z = 0; z <= max.getZ() - min.getZ(); z++) {
                     BlockPos sourcePos = min.offset(x, y, z);
                     var state = mirror.getBlockState(sourcePos);
-                    if (state.is(Blocks.GOLD_BLOCK) || state.is(Blocks.DIAMOND_BLOCK)) {
+                    // The dungeon is dark by default, even when a template has decorative light sources.
+                    if (state.getLightEmission() > 0 || state.is(Blocks.GOLD_BLOCK) || state.is(Blocks.DIAMOND_BLOCK)) {
                         state = Blocks.AIR.defaultBlockState();
                     } else if (state.is(MiModMod.MINE_ORE_MARKER)) {
                         state = chooseDungeonMineOre();
@@ -469,8 +471,7 @@ public final class DungeonManager {
                         world.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
                     }
                 }
-                for (int i = 0; i < 4; i++) world.setBlock(new BlockPos(minX + 7, minY + 1, minZ + 7),
-                        Blocks.LANTERN.defaultBlockState(), 3);
+                // Keep the crossing unlit; players may place their own lights in the actual dungeon.
             }
         }
         world.setBlock(room.min, Blocks.GOLD_BLOCK.defaultBlockState(), 3);

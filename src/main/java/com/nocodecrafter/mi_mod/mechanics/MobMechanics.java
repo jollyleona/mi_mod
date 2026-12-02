@@ -61,6 +61,11 @@ public final class MobMechanics {
         if (!(entity instanceof Mob mob)) return;
         // The dungeon dimension has its own balance. Do not mix in overworld stages or overrides.
         if (level.dimension().equals(DungeonManager.DUNGEONS)) {
+            if (!DungeonMineMobManager.isAllowedDungeonMob(mob)) {
+                // All other mob types are rejected in the Mine dungeon, including command-spawned mobs.
+                mob.discard();
+                return;
+            }
             DungeonMineMobManager.apply(mob);
             return;
         }

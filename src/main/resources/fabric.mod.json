@@ -9,9 +9,6 @@
 	],
 	"license": "MIT",
 	"environment": "*",
-	"mixins": [
-		"mi_mod.mixins.json"
-	],
 	"entrypoints": {
 		"main": [
 			"com.nocodecrafter.mi_mod.MiModMod"
