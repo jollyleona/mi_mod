@@ -167,19 +167,26 @@ public final class DifficultyCommand {
                 .then(Commands.literal("edit")
                         .then(Commands.argument("mob", StringArgumentType.word())
                                 .suggests(mobSuggestions)
-                                .then(Commands.argument("attribute", StringArgumentType.word())
-                                        .suggests(attributeSuggestions)
-                                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
-                                                .executes(DifficultyCommand::editMobAttribute)))))
+                                .then(Commands.argument("changes", StringArgumentType.greedyString())
+                                        .executes(DifficultyCommand::editMobAttributes))))
                 .then(Commands.argument("mob", StringArgumentType.word())
                         .suggests(mobSuggestions)
                         .then(Commands.literal("loot")
                                 .executes(DifficultyCommand::openMobLoot))
                         .then(Commands.literal("edit")
-                                .then(Commands.argument("attribute", StringArgumentType.word())
-                                        .suggests(attributeSuggestions)
-                                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(-1024.0, 1024.0))
-                                                .executes(DifficultyCommand::editMobAttribute)))))
+                                .then(Commands.argument("changes", StringArgumentType.greedyString())
+                                        .executes(DifficultyCommand::editMobAttributes)))
+                        .then(Commands.literal("effect")
+                                .then(Commands.literal("clear")
+                                        .executes(DifficultyCommand::clearAllMobEffects))
+                                .then(Commands.argument("effect", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                BuiltInRegistries.MOB_EFFECT.keySet().stream().map(ResourceLocation::toString), builder))
+                                        .then(Commands.literal("clear")
+                                                .executes(DifficultyCommand::clearOneMobEffect))
+                                        .then(Commands.argument("level", IntegerArgumentType.integer(1, 256))
+                                                .then(Commands.argument("chance", DoubleArgumentType.doubleArg(0.0, 100.0))
+                                                        .executes(DifficultyCommand::setMobEffect))))))
                 .then(Commands.literal("reload")
                         .executes(DifficultyCommand::reloadAllMobs)
                         .then(Commands.argument("mob", StringArgumentType.word())
@@ -250,31 +257,102 @@ public final class DifficultyCommand {
         return 1;
     }
 
-    private static int editMobAttribute(CommandContext<CommandSourceStack> ctx) {
+    private static List<String> commandTokens(String raw) {
+        List<String> tokens = new java.util.ArrayList<>();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\\"([^\\\"]*)\\\"|(\\\\S+)").matcher(raw);
+        while (matcher.find()) tokens.add(matcher.group(1) != null ? matcher.group(1) : matcher.group(2));
+        return tokens;
+    }
+
+    private static int editMobAttributes(CommandContext<CommandSourceStack> ctx) {
         String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
-        if (id == null) {
-            ctx.getSource().sendFailure(Component.literal("ID de mob no válido."));
+        net.minecraft.world.entity.Mob mob = id == null ? null : createMob(ctx, id);
+        if (mob == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe un mob editable con ese ID."));
             return 0;
         }
-        var mob = createMob(ctx, id);
-        String rawAttribute = StringArgumentType.getString(ctx, "attribute");
-        ResourceLocation attributeId = ResourceLocation.tryParse(rawAttribute);
-        var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
-        if (mob == null || holder == null || mob.getAttribute(holder) == null) {
-            ctx.getSource().sendFailure(Component.literal("El mob no existe o no tiene ese atributo. Consulta /dm mob info " + id + "."));
+        List<String> tokens = commandTokens(StringArgumentType.getString(ctx, "changes"));
+        if (tokens.isEmpty() || tokens.size() % 2 != 0) {
+            ctx.getSource().sendFailure(Component.literal("Indica pares atributo/valor. Ejemplo: /dm mob " + id + " edit minecraft:generic.max_health 40 minecraft:generic.movement_speed 0.35"));
             return 0;
         }
-        double value = DoubleArgumentType.getDouble(ctx, "amount");
+        Map<String, Double> validated = new java.util.LinkedHashMap<>();
+        try {
+            for (int i = 0; i < tokens.size(); i += 2) {
+                ResourceLocation attributeId = ResourceLocation.tryParse(tokens.get(i));
+                var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
+                if (holder == null || mob.getAttribute(holder) == null) {
+                    ctx.getSource().sendFailure(Component.literal("El atributo '" + tokens.get(i) + "' no existe o no es compatible con " + id + ". No se ha guardado ningún cambio."));
+                    return 0;
+                }
+                double value = Double.parseDouble(tokens.get(i + 1));
+                if (!Double.isFinite(value)) throw new NumberFormatException();
+                validated.put(attributeId.toString(), value);
+            }
+        } catch (NumberFormatException ex) {
+            ctx.getSource().sendFailure(Component.literal("Todos los valores de atributos deben ser números válidos."));
+            return 0;
+        }
         ConfigManager.general().mobAttributeOverrides
                 .computeIfAbsent(id, ignored -> new java.util.LinkedHashMap<>())
-                .put(attributeId.toString(), value);
+                .putAll(validated);
         ConfigManager.saveGeneral();
-        double original = mob.getAttribute(holder).getBaseValue();
-        ok(ctx, "Atributo " + attributeId + " de " + id
-                + " · original: " + formatNumber(original)
-                + " · personalizado: " + formatNumber(value)
-                + " · cambio: " + (value >= original ? "+" : "") + formatNumber(value - original)
-                + ". Se aplicará a los mobs nuevos; usa /dm mob reload " + id + " para actualizar los cargados.");
+        int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
+        ok(ctx, "Guardados " + validated.size() + " atributo(s) para " + id + " y aplicados a " + updated + " mobs cargados.");
+        return validated.size();
+    }
+
+    private static int setMobEffect(CommandContext<CommandSourceStack> ctx) {
+        String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        String rawEffect = StringArgumentType.getString(ctx, "effect");
+        ResourceLocation effectId = ResourceLocation.tryParse(rawEffect);
+        if (mobId == null || createMob(ctx, mobId) == null || effectId == null
+                || BuiltInRegistries.MOB_EFFECT.getHolder(effectId).isEmpty()) {
+            ctx.getSource().sendFailure(Component.literal("El mob o el efecto indicado no existe."));
+            return 0;
+        }
+        int level = IntegerArgumentType.getInteger(ctx, "level");
+        double chance = DoubleArgumentType.getDouble(ctx, "chance");
+        GeneralConfig config = ConfigManager.general();
+        List<GeneralConfig.MobEffectOverride> effects = config.mobEffectOverrides
+                .computeIfAbsent(mobId, ignored -> new java.util.ArrayList<>());
+        effects.removeIf(entry -> entry != null && effectId.toString().equals(entry.effect));
+        effects.add(new GeneralConfig.MobEffectOverride(effectId.toString(), level - 1, chance));
+        ConfigManager.saveGeneral();
+        int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), mobId);
+        ok(ctx, "Efecto " + effectId + " configurado para " + mobId + ": nivel " + level
+                + ", probabilidad " + formatNumber(chance) + "%. Recargados " + updated + " mobs.");
+        return 1;
+    }
+
+    private static int clearOneMobEffect(CommandContext<CommandSourceStack> ctx) {
+        String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        ResourceLocation effectId = ResourceLocation.tryParse(StringArgumentType.getString(ctx, "effect"));
+        if (mobId == null || effectId == null) {
+            ctx.getSource().sendFailure(Component.literal("Mob o efecto no válido."));
+            return 0;
+        }
+        List<GeneralConfig.MobEffectOverride> effects = ConfigManager.general().mobEffectOverrides.get(mobId);
+        if (effects != null) {
+            effects.removeIf(entry -> entry != null && effectId.toString().equals(entry.effect));
+            if (effects.isEmpty()) ConfigManager.general().mobEffectOverrides.remove(mobId);
+        }
+        ConfigManager.saveGeneral();
+        int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), mobId);
+        ok(ctx, "El efecto " + effectId + " se ha eliminado de " + mobId + ". Recargados " + updated + " mobs.");
+        return 1;
+    }
+
+    private static int clearAllMobEffects(CommandContext<CommandSourceStack> ctx) {
+        String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (mobId == null || createMob(ctx, mobId) == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe un mob editable con ese ID."));
+            return 0;
+        }
+        ConfigManager.general().mobEffectOverrides.remove(mobId);
+        ConfigManager.saveGeneral();
+        int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), mobId);
+        ok(ctx, "Se han eliminado todos los efectos personalizados de " + mobId + ". Recargados " + updated + " mobs.");
         return 1;
     }
 
