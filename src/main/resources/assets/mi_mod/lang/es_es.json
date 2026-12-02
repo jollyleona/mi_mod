@@ -1,5 +1,8 @@
 {
   "key.mi_mod.config": "Abrir configuración de dificultad",
   "category.mi_mod": "Mi Mod",
-  "screen.mi_mod.config": "Configuración de dificultad de Mi Mod"
+  "screen.mi_mod.config": "Configuración de dificultad de Mi Mod",
+  "entity.mi_mod.dragon_crab": "Cangrejo Dragón",
+  "item.mi_mod.crab_shell": "Caparazón de cangrejo",
+  "item.mi_mod.dragon_crab_spawn_egg": "Generador de Cangrejo Dragón"
 }
