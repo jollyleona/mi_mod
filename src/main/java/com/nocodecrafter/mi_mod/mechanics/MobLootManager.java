@@ -132,6 +132,13 @@ public final class MobLootManager {
         }
     }
 
+    /** Removes the custom replacement so Minecraft uses the mob's untouched vanilla loot table. */
+    public static void reset(String mobId) {
+        if (CUSTOM.remove(mobId) == null) return;
+        persist();
+        // LootTableEvents.REPLACE reads CUSTOM dynamically; a resource reload is unnecessary.
+    }
+
     private static void load() {
         try {
             if (!Files.exists(FILE)) return;
