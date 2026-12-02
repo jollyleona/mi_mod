@@ -502,16 +502,27 @@ public final class DungeonManager {
             SavedInstance[] saved = GSON.fromJson(Files.readString(persistencePath), SavedInstance[].class);
             if (saved == null) return;
             for (SavedInstance s : saved) {
-                if (s.started) continue; // An occupied expedition is safely discarded after a server restart.
                 ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION,
                         net.minecraft.resources.ResourceLocation.parse(s.dimension));
                 Instance i = new Instance(UUID.fromString(s.id), dimension, new BlockPos(s.x,s.y,s.z),
                         s.slotX,s.slotZ,s.name,s.difficulty);
                 if (s.label != null && !s.label.isBlank()) i.labelUuid=UUID.fromString(s.label);
                 i.emptySinceGameTime=s.emptySinceGameTime;
+                i.started=s.started;
                 INSTANCES.put(i.id,i);
                 ServerLevel origin=server.getLevel(dimension);
                 if(origin!=null) placeGate(origin,i.origin,i.id);
+                if (i.started) {
+                    ServerLevel dungeon=server.getLevel(DUNGEONS);
+                    if (dungeon != null) {
+                        BlockPos exit = new BlockPos(i.x - 1, 69, i.z - 20);
+                        for (int dx = 0; dx < 2; dx++) for (int dy = 0; dy < 3; dy++) {
+                            BlockPos p = exit.offset(dx, dy, 0);
+                            dungeon.setBlock(p, MiModMod.DUNGEON_GATE.defaultBlockState(), 3);
+                            GATE_LINKS.put(key(dungeon, p), i.id);
+                        }
+                    }
+                }
                 nextSlot=Math.max(nextSlot, s.slotX/112+1);
             }
             saveInstances(server);
