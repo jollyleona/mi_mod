@@ -7,6 +7,7 @@ import com.nocodecrafter.mi_mod.config.LevelConfig;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -113,7 +114,7 @@ public final class MobMechanics {
             if (enchantmentId != null) {
                 BuiltInRegistries.ENCHANTMENT.getHolder(enchantmentId).ifPresent(holder -> {
                     ItemStack enchanted = EnchantmentHelper.enchantItem(mob.getRandom(), stack,
-                            modifier.enchantmentLevel, mob.level().registryAccess(), Optional.of(holder));
+                            modifier.enchantmentLevel, mob.level().registryAccess(), Optional.of(HolderSet.direct(holder)));
                     mob.setItemSlot(EquipmentSlot.MAINHAND, enchanted);
                 });
                 return;
