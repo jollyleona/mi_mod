@@ -10,6 +10,12 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -279,8 +285,65 @@ public final class DungeonManager {
                     BlockPos sourcePos = min.offset(x, y, z);
                     var state = mirror.getBlockState(sourcePos);
                     if (state.is(Blocks.GOLD_BLOCK) || state.is(Blocks.DIAMOND_BLOCK)) state = Blocks.AIR.defaultBlockState();
-                    target.setBlock(destination.offset(x, y, z), state, 3);
+                    BlockPos targetPos = destination.offset(x, y, z);
+                    target.setBlock(targetPos, state, 3);
+                    if (state.is(Blocks.CHEST) || state.is(Blocks.BARREL)) {
+                        populateDungeonContainer(target, targetPos);
+                    }
                 }
+    }
+
+    /**
+     * Containers copied from the editable mirror keep their location and block type,
+     * but receive a fresh random selection from the active dungeon's configured loot pool.
+     */
+    private static void populateDungeonContainer(ServerLevel world, BlockPos pos) {
+        var blockEntity = world.getBlockEntity(pos);
+        if (!(blockEntity instanceof Container container)) return;
+        var pool = ConfigManager.general().dungeonMineLoot;
+        if (pool == null || pool.isEmpty()) return;
+
+        int totalWeight = 0;
+        for (GeneralConfig.DungeonLootEntry entry : pool) {
+            if (entry == null || entry.item == null || entry.item.isBlank()) continue;
+            totalWeight += Math.max(0, entry.weight);
+        }
+        if (totalWeight <= 0) return;
+
+        container.clearContent();
+        int rolls = Math.min(container.getContainerSize(), 3 + RANDOM.nextInt(4));
+        Set<Integer> usedSlots = new HashSet<>();
+        for (int roll = 0; roll < rolls; roll++) {
+            GeneralConfig.DungeonLootEntry selected = chooseDungeonLoot(pool, totalWeight);
+            if (selected == null) continue;
+            Item item;
+            try {
+                item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(selected.item));
+            } catch (Exception ignored) {
+                continue;
+            }
+            if (item == Items.AIR) continue;
+            int min = Math.max(1, Math.min(selected.minCount, selected.maxCount));
+            int max = Math.max(min, Math.max(selected.minCount, selected.maxCount));
+            int count = min + RANDOM.nextInt(max - min + 1);
+            int slot = RANDOM.nextInt(container.getContainerSize());
+            for (int attempt = 0; usedSlots.contains(slot) && attempt < container.getContainerSize(); attempt++)
+                slot = (slot + 1) % container.getContainerSize();
+            usedSlots.add(slot);
+            container.setItem(slot, new ItemStack(item, Math.min(count, item.getDefaultMaxStackSize())));
+        }
+        container.setChanged();
+    }
+
+    private static GeneralConfig.DungeonLootEntry chooseDungeonLoot(
+            List<GeneralConfig.DungeonLootEntry> pool, int totalWeight) {
+        int roll = RANDOM.nextInt(totalWeight);
+        for (GeneralConfig.DungeonLootEntry entry : pool) {
+            if (entry == null || entry.item == null || entry.item.isBlank()) continue;
+            roll -= Math.max(0, entry.weight);
+            if (roll < 0) return entry;
+        }
+        return null;
     }
 
     private static void spawnMineEnemies(ServerLevel world, Instance in) {
