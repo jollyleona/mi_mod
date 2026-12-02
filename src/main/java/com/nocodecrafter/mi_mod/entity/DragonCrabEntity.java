@@ -5,7 +5,6 @@ import com.nocodecrafter.mi_mod.progression.ProgressionManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.MobType;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -63,11 +62,6 @@ public class DragonCrabEntity extends PathfinderMob {
     }
 
     @Override
-    public MobType getMobType() {
-        return MobType.WATER;
-    }
-
-    @Override
     public void tick() {
         super.tick();
         var speed = this.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -118,8 +112,8 @@ public class DragonCrabEntity extends PathfinderMob {
     }
 
     @Override
-    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
-        return super.hurtServer(level, source, amount * 0.25F);
+    public boolean hurt(DamageSource source, float amount) {
+        return super.hurt(source, amount * 0.25F);
     }
 
     @Override
