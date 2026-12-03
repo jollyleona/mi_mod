@@ -50,10 +50,12 @@ public final class DungeonManager {
     private static final Map<UUID, GameType> PREVIOUS_MODES = new HashMap<>();
     private static final Map<UUID, ReturnPoint> MIRROR_RETURNS = new HashMap<>();
     private static final Random RANDOM = new Random();
-    /** Mine tunnel: 7 blocks total, with 5 clear blocks and 4 blocks of headroom. */
+    /** Mine tunnel: 7 blocks total, with 5 clear blocks between the side walls. */
     private static final int TUNNEL_HALF_WIDTH = 3;
     private static final int TUNNEL_CLEAR_HALF_WIDTH = 2;
-    private static final int TUNNEL_CLEAR_HEIGHT = 4;
+    private static final int DEFAULT_DOORWAY_HEIGHT = 4;
+    private static final int MIN_DOORWAY_HEIGHT = 3;
+    private static final int MAX_TUNNEL_HEIGHT = 12;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static long tickCounter;
     private static int nextSlot;
@@ -535,12 +537,16 @@ public final class DungeonManager {
     private static final int GRID_WIDTH = 4;
     private static final int GRID_HEIGHT = 5;
 
-    private record RoomPlacement(BlockPos origin, int width, int height, int length, int doorwayOffset) {
+    private record DoorwayInfo(int bottomOffset, int clearHeight, BlockState frameState) {}
+
+    private record RoomPlacement(BlockPos origin, int width, int height, int length,
+                                 Map<RoomSide, DoorwayInfo> doorways) {
         BlockPos center() { return origin.offset(width / 2, 1, length / 2); }
         int minX() { return origin.getX(); }
         int maxX() { return origin.getX() + width - 1; }
         int minZ() { return origin.getZ(); }
         int maxZ() { return origin.getZ() + length - 1; }
+        DoorwayInfo doorway(RoomSide side) { return doorways.get(side); }
     }
 
     private record PlacedLayout(Map<Integer, RoomPlacement> placements,
@@ -560,9 +566,9 @@ public final class DungeonManager {
         List<MineFootprint> tunnels = new ArrayList<>();
         GeneralConfig.DungeonRoomPoolEntry rootTemplate = chosen.get(layout.startCell());
         if (rootTemplate == null) return null;
-        int rootDoorwayOffset = layout.doorwayOffsets().getOrDefault(layout.startCell(), 1);
+        Map<RoomSide, DoorwayInfo> rootDoorways = layout.doorways().getOrDefault(layout.startCell(), Map.of());
         RoomPlacement root = placementAt(centerX - roomWidth(rootTemplate) / 2,
-                centerZ - roomLength(rootTemplate) / 2, rootTemplate, rootDoorwayOffset);
+                centerZ - roomLength(rootTemplate) / 2, rootTemplate, rootDoorways);
         placements.put(layout.startCell(), root);
         rooms.add(root);
 
@@ -591,8 +597,9 @@ public final class DungeonManager {
                 }
                 default -> throw new IllegalStateException("Unknown room direction");
             }
-            int childDoorwayOffset = layout.doorwayOffsets().getOrDefault(edge.second(), 1);
-            RoomPlacement child = placementAt(childX, childZ, childTemplate, childDoorwayOffset);
+            Map<RoomSide, DoorwayInfo> childDoorways =
+                    layout.doorways().getOrDefault(edge.second(), Map.of());
+            RoomPlacement child = placementAt(childX, childZ, childTemplate, childDoorways);
             if (!insideMineBuildBounds(child, centerX, centerZ)) return null;
             for (RoomPlacement previous : rooms) {
                 if (roomsOverlapWithClearance(child, previous, 1)) return null;
@@ -629,19 +636,22 @@ public final class DungeonManager {
     }
 
     private static RoomPlacement placementAt(int x, int z, GeneralConfig.DungeonRoomPoolEntry template,
-                                              int doorwayOffset) {
-        // The lowest clear block in every doorway is fixed at Y=69, directly above the Y=68
-        // corridor floor. Moving the template origin instead of forcing its floor to Y=68
-        // lets the room extend both above and below the doorway frame.
-        int alignedOriginY = 69 - doorwayOffset;
-        return new RoomPlacement(new BlockPos(x, alignedOriginY, z), roomWidth(template),
-                template.maxY - template.minY + 1, roomLength(template), doorwayOffset);
+                                              Map<RoomSide, DoorwayInfo> doorways) {
+        // Translate the template's actual Mirror elevation into the dungeon. This lets rooms
+        // designed on different Mirror floors stay on those floors instead of forcing every
+        // doorway to one shared Y level. Corridors interpolate between their two door heights.
+        int translatedOriginY = 68 + (template.minY - 64);
+        return new RoomPlacement(new BlockPos(x, translatedOriginY, z), roomWidth(template),
+                template.maxY - template.minY + 1, roomLength(template), Map.copyOf(doorways));
     }
 
     private static boolean insideMineBuildBounds(RoomPlacement room, int centerX, int centerZ) {
         // clearArea reserves a 105×132 half-footprint around each instance slot.
+        int minY = room.origin().getY();
+        int maxY = minY + room.height() - 1;
         return room.minX() >= centerX - 100 && room.maxX() <= centerX + 100
-                && room.minZ() >= centerZ - 127 && room.maxZ() <= centerZ + 127;
+                && room.minZ() >= centerZ - 127 && room.maxZ() <= centerZ + 127
+                && minY >= -60 && maxY <= 315;
     }
 
     private static boolean roomsOverlapWithClearance(RoomPlacement a, RoomPlacement b, int clearance) {
@@ -743,7 +753,8 @@ public final class DungeonManager {
         in.exitGates.clear();
 
         List<GeneralConfig.DungeonRoomPoolEntry> selectable = getDungeonRoomPool().stream()
-                .filter(entry -> entry != null && entry.chancePercent > 0.0 && isValidRoomTemplate(entry))
+                .filter(entry -> entry != null && (entry.chancePercent > 0.0 || isSpawnTemplate(entry))
+                        && isValidRoomTemplate(entry))
                 .toList();
         if (selectable.isEmpty()) {
             MiModMod.LOGGER.error("[mi_mod] Mines room pool has no valid enabled templates (W 11-31, H 7-16, L 11-31)");
@@ -837,14 +848,7 @@ public final class DungeonManager {
             RoomPlacement second = placements.get(edge.second());
             if (first == null || second == null) continue;
             switch (edge.firstSide()) {
-                case EAST -> buildTunnelSegment(target, first.maxX(), first.center().getZ(),
-                        second.minX(), second.center().getZ());
-                case WEST -> buildTunnelSegment(target, first.minX(), first.center().getZ(),
-                        second.maxX(), second.center().getZ());
-                case SOUTH -> buildTunnelSegment(target, first.center().getX(), first.maxZ(),
-                        second.center().getX(), second.minZ());
-                case NORTH -> buildTunnelSegment(target, first.center().getX(), first.minZ(),
-                        second.center().getX(), second.maxZ());
+                default -> buildTunnelSegment(target, first, edge.firstSide(), second);
             }
         }
 
@@ -875,7 +879,7 @@ public final class DungeonManager {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
-                    for (int dy = room.doorwayOffset(); dy <= room.height() - 2; dy++) {
+                    for (int dy = 1; dy <= room.height() - 2; dy++) {
                         int x = room.width() / 2 + dx;
                         int z = room.length() / 2 + dz;
                         if (x < 1 || x >= room.width() - 1 || z < 1 || z >= room.length() - 1) continue;
@@ -922,62 +926,104 @@ public final class DungeonManager {
                         .orElse(pool.get(0)));
     }
 
+    private record DoorwayInfo(int bottomOffset, int clearHeight, BlockState frameState) {}
+
     private record RoomTemplateInfo(GeneralConfig.DungeonRoomPoolEntry entry,
-                                    Set<RoomSide> openings, int doorwayOffset) {}
+                                    Map<RoomSide, DoorwayInfo> doorways) {
+        Set<RoomSide> openings() { return doorways.keySet(); }
+    }
     private record RoomExpansion(int parent, int child, RoomSide side, List<RoomTemplateInfo> childTemplates) {}
     private record RoomLayout(List<Integer> cells, int startCell,
                                Map<Integer, GeneralConfig.DungeonRoomPoolEntry> templates,
                                Map<Integer, Set<RoomSide>> openings,
-                               Map<Integer, Integer> doorwayOffsets,
+                               Map<Integer, Map<RoomSide, DoorwayInfo>> doorways,
                                List<RoomEdge> connections) {}
 
-    /** Detects real doorways of any vertical offset inside the Mx/Mn volume. */
+    /** Detects each side's own door height, elevation and frame material inside its Mx/Mn volume. */
     private static RoomTemplateInfo detectTemplateInfo(ServerLevel mirror,
                                                         GeneralConfig.DungeonRoomPoolEntry entry) {
-        EnumMap<RoomSide, Integer> sideOffsets = new EnumMap<>(RoomSide.class);
+        EnumMap<RoomSide, DoorwayInfo> doorways = new EnumMap<>(RoomSide.class);
         int centerX = entry.minX + (entry.maxX - entry.minX + 1) / 2;
         int centerZ = entry.minZ + (entry.maxZ - entry.minZ + 1) / 2;
         int roomHeight = entry.maxY - entry.minY + 1;
 
         for (RoomSide side : RoomSide.values()) {
-            for (int doorwayOffset = 1; doorwayOffset <= roomHeight - TUNNEL_CLEAR_HEIGHT - 1;
-                 doorwayOffset++) {
-                boolean open = true;
-                for (int offset = -TUNNEL_CLEAR_HALF_WIDTH;
-                     offset <= TUNNEL_CLEAR_HALF_WIDTH && open; offset++) {
-                    for (int dy = doorwayOffset; dy < doorwayOffset + TUNNEL_CLEAR_HEIGHT; dy++) {
-                        BlockPos pos = switch (side) {
-                            case NORTH -> new BlockPos(centerX + offset, entry.minY + dy, entry.minZ);
-                            case SOUTH -> new BlockPos(centerX + offset, entry.minY + dy, entry.maxZ);
-                            case WEST -> new BlockPos(entry.minX, entry.minY + dy, centerZ + offset);
-                            case EAST -> new BlockPos(entry.maxX, entry.minY + dy, centerZ + offset);
-                        };
-                        if (!mirror.getBlockState(pos).getCollisionShape(mirror, pos).isEmpty()) {
-                            open = false;
-                            break;
-                        }
-                    }
+            for (int bottomOffset = 1; bottomOffset <= roomHeight - MIN_DOORWAY_HEIGHT - 1;
+                 bottomOffset++) {
+                if (!isDoorwayRowClear(mirror, entry, side, centerX, centerZ, bottomOffset)) continue;
+                // Do not mistake the middle of a tall opening for a second doorway.
+                if (bottomOffset > 1
+                        && isDoorwayRowClear(mirror, entry, side, centerX, centerZ, bottomOffset - 1)) continue;
+
+                int clearHeight = 0;
+                for (int yOffset = bottomOffset;
+                     yOffset <= roomHeight - 2 && clearHeight < MAX_TUNNEL_HEIGHT; yOffset++) {
+                    if (!isDoorwayRowClear(mirror, entry, side, centerX, centerZ, yOffset)) break;
+                    clearHeight++;
                 }
-                if (open) {
-                    sideOffsets.put(side, doorwayOffset);
-                    break;
-                }
+                if (clearHeight < MIN_DOORWAY_HEIGHT) continue;
+
+                BlockState frame = sampleDoorFrameBlock(mirror, entry, side,
+                        centerX, centerZ, bottomOffset, clearHeight);
+                doorways.put(side, new DoorwayInfo(bottomOffset, clearHeight, frame));
+                break;
             }
         }
+        return new RoomTemplateInfo(entry, Map.copyOf(doorways));
+    }
 
-        // If a template has several doorways at different heights, use the level shared by
-        // the greatest number. Frames on other levels are not used for connections.
-        Map<Integer, Integer> frequency = new TreeMap<>();
-        for (int offset : sideOffsets.values()) frequency.merge(offset, 1, Integer::sum);
-        int commonOffset = frequency.entrySet().stream()
-                .max(Map.Entry.<Integer, Integer>comparingByValue()
-                        .thenComparing(entryValue -> -entryValue.getKey()))
-                .map(Map.Entry::getKey).orElse(1);
-        EnumSet<RoomSide> openings = EnumSet.noneOf(RoomSide.class);
-        sideOffsets.forEach((side, offset) -> {
-            if (offset == commonOffset) openings.add(side);
-        });
-        return new RoomTemplateInfo(entry, Set.copyOf(openings), commonOffset);
+    private static boolean isDoorwayRowClear(ServerLevel world,
+                                             GeneralConfig.DungeonRoomPoolEntry entry,
+                                             RoomSide side, int centerX, int centerZ, int yOffset) {
+        for (int offset = -TUNNEL_CLEAR_HALF_WIDTH; offset <= TUNNEL_CLEAR_HALF_WIDTH; offset++) {
+            BlockPos pos = doorwayWallPosition(entry, side, centerX, centerZ, offset, yOffset);
+            BlockState state = world.getBlockState(pos);
+            if (!state.getCollisionShape(world, pos).isEmpty() || !state.getFluidState().isEmpty()) return false;
+        }
+        return true;
+    }
+
+    private static BlockPos doorwayWallPosition(GeneralConfig.DungeonRoomPoolEntry entry,
+                                                 RoomSide side, int centerX, int centerZ,
+                                                 int horizontalOffset, int yOffset) {
+        return switch (side) {
+            case NORTH -> new BlockPos(centerX + horizontalOffset, entry.minY + yOffset, entry.minZ);
+            case SOUTH -> new BlockPos(centerX + horizontalOffset, entry.minY + yOffset, entry.maxZ);
+            case WEST -> new BlockPos(entry.minX, entry.minY + yOffset, centerZ + horizontalOffset);
+            case EAST -> new BlockPos(entry.maxX, entry.minY + yOffset, centerZ + horizontalOffset);
+        };
+    }
+
+    private static BlockState sampleDoorFrameBlock(ServerLevel world,
+                                                    GeneralConfig.DungeonRoomPoolEntry entry,
+                                                    RoomSide side, int centerX, int centerZ,
+                                                    int bottomOffset, int clearHeight) {
+        Map<Block, Integer> counts = new HashMap<>();
+        // Door jambs: the two blocks immediately outside the five-block clear opening.
+        for (int y = bottomOffset; y < bottomOffset + clearHeight; y++) {
+            for (int offset : new int[]{-TUNNEL_HALF_WIDTH, TUNNEL_HALF_WIDTH}) {
+                BlockPos pos = doorwayWallPosition(entry, side, centerX, centerZ, offset, y);
+                addFrameCandidate(world, counts, world.getBlockState(pos), pos);
+            }
+        }
+        // Lintel: blocks immediately above the opening, including its centre.
+        int lintelY = bottomOffset + clearHeight;
+        for (int offset = -TUNNEL_CLEAR_HALF_WIDTH; offset <= TUNNEL_CLEAR_HALF_WIDTH; offset++) {
+            BlockPos pos = doorwayWallPosition(entry, side, centerX, centerZ, offset, lintelY);
+            addFrameCandidate(world, counts, world.getBlockState(pos), pos);
+        }
+        Block frameBlock = counts.entrySet().stream()
+                .max(Map.Entry.<Block, Integer>comparingByValue())
+                .map(Map.Entry::getKey).orElse(Blocks.DEEPSLATE_BRICKS);
+        return frameBlock.defaultBlockState();
+    }
+
+    private static void addFrameCandidate(ServerLevel world, Map<Block, Integer> counts,
+                                          BlockState state, BlockPos pos) {
+        if (state.getCollisionShape(world, pos).isEmpty() || !state.getFluidState().isEmpty()) return;
+        if (state.is(MiModMod.MX_MARKER) || state.is(MiModMod.MN_MARKER)
+                || state.is(MiModMod.MINE_ORE_MARKER)) return;
+        counts.merge(state.getBlock(), 1, Integer::sum);
     }
 
     private static int neighborForSide(int index, RoomSide side) {
@@ -1019,30 +1065,50 @@ public final class DungeonManager {
      * Grow a random connected topology. A room can only connect through its own Mirror doorway;
      * physical placement and corridor distances are computed independently afterwards.
      */
+    private static boolean isSpawnTemplate(GeneralConfig.DungeonRoomPoolEntry entry) {
+        return entry != null && ("spawn".equalsIgnoreCase(entry.id)
+                || "spawn".equalsIgnoreCase(entry.displayName));
+    }
+
     private static RoomLayout generateRoomLayout(int desiredCount,
             List<GeneralConfig.DungeonRoomPoolEntry> pool, ServerLevel mirror) {
-        List<RoomTemplateInfo> templates = pool.stream()
-                .filter(entry -> entry != null && entry.chancePercent > 0.0)
+        List<RoomTemplateInfo> detected = pool.stream()
+                .filter(entry -> entry != null && (entry.chancePercent > 0.0 || isSpawnTemplate(entry)))
                 .map(entry -> detectTemplateInfo(mirror, entry))
+                .toList();
+        RoomTemplateInfo spawnTemplate = detected.stream()
+                .filter(info -> isSpawnTemplate(info.entry()))
+                .findFirst().orElse(null);
+        if (spawnTemplate != null && spawnTemplate.openings().isEmpty())
+            throw new IllegalStateException("SPAWN room has no valid 5-wide doorway with at least 3 blocks of clearance");
+        List<RoomTemplateInfo> templates = detected.stream()
+                .filter(info -> !isSpawnTemplate(info.entry()))
                 .filter(info -> !info.openings().isEmpty())
                 .toList();
-        if (templates.isEmpty()) throw new IllegalStateException("No enabled Mine room template has an open doorway");
+        if (templates.isEmpty() && spawnTemplate == null)
+            throw new IllegalStateException("No enabled room template has an open doorway");
 
         List<Integer> centralCells = new ArrayList<>(List.of(5, 6, 9, 10));
         Collections.shuffle(centralCells, RANDOM);
         int startCell = centralCells.get(0);
-        List<RoomTemplateInfo> roots = templates.stream()
-                .filter(info -> info.openings().stream().filter(side -> neighborForSide(startCell, side) >= 0).count() >= 2)
-                .toList();
-        if (roots.isEmpty()) roots = templates.stream()
-                .filter(info -> info.openings().stream().anyMatch(side -> neighborForSide(startCell, side) >= 0))
-                .toList();
-        if (roots.isEmpty()) throw new IllegalStateException("No Mine room has an opening facing an available grid cell");
+        List<RoomTemplateInfo> roots;
+        if (spawnTemplate != null) {
+            // SPAWN is the sole entrance room in this expedition, regardless of its chancePercent.
+            roots = List.of(spawnTemplate);
+        } else {
+            roots = templates.stream()
+                    .filter(info -> info.openings().stream().filter(side -> neighborForSide(startCell, side) >= 0).count() >= 2)
+                    .toList();
+            if (roots.isEmpty()) roots = templates.stream()
+                    .filter(info -> info.openings().stream().anyMatch(side -> neighborForSide(startCell, side) >= 0))
+                    .toList();
+            if (roots.isEmpty()) throw new IllegalStateException("No room has an opening facing an available grid cell");
+        }
 
         List<Integer> cells = new ArrayList<>();
         Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosen = new HashMap<>();
         Map<Integer, Set<RoomSide>> openings = new HashMap<>();
-        Map<Integer, Integer> doorwayOffsets = new HashMap<>();
+        Map<Integer, Map<RoomSide, DoorwayInfo>> doorways = new HashMap<>();
         List<RoomEdge> connections = new ArrayList<>();
         Set<Integer> selected = new HashSet<>();
         RoomTemplateInfo root = chooseRoomByChance(roots);
@@ -1050,7 +1116,7 @@ public final class DungeonManager {
         selected.add(startCell);
         chosen.put(startCell, root.entry());
         openings.put(startCell, root.openings());
-        doorwayOffsets.put(startCell, root.doorwayOffset());
+        doorways.put(startCell, root.doorways());
 
         while (cells.size() < desiredCount) {
             List<RoomExpansion> frontier = new ArrayList<>();
@@ -1076,11 +1142,11 @@ public final class DungeonManager {
             selected.add(next.child());
             chosen.put(next.child(), template.entry());
             openings.put(next.child(), template.openings());
-            doorwayOffsets.put(next.child(), template.doorwayOffset());
+            doorways.put(next.child(), template.doorways());
             connections.add(new RoomEdge(next.parent(), next.child(), next.side()));
         }
 
-        return new RoomLayout(cells, startCell, chosen, openings, doorwayOffsets, connections);
+        return new RoomLayout(cells, startCell, chosen, openings, doorways, connections);
     }
 
 
@@ -1116,20 +1182,20 @@ public final class DungeonManager {
     }
 
     private static void setRoomDoorway(ServerLevel world, RoomPlacement room,
-                                       RoomSide side, boolean open) {
+                                       RoomSide side, boolean connected) {
         BlockPos origin = room.origin();
         int maxX = origin.getX() + room.width() - 1;
         int maxZ = origin.getZ() + room.length() - 1;
         int alongLength = (side == RoomSide.NORTH || side == RoomSide.SOUTH)
                 ? room.width() : room.length();
-        int doorwayStart = room.doorwayOffset();
+        DoorwayInfo doorway = room.doorway(side);
+        int doorwayStart = doorway == null ? -1 : doorway.bottomOffset();
+        int doorwayHeight = doorway == null ? 0 : doorway.clearHeight();
+        BlockState frameState = doorway == null ? Blocks.DEEPSLATE_BRICKS.defaultBlockState()
+                : doorway.frameState();
 
-        // Normalize the complete wall, not just the centre of the opening. This seals oversized
-        // custom-template doorways so no side gaps remain beside the narrower 7-block tunnel.
         for (int along = 0; along < alongLength; along++) {
             int offset = along - alongLength / 2;
-            // Include the top wall row: some room templates leave an air gap directly above
-            // their doorway lintel, which becomes visible when a corridor meets the frame.
             for (int dy = 1; dy <= room.height() - 1; dy++) {
                 BlockPos pos = switch (side) {
                     case NORTH -> new BlockPos(origin.getX() + along, origin.getY() + dy, origin.getZ());
@@ -1137,22 +1203,21 @@ public final class DungeonManager {
                     case WEST -> new BlockPos(origin.getX(), origin.getY() + dy, origin.getZ() + along);
                     case EAST -> new BlockPos(maxX, origin.getY() + dy, origin.getZ() + along);
                 };
-                boolean passage = open && Math.abs(offset) <= TUNNEL_CLEAR_HALF_WIDTH
-                        && dy >= doorwayStart && dy < doorwayStart + TUNNEL_CLEAR_HEIGHT;
+                boolean passage = connected && doorway != null
+                        && Math.abs(offset) <= TUNNEL_CLEAR_HALF_WIDTH
+                        && dy >= doorwayStart && dy < doorwayStart + doorwayHeight;
                 if (passage) {
                     world.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
                     continue;
                 }
 
-                // Keep solid frame decorations, but fill every empty/non-colliding cell above
-                // the passage all the way to the room's upper wall edge. The tunnel builder
-                // subsequently lays its matching solid roof over the doorway itself.
+                // Preserve existing frame decorations. Empty cells around a connected opening
+                // use that doorway's own material, so the corridor starts with a matching edge.
                 if (world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) {
-                    boolean tunnelCeiling = open
-                            && dy == doorwayStart + TUNNEL_CLEAR_HEIGHT
+                    boolean lintel = connected && doorway != null
+                            && dy == doorwayStart + doorwayHeight
                             && Math.abs(offset) <= TUNNEL_HALF_WIDTH;
-                    world.setBlock(pos, tunnelCeiling ? Blocks.DEEPSLATE_TILES.defaultBlockState()
-                            : Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                    world.setBlock(pos, lintel ? Blocks.DEEPSLATE_TILES.defaultBlockState() : frameState, 3);
                 }
             }
         }
@@ -1164,7 +1229,8 @@ public final class DungeonManager {
         int centerZ = origin.getZ() + room.length() / 2;
         int maxX = origin.getX() + room.width() - 1;
         int maxZ = origin.getZ() + room.length() - 1;
-        int doorwayY = origin.getY() + room.doorwayOffset();
+        DoorwayInfo doorway = room.doorway(side);
+        int doorwayY = origin.getY() + (doorway == null ? 1 : doorway.bottomOffset());
         return switch (side) {
             case NORTH -> new ExitGate(new BlockPos(centerX - 1, doorwayY, origin.getZ()), true);
             case SOUTH -> new ExitGate(new BlockPos(centerX - 1, doorwayY, maxZ), true);
@@ -1193,30 +1259,90 @@ public final class DungeonManager {
         }
     }
 
-    private static void buildTunnelSegment(ServerLevel world, int x1, int z1, int x2, int z2) {
+    private static void buildTunnelSegment(ServerLevel world, RoomPlacement from,
+                                            RoomSide side, RoomPlacement to) {
+        DoorwayInfo fromDoor = from.doorway(side);
+        DoorwayInfo toDoor = to.doorway(side.opposite());
+        if (fromDoor == null || toDoor == null) {
+            MiModMod.LOGGER.warn("[mi_mod] tunnel skipped because one connected room has no detected doorway: {} -> {}",
+                    side, side.opposite());
+            return;
+        }
+
+        int x1, z1, x2, z2;
+        switch (side) {
+            case EAST -> {
+                x1 = from.maxX(); z1 = from.center().getZ();
+                x2 = to.minX(); z2 = to.center().getZ();
+            }
+            case WEST -> {
+                x1 = from.minX(); z1 = from.center().getZ();
+                x2 = to.maxX(); z2 = to.center().getZ();
+            }
+            case SOUTH -> {
+                x1 = from.center().getX(); z1 = from.maxZ();
+                x2 = to.center().getX(); z2 = to.minZ();
+            }
+            case NORTH -> {
+                x1 = from.center().getX(); z1 = from.minZ();
+                x2 = to.center().getX(); z2 = to.maxZ();
+            }
+            default -> throw new IllegalStateException("Unknown tunnel direction");
+        }
         if (x1 != x2 && z1 != z2) return;
+
         int dx = Integer.compare(x2, x1), dz = Integer.compare(z2, z1);
         int length = Math.max(Math.abs(x2 - x1), Math.abs(z2 - z1));
+        if (length <= 0) return;
+
+        int startFloorY = from.origin().getY() + fromDoor.bottomOffset() - 1;
+        int endFloorY = to.origin().getY() + toDoor.bottomOffset() - 1;
+        BlockState startFrame = fromDoor.frameState();
+        BlockState endFrame = toDoor.frameState();
+
         for (int step = 0; step <= length; step++) {
+            double progress = (double) step / (double) length;
             int cx = x1 + dx * step, cz = z1 + dz * step;
+            int floorY = interpolateTunnelValue(startFloorY, endFloorY, progress);
+            int clearHeight = Math.max(MIN_DOORWAY_HEIGHT,
+                    interpolateTunnelValue(fromDoor.clearHeight(), toDoor.clearHeight(), progress));
+
             for (int width = -TUNNEL_HALF_WIDTH; width <= TUNNEL_HALF_WIDTH; width++) {
                 int px = cx + (dx == 0 ? width : 0);
                 int pz = cz + (dz == 0 ? width : 0);
-                world.setBlock(new BlockPos(px, 68, pz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
-                for (int h = 1; h <= TUNNEL_CLEAR_HEIGHT; h++) {
-                    BlockPos space = new BlockPos(px, 68 + h, pz);
-                    if (Math.abs(width) == TUNNEL_HALF_WIDTH)
-                        world.setBlock(space, Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
-                    else world.setBlock(space, Blocks.AIR.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(px, floorY, pz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+
+                for (int h = 1; h <= clearHeight; h++) {
+                    BlockPos space = new BlockPos(px, floorY + h, pz);
+                    if (Math.abs(width) == TUNNEL_HALF_WIDTH) {
+                        world.setBlock(space, blendFrameBlock(startFrame, endFrame, progress, space), 3);
+                    } else {
+                        world.setBlock(space, Blocks.AIR.defaultBlockState(), 3);
+                    }
                 }
-                // Two solid ceiling layers close the top of the corridor and the gaps
-                // that could remain directly above the room doorway frames.
-                world.setBlock(new BlockPos(px, 73, pz),
+
+                // A two-layer roof follows the gradual changes in both door height and floor level.
+                world.setBlock(new BlockPos(px, floorY + clearHeight + 1, pz),
                         Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(px, 74, pz),
+                world.setBlock(new BlockPos(px, floorY + clearHeight + 2, pz),
                         Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
             }
         }
+    }
+
+    private static int interpolateTunnelValue(int start, int end, double progress) {
+        return (int) Math.round(start + (end - start) * progress);
+    }
+
+    private static BlockState blendFrameBlock(BlockState start, BlockState end,
+                                               double progress, BlockPos position) {
+        if (start.getBlock() == end.getBlock() || progress <= 0.0) return start;
+        if (progress >= 1.0) return end;
+        long hash = (long) position.getX() * 341873128712L
+                ^ (long) position.getY() * 132897987541L
+                ^ (long) position.getZ() * 42317861L;
+        double sample = Math.floorMod(hash, 10_000L) / 10_000.0;
+        return sample < progress ? end : start;
     }
 
     private static void buildConnector(ServerLevel world, int x, int y, int z, boolean northSouth) {
@@ -1739,14 +1865,14 @@ public final class DungeonManager {
         }
         for (RoomSide side : room.openings) {
             for (int offset = -TUNNEL_CLEAR_HALF_WIDTH; offset <= TUNNEL_CLEAR_HALF_WIDTH; offset++)
-                for (int dy = 1; dy <= TUNNEL_CLEAR_HEIGHT; dy++)
+                for (int dy = 1; dy <= DEFAULT_DOORWAY_HEIGHT; dy++)
                     world.setBlock(doorwayPosition(room, side, offset, dy), Blocks.AIR.defaultBlockState(), 3);
             for (int sideOffset : new int[]{-TUNNEL_HALF_WIDTH, TUNNEL_HALF_WIDTH})
-                for (int dy = 1; dy <= TUNNEL_CLEAR_HEIGHT; dy++)
+                for (int dy = 1; dy <= DEFAULT_DOORWAY_HEIGHT; dy++)
                     world.setBlock(doorwayPosition(room, side, sideOffset, dy),
                             Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
             for (int offset = -TUNNEL_CLEAR_HALF_WIDTH; offset <= TUNNEL_CLEAR_HALF_WIDTH; offset++)
-                world.setBlock(doorwayPosition(room, side, offset, TUNNEL_CLEAR_HEIGHT + 1),
+                world.setBlock(doorwayPosition(room, side, offset, DEFAULT_DOORWAY_HEIGHT + 1),
                         Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
         }
         for (int x : new int[]{minX + 1, maxX - 1}) {
