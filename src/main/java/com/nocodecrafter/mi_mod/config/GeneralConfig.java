@@ -50,10 +50,12 @@ public class GeneralConfig {
     public Map<String, Integer> dungeonRoomCountMin = new LinkedHashMap<>(Map.of("mines", 12));
     public Map<String, Integer> dungeonRoomCountMax = new LinkedHashMap<>(Map.of("mines", 20));
     /** Per-dungeon open corridor length range between room walls (inclusive). */
-    public Map<String, Integer> dungeonCorridorLengthMin = new LinkedHashMap<>(Map.of("mines", 3));
-    public Map<String, Integer> dungeonCorridorLengthMax = new LinkedHashMap<>(Map.of("mines", 7));
+    public Map<String, Integer> dungeonCorridorLengthMin = new LinkedHashMap<>(Map.of("mines", 7));
+    public Map<String, Integer> dungeonCorridorLengthMax = new LinkedHashMap<>(Map.of("mines", 22));
     /** Weighted room-template pools, keyed by dungeon id (e.g. "mines"). */
     public java.util.Map<String, List<DungeonRoomPoolEntry>> dungeonRoomPools = new java.util.LinkedHashMap<>();
+    /** Weighted build templates for surface dungeon gates; entries are copied from the Mirror dimension. */
+    public List<DungeonGatePoolEntry> dungeonGatePools = new ArrayList<>();
     /** Independent per-item chance tables for mine barrels and chests. */
     public List<DungeonLootEntry> dungeonMineBarrelLoot = new ArrayList<>(List.of(
             new DungeonLootEntry("minecraft:baked_potato", 2, 8, 40.0),
@@ -141,6 +143,26 @@ public class GeneralConfig {
             this.minX=minX; this.minY=minY; this.minZ=minZ;
             this.maxX=maxX; this.maxY=maxY; this.maxZ=maxZ;
             this.weight=weight;
+        }
+    }
+
+    /** One independently editable portal-gate template copied from the Mirror dimension. */
+    public static class DungeonGatePoolEntry {
+        public String id = "";
+        public String displayName = "";
+        public int minX, minY, minZ, maxX, maxY, maxZ;
+        public double weight = 1.0;
+        /** Block registry ID whose positions act as the touch/teleport trigger in the copied gate. */
+        public String teleportBlock = "minecraft:sea_lantern";
+
+        public DungeonGatePoolEntry() {}
+        public DungeonGatePoolEntry(String id, String displayName,
+                                    int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                                    double weight, String teleportBlock) {
+            this.id=id; this.displayName=displayName;
+            this.minX=minX; this.minY=minY; this.minZ=minZ;
+            this.maxX=maxX; this.maxY=maxY; this.maxZ=maxZ;
+            this.weight=weight; this.teleportBlock=teleportBlock;
         }
     }
 

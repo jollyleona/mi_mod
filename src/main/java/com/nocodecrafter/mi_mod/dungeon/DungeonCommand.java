@@ -159,6 +159,49 @@ public final class DungeonCommand {
                                             return 0;
                                         }))));
 
+        var gatePool = Commands.literal("gate")
+                .executes(ctx -> {
+                    ctx.getSource().sendSuccess(() -> Component.literal(DungeonManager.gatePoolList())
+                            .withStyle(ChatFormatting.YELLOW), false);
+                    return 1;
+                })
+                .then(Commands.literal("add")
+                        .then(Commands.argument("gate_name", StringArgumentType.word())
+                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1000))
+                                        .then(Commands.argument("teleport_block", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                        net.minecraft.core.registries.BuiltInRegistries.BLOCK.keySet().stream()
+                                                                .map(net.minecraft.resources.ResourceLocation::toString), builder))
+                                                .executes(ctx -> {
+                                                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                                    String result = DungeonManager.addCurrentMirrorGate(player,
+                                                            StringArgumentType.getString(ctx, "gate_name"),
+                                                            DoubleArgumentType.getDouble(ctx, "weight"),
+                                                            StringArgumentType.getString(ctx, "teleport_block"));
+                                                    boolean ok = result.startsWith("OK:");
+                                                    sendResult(ctx.getSource(), result, ok);
+                                                    return ok ? 1 : 0;
+                                                })))))
+                .then(Commands.literal("remove")
+                        .executes(ctx -> {
+                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            String result = DungeonManager.removeCurrentMirrorGate(player);
+                            boolean ok = result.startsWith("OK:");
+                            sendResult(ctx.getSource(), result, ok);
+                            return ok ? 1 : 0;
+                        })
+                        .then(Commands.argument("gate_name", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        DungeonManager.gatePoolIds().stream()
+                                                .filter(id -> id.startsWith(builder.getRemainingLowerCase())), builder))
+                                .executes(ctx -> {
+                                    String result = DungeonManager.removeMirrorGate(
+                                            StringArgumentType.getString(ctx, "gate_name"));
+                                    boolean ok = result.startsWith("OK:");
+                                    sendResult(ctx.getSource(), result, ok);
+                                    return ok ? 1 : 0;
+                                })));
+
         var mirror = Commands.literal("mirror")
                 .executes(ctx -> {
                     if (!ctx.getSource().isPlayer()) {
@@ -184,7 +227,8 @@ public final class DungeonCommand {
                     DungeonManager.leaveMirror(ctx.getSource().getPlayerOrException());
                     return 1;
                 }))
-                .then(roomPool);
+                .then(roomPool)
+                .then(gatePool);
 
         var rooms = Commands.literal("rooms")
                 .executes(ctx -> {
@@ -219,15 +263,15 @@ public final class DungeonCommand {
                             .withStyle(ChatFormatting.AQUA), false);
                     return 1;
                 })
-                .then(Commands.argument("min", IntegerArgumentType.integer(2, 16))
-                        .then(Commands.argument("max", IntegerArgumentType.integer(2, 16))
+                .then(Commands.argument("min", IntegerArgumentType.integer(7, 22))
+                        .then(Commands.argument("max", IntegerArgumentType.integer(7, 22))
                                 .executes(ctx -> {
                                     String dungeonName = StringArgumentType.getString(ctx, "dungeon");
                                     int min = IntegerArgumentType.getInteger(ctx, "min");
                                     int max = IntegerArgumentType.getInteger(ctx, "max");
                                     if (!DungeonManager.setCorridorLengthRange(dungeonName, min, max)) {
                                         ctx.getSource().sendFailure(Component.literal(
-                                                "Rango inválido: entre 2 y 16 bloques y min no puede superar max."));
+                                                "Rango inválido: entre 7 y 22 bloques y min no puede superar max."));
                                         return 0;
                                     }
                                     ctx.getSource().sendSuccess(() -> Component.literal(

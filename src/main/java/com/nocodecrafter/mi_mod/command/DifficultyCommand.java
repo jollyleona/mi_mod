@@ -257,7 +257,7 @@ public final class DifficultyCommand {
                     }
                     case "power", "knockback" -> {
                         double parsed = Double.parseDouble(value);
-                        if (!Double.isFinite(parsed) || parsed < 0 || parsed > 10) throw new IllegalArgumentException();
+                        if (!Double.isFinite(parsed) || parsed < 0 || parsed > (key.equals("power") ? 20 : 10)) throw new IllegalArgumentException();
                         if (key.equals("power")) power = parsed; else knockback = parsed;
                     }
                     case "block_damage", "entity_damage", "fire" -> {
@@ -271,7 +271,7 @@ public final class DifficultyCommand {
                 }
             }
         } catch (RuntimeException ex) {
-            ctx.getSource().sendFailure(Component.literal("Parámetros válidos: height 5–128, distance 1–64, speed 0.05–3, radius 0–64, power/knockback 0–10; block_damage, entity_damage y fire: true/false."));
+            ctx.getSource().sendFailure(Component.literal("Parámetros válidos: height 5–128, distance 1–64, speed 0.05–3, radius 0–64, power 0–20, knockback 0–10; block_damage, entity_damage y fire: true/false."));
             return 0;
         }
 
@@ -727,7 +727,7 @@ public final class DifficultyCommand {
                     }
                     case "power", "knockback" -> {
                         double v = Double.parseDouble(raw);
-                        if (!Double.isFinite(v) || v < 0 || v > 10) throw new IllegalArgumentException();
+                        if (!Double.isFinite(v) || v < 0 || v > (key.equals("power") ? 20 : 10)) throw new IllegalArgumentException();
                         values.put(key, v);
                     }
                     case "block_damage", "entity_damage", "fire" -> {
@@ -737,7 +737,7 @@ public final class DifficultyCommand {
                 }
             }
         } catch (RuntimeException ex) {
-            ctx.getSource().sendFailure(Component.literal("Valor no válido. radius: 0–64, fuse: 1–120, power/knockback: 0–10 y los demás: true/false."));
+            ctx.getSource().sendFailure(Component.literal("Valor no válido. radius: 0–64, fuse: 1–120, power: 0–20, knockback: 0–10 y los demás: true/false."));
             return 0;
         }
         GeneralConfig.MobExplosionSettings s = mobExplosionSettings(mobId);
