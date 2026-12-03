@@ -59,6 +59,7 @@ public final class MobMechanics {
 
     private static void onLoad(Entity entity, ServerLevel level) {
         if (!(entity instanceof Mob mob)) return;
+        CreeperSettingsManager.apply(mob);
         // The dungeon dimension has its own balance. Do not mix in overworld stages or overrides.
         if (level.dimension().equals(DungeonManager.DUNGEONS)) {
             if (!DungeonMineMobManager.isAllowedDungeonMob(mob)) {

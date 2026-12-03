@@ -5,6 +5,8 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -14,6 +16,11 @@ import com.nocodecrafter.mi_mod.config.LevelConfig;
 import com.nocodecrafter.mi_mod.config.SpecialCreatureConfig;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import com.nocodecrafter.mi_mod.mechanics.MobLootManager;
+import com.nocodecrafter.mi_mod.mechanics.CreeperSettingsManager;
+import com.nocodecrafter.mi_mod.MiModMod;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.phys.Vec3;
 import com.nocodecrafter.mi_mod.mechanics.PlayerMechanics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -60,58 +67,138 @@ public final class DifficultyCommand {
                 .then(Commands.literal("hud").executes(DifficultyCommand::toggleHud)));
         d.register(Commands.literal("dm").requires(s -> s.hasPermission(2))
                 .then(stageCommand())
-                .then(mobsCommand())
                 .then(mobCommand())
                 .then(playerCommand())
-                .then(creatureCommand())
                 .then(scheduleCommand())
-                .then(Commands.literal("day")
-                    .then(Commands.literal("set").then(Commands.argument("day", LongArgumentType.longArg(0)).executes(ctx -> {
-                        long day = LongArgumentType.getLong(ctx, "day"); ProgressionManager.setDay(ctx.getSource().getServer(), day);
-                        ok(ctx, "Progression day set to " + day + "."); return 1;
-                    })))
-                    .then(Commands.literal("progress")
+                .then(meteoriteCommand())
+                .then(dayCommand())
+                .then(permadeathCommand()));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> dayCommand() {
+        return Commands.literal("day")
+                .then(Commands.literal("set").then(Commands.argument("day", LongArgumentType.longArg(0)).executes(ctx -> {
+                    long day = LongArgumentType.getLong(ctx, "day");
+                    ProgressionManager.setDay(ctx.getSource().getServer(), day);
+                    ok(ctx, "Progression day set to " + day + ".");
+                    return 1;
+                })))
+                .then(Commands.literal("progress")
                         .then(Commands.literal("add").then(Commands.argument("amount", LongArgumentType.longArg(0)).executes(ctx -> {
-                            long day = ProgressionManager.currentDay(ctx.getSource().getServer()) + LongArgumentType.getLong(ctx, "amount");
-                            ProgressionManager.setDay(ctx.getSource().getServer(), day); ok(ctx, "Current day: " + day + "."); return 1;
+                            long day = ProgressionManager.currentDay(ctx.getSource().getServer())
+                                    + LongArgumentType.getLong(ctx, "amount");
+                            ProgressionManager.setDay(ctx.getSource().getServer(), day);
+                            ok(ctx, "Current day: " + day + ".");
+                            return 1;
                         })))
                         .then(Commands.literal("remove").then(Commands.argument("amount", LongArgumentType.longArg(0)).executes(ctx -> {
-                            long day = Math.max(0, ProgressionManager.currentDay(ctx.getSource().getServer()) - LongArgumentType.getLong(ctx, "amount"));
-                            ProgressionManager.setDay(ctx.getSource().getServer(), day); ok(ctx, "Current day: " + day + "."); return 1;
+                            long day = Math.max(0, ProgressionManager.currentDay(ctx.getSource().getServer())
+                                    - LongArgumentType.getLong(ctx, "amount"));
+                            ProgressionManager.setDay(ctx.getSource().getServer(), day);
+                            ok(ctx, "Current day: " + day + ".");
+                            return 1;
                         }))))
-                    .then(Commands.literal("check").executes(ctx -> {
-                        ok(ctx, "Current progression day: " + ProgressionManager.currentDay(ctx.getSource().getServer()) + "."); return 1;
-                    })))
-                .then(Commands.literal("permadeath")
-                    .then(Commands.literal("on").executes(ctx -> setPermadeath(ctx, true)))
-                    .then(Commands.literal("off").executes(ctx -> setPermadeath(ctx, false)))
-                    .then(Commands.literal("lives").then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000)).executes(ctx -> {
-                        int n = IntegerArgumentType.getInteger(ctx, "amount"); ConfigManager.general().permadeath.livesPerPlayer = n;
-                        ConfigManager.saveGeneral(); ok(ctx, "Default lives per player: " + n + "."); return 1;
-                    })))
-                    .then(Commands.literal("mode").then(Commands.argument("mode", StringArgumentType.word())
+                .then(Commands.literal("check").executes(ctx -> {
+                    ok(ctx, "Current progression day: " + ProgressionManager.currentDay(ctx.getSource().getServer()) + ".");
+                    return 1;
+                }));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> permadeathCommand() {
+        return Commands.literal("permadeath")
+                .then(Commands.literal("on").executes(ctx -> setPermadeath(ctx, true)))
+                .then(Commands.literal("off").executes(ctx -> setPermadeath(ctx, false)))
+                .then(Commands.literal("lives").then(Commands.argument("amount", IntegerArgumentType.integer(1, 1000)).executes(ctx -> {
+                    int amount = IntegerArgumentType.getInteger(ctx, "amount");
+                    ConfigManager.general().permadeath.livesPerPlayer = amount;
+                    ConfigManager.saveGeneral();
+                    ok(ctx, "Default lives per player: " + amount + ".");
+                    return 1;
+                })))
+                .then(Commands.literal("mode").then(Commands.argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("SPECTATOR", "BAN"), builder))
                         .executes(ctx -> {
                             String mode = StringArgumentType.getString(ctx, "mode").toUpperCase(Locale.ROOT);
-                            if (!mode.equals("SPECTATOR") && !mode.equals("BAN")) { ctx.getSource().sendFailure(Component.literal("Valid modes: SPECTATOR, BAN")); return 0; }
-                            ConfigManager.general().permadeath.mode = mode; ConfigManager.saveGeneral(); ok(ctx, "Permadeath mode: " + mode + "."); return 1;
-                        }))))
-                .then(Commands.literal("life").then(Commands.argument("player", GameProfileArgument.gameProfile())
-                    .then(Commands.literal("revive").executes(ctx -> {
-                        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
-                        for (GameProfile gp : profiles) PermadeathManager.revive(ctx.getSource().getServer(), gp);
-                        ok(ctx, "Revived " + profiles.size() + " player(s)."); return profiles.size();
-                    }))
-                    .then(Commands.literal("set").then(Commands.argument("amount", IntegerArgumentType.integer(0, 1000)).executes(ctx -> {
-                        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player"); int n = IntegerArgumentType.getInteger(ctx, "amount");
-                        for (GameProfile gp : profiles) PermadeathManager.setLives(ctx.getSource().getServer(), gp, n);
-                        ok(ctx, "Set remaining lives to " + n + " for " + profiles.size() + " player(s)."); return profiles.size();
-                    })))
-                    .then(Commands.literal("add").then(Commands.argument("amount", IntegerArgumentType.integer(0, 1000)).executes(ctx -> {
-                        Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player"); int n = IntegerArgumentType.getInteger(ctx, "amount");
-                        for (GameProfile gp : profiles) PermadeathManager.addLives(ctx.getSource().getServer(), gp, n);
-                        ok(ctx, "Added lives for " + profiles.size() + " player(s)."); return profiles.size();
-                    }))))));
+                            if (!mode.equals("SPECTATOR") && !mode.equals("BAN")) {
+                                ctx.getSource().sendFailure(Component.literal("Valid modes: SPECTATOR, BAN"));
+                                return 0;
+                            }
+                            ConfigManager.general().permadeath.mode = mode;
+                            ConfigManager.saveGeneral();
+                            ok(ctx, "Permadeath mode: " + mode + ".");
+                            return 1;
+                        })))
+                .then(Commands.literal("live")
+                        .then(Commands.literal("edit")
+                                .then(Commands.argument("player", GameProfileArgument.gameProfile())
+                                        .then(Commands.literal("revive").executes(ctx -> {
+                                            Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+                                            for (GameProfile profile : profiles)
+                                                PermadeathManager.revive(ctx.getSource().getServer(), profile);
+                                            ok(ctx, "Revived " + profiles.size() + " player(s).");
+                                            return profiles.size();
+                                        }))
+                                        .then(Commands.literal("set").then(Commands.argument("amount", IntegerArgumentType.integer(0, 1000)).executes(ctx -> {
+                                            Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+                                            int amount = IntegerArgumentType.getInteger(ctx, "amount");
+                                            for (GameProfile profile : profiles)
+                                                PermadeathManager.setLives(ctx.getSource().getServer(), profile, amount);
+                                            ok(ctx, "Set remaining lives to " + amount + " for " + profiles.size() + " player(s).");
+                                            return profiles.size();
+                                        })))
+                                        .then(Commands.literal("add").then(Commands.argument("amount", IntegerArgumentType.integer(0, 1000)).executes(ctx -> {
+                                            Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "player");
+                                            int amount = IntegerArgumentType.getInteger(ctx, "amount");
+                                            for (GameProfile profile : profiles)
+                                                PermadeathManager.addLives(ctx.getSource().getServer(), profile, amount);
+                                            ok(ctx, "Added lives for " + profiles.size() + " player(s).");
+                                            return profiles.size();
+                                        }))))));
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> meteoriteCommand() {
+        return Commands.literal("meteorite")
+                .executes(ctx -> summonMeteorite(ctx, 4.0F))
+                .then(Commands.argument("power", FloatArgumentType.floatArg(1.0F, 12.0F))
+                        .executes(ctx -> summonMeteorite(ctx, FloatArgumentType.getFloat(ctx, "power"))));
+    }
+
+    private static int summonMeteorite(CommandContext<CommandSourceStack> ctx, float power) {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null) {
+            ctx.getSource().sendFailure(Component.literal("Ejecuta este comando desde un jugador."));
+            return 0;
+        }
+        net.minecraft.server.level.ServerLevel world = player.serverLevel();
+        if (world.dimension().equals(com.nocodecrafter.mi_mod.dungeon.DungeonManager.DUNGEONS)
+                || world.dimension().equals(com.nocodecrafter.mi_mod.dungeon.DungeonManager.MIRROR_MINES)) {
+            ctx.getSource().sendFailure(Component.literal("Prueba el meteorito fuera de las dimensiones protegidas de Mines."));
+            return 0;
+        }
+        Vec3 look = player.getLookAngle();
+        net.minecraft.core.BlockPos spawnPos = net.minecraft.core.BlockPos.containing(
+                player.getX() + look.x * 8.0,
+                Math.min(world.getMaxBuildHeight() - 4.0, player.getY() + 28.0),
+                player.getZ() + look.z * 8.0);
+        if (!world.getBlockState(spawnPos).canBeReplaced()) {
+            ctx.getSource().sendFailure(Component.literal("No hay espacio libre para el meteorito. Aléjate de los bloques y vuelve a intentarlo."));
+            return 0;
+        }
+        net.minecraft.world.level.block.state.BlockState state = MiModMod.METEORITE_BLOCK.defaultBlockState();
+        world.setBlock(spawnPos, state, 3);
+        FallingBlockEntity falling = FallingBlockEntity.fall(world, spawnPos, state);
+        if (falling == null) {
+            world.setBlock(spawnPos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+            ctx.getSource().sendFailure(Component.literal("No se pudo crear el meteorito."));
+            return 0;
+        }
+        CompoundTag data = new CompoundTag();
+        data.putFloat("mi_mod_meteorite_power", Math.max(1.0F, Math.min(12.0F, power)));
+        falling.blockData = data;
+        falling.setDeltaMovement(0.0, -0.15, 0.0);
+        ok(ctx, "Meteorite Block convocado · potencia " + power
+                + ". La explosión destruye bloques según las reglas de TNT del mundo.");
+        return 1;
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> stageCommand() {
@@ -168,6 +255,12 @@ public final class DifficultyCommand {
                     return builder.buildFuture();
                 };
         return Commands.literal("mob")
+                .then(Commands.literal("ban")
+                        .executes(DifficultyCommand::listBannedMobSpawns)
+                        .then(Commands.argument("mob", StringArgumentType.word())
+                                .suggests(mobSuggestions)
+                                .then(Commands.argument("blocked", BoolArgumentType.bool())
+                                        .executes(DifficultyCommand::setMobSpawnBan))))
                 .then(Commands.argument("mob", StringArgumentType.word())
                         .suggests(mobSuggestions)
                         .then(Commands.literal("loot")
@@ -190,6 +283,11 @@ public final class DifficultyCommand {
                                                 })
                                                 .then(Commands.argument("percent", DoubleArgumentType.doubleArg(0.0, 100.0))
                                                         .executes(DifficultyCommand::setMobLootChance)))))
+                        .then(Commands.literal("explosion")
+                                .executes(DifficultyCommand::showCreeperExplosion)
+                                .then(Commands.argument("fuse", IntegerArgumentType.integer(1, 120))
+                                        .then(Commands.argument("radius", IntegerArgumentType.integer(1, 16))
+                                                .executes(DifficultyCommand::setCreeperExplosion))))
                         .then(Commands.literal("edit")
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
                                         .suggests((ctx, builder) -> {
@@ -214,9 +312,27 @@ public final class DifficultyCommand {
                                                     if (attribute != null)
                                                         tokenBuilder.suggest(candidate, Component.translatable(attribute.getDescriptionId()));
                                                 }
+                                                if (mobId.equals("minecraft:creeper")) {
+                                                    for (String special : List.of("fuse", "explosion_radius"))
+                                                        if (special.startsWith(attributePrefix))
+                                                            tokenBuilder.suggest(special, Component.literal("Ajuste especial del creeper"));
+                                                }
                                             } else if (sample != null && mobId != null && completed % 2 == 1
                                                     && completed > 0) {
                                                 String attributeToken = entered.get(completed - 1);
+                                                if (mobId.equals("minecraft:creeper")
+                                                        && (attributeToken.equalsIgnoreCase("fuse") || attributeToken.equalsIgnoreCase("fuse_ticks"))) {
+                                                    String suggestion = Integer.toString(ConfigManager.general().creeperFuseTicks);
+                                                    if (trailingSpace || suggestion.startsWith(entered.get(entered.size() - 1)))
+                                                        tokenBuilder.suggest(suggestion, Component.literal("Mecha actual (ticks)"));
+                                                } else if (mobId.equals("minecraft:creeper")
+                                                        && (attributeToken.equalsIgnoreCase("explosion_radius")
+                                                            || attributeToken.equalsIgnoreCase("explosion")
+                                                            || attributeToken.equalsIgnoreCase("blast_radius"))) {
+                                                    String suggestion = Integer.toString(ConfigManager.general().creeperExplosionRadius);
+                                                    if (trailingSpace || suggestion.startsWith(entered.get(entered.size() - 1)))
+                                                        tokenBuilder.suggest(suggestion, Component.literal("Radio actual"));
+                                                }
                                                 ResourceLocation attributeId = resolveMobAttribute(attributeToken);
                                                 var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
                                                 var instance = holder == null ? null : sample.getAttribute(holder);
@@ -272,6 +388,62 @@ public final class DifficultyCommand {
         return entity instanceof net.minecraft.world.entity.Mob mob ? mob : null;
     }
 
+    private static int listBannedMobSpawns(CommandContext<CommandSourceStack> ctx) {
+        List<String> blocked = ConfigManager.general().disabledMobSpawns;
+        if (blocked == null || blocked.isEmpty()) {
+            ok(ctx, "No hay mobs bloqueados. Usa /dm mob ban <mob> true para bloquear uno.");
+        } else {
+            ok(ctx, "Mobs bloqueados para generación natural: " + String.join(", ", blocked));
+        }
+        return 1;
+    }
+
+    private static int setMobSpawnBan(CommandContext<CommandSourceStack> ctx) {
+        String raw = StringArgumentType.getString(ctx, "mob");
+        ResourceLocation id = ResourceLocation.tryParse(raw);
+        if (id == null || BuiltInRegistries.ENTITY_TYPE.getOptional(id).isEmpty()) {
+            ctx.getSource().sendFailure(Component.literal("Mob desconocido: " + raw + ". Usa el autocompletado."));
+            return 0;
+        }
+        String canonical = id.toString();
+        boolean blocked = BoolArgumentType.getBool(ctx, "blocked");
+        List<String> list = ConfigManager.general().disabledMobSpawns;
+        if (list == null) {
+            list = new java.util.ArrayList<>();
+            ConfigManager.general().disabledMobSpawns = list;
+        }
+        list.removeIf(entry -> entry.equalsIgnoreCase(canonical));
+        if (blocked) list.add(canonical);
+        ConfigManager.saveGeneral();
+        ok(ctx, blocked ? canonical + " bloqueado para nuevos spawns naturales."
+                : canonical + " permitido para nuevos spawns naturales.");
+        return 1;
+    }
+
+    private static int showCreeperExplosion(CommandContext<CommandSourceStack> ctx) {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (!"minecraft:creeper".equals(id)) {
+            ctx.getSource().sendFailure(Component.literal("Solo puedes cambiar la explosión de minecraft:creeper."));
+            return 0;
+        }
+        ok(ctx, CreeperSettingsManager.describe());
+        return 1;
+    }
+
+    private static int setCreeperExplosion(CommandContext<CommandSourceStack> ctx) {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (!"minecraft:creeper".equals(id)) {
+            ctx.getSource().sendFailure(Component.literal("Solo puedes cambiar la explosión de minecraft:creeper."));
+            return 0;
+        }
+        int fuse = IntegerArgumentType.getInteger(ctx, "fuse");
+        int radius = IntegerArgumentType.getInteger(ctx, "radius");
+        CreeperSettingsManager.configure(fuse, radius);
+        int updated = CreeperSettingsManager.applyToLoaded(ctx.getSource().getServer());
+        ok(ctx, "Creeper: mecha " + fuse + " ticks, radio " + radius + ". Actualizados: " + updated + ".");
+        return 1;
+    }
+
     private static int mobInfo(CommandContext<CommandSourceStack> ctx) {
         String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
         if (id == null) {
@@ -292,7 +464,10 @@ public final class DifficultyCommand {
             if (instance == null) continue;
             double saved = ConfigManager.general().mobAttributeOverrides
                     .getOrDefault(id, java.util.Map.of()).getOrDefault(attributeId.toString(), instance.getBaseValue());
-            String line = attributeId + " · base: " + formatNumber(instance.getBaseValue())
+            String displayName = mobAttributeAliases().entrySet().stream()
+                    .filter(entry -> entry.getValue().equals(attributeId.toString()))
+                    .map(Map.Entry::getKey).findFirst().orElse(attributeId.toString());
+            String line = displayName + " (" + attributeId + ") · base: " + formatNumber(instance.getBaseValue())
                     + " · guardado: " + formatNumber(saved)
                     + " · efectivo en prueba: " + formatNumber(instance.getValue());
             ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GRAY), false);
@@ -341,6 +516,16 @@ public final class DifficultyCommand {
         aliases.put("luck", "minecraft:generic.luck");
         aliases.put("flying_speed", "minecraft:generic.flying_speed");
         aliases.put("jump", "minecraft:generic.jump_strength");
+        aliases.put("fall_damage", "minecraft:generic.fall_damage_multiplier");
+        aliases.put("gravity", "minecraft:generic.gravity");
+        aliases.put("absorption", "minecraft:generic.max_absorption");
+        aliases.put("movement_efficiency", "minecraft:generic.movement_efficiency");
+        aliases.put("oxygen", "minecraft:generic.oxygen_bonus");
+        aliases.put("safe_fall", "minecraft:generic.safe_fall_distance");
+        aliases.put("scale", "minecraft:generic.scale");
+        aliases.put("step_height", "minecraft:generic.step_height");
+        aliases.put("water_speed", "minecraft:generic.water_movement_efficiency");
+        aliases.put("reinforcements", "minecraft:zombie.spawn_reinforcements");
         return aliases;
     }
 
@@ -388,47 +573,77 @@ public final class DifficultyCommand {
         }
         List<String> tokens = commandTokens(StringArgumentType.getString(ctx, "changes"));
         java.util.Set<ResourceLocation> supported = supportedMobAttributes(mob);
+        boolean creeper = mob.getType() == EntityType.CREEPER;
         if (tokens.isEmpty() || tokens.size() % 2 != 0) {
-            ctx.getSource().sendFailure(Component.literal("Formato: atributo valor [atributo valor ...]. "
-                    + "Escribe /dm mob " + id + " edit y usa el autocompletado."));
+            ctx.getSource().sendFailure(Component.literal(
+                    "Formato: atributo valor [atributo valor ...]. Usa health, speed, detection, gravity, scale..."));
             return 0;
         }
-        if (tokens.size() / 2 > supported.size()) {
-            ctx.getSource().sendFailure(Component.literal("Este mob admite " + supported.size()
-                    + " atributos; has indicado demasiados pares."));
+        if (tokens.size() / 2 > supported.size() + (creeper ? 2 : 0)) {
+            ctx.getSource().sendFailure(Component.literal("Has indicado más atributos de los admitidos por " + id + "."));
             return 0;
         }
+
         Map<String, Double> validated = new java.util.LinkedHashMap<>();
         java.util.Set<ResourceLocation> seen = new java.util.HashSet<>();
+        boolean seenFuse = false, seenRadius = false;
+        int fuse = ConfigManager.general().creeperFuseTicks;
+        int radius = ConfigManager.general().creeperExplosionRadius;
         try {
             for (int i = 0; i < tokens.size(); i += 2) {
-                ResourceLocation attributeId = resolveMobAttribute(tokens.get(i));
+                String token = tokens.get(i).toLowerCase(Locale.ROOT);
+                double value = Double.parseDouble(tokens.get(i + 1));
+                if (!Double.isFinite(value)) throw new NumberFormatException();
+
+                if (creeper && (token.equals("fuse") || token.equals("fuse_ticks"))) {
+                    if (seenFuse || value != Math.rint(value) || value < 1 || value > 120) {
+                        ctx.getSource().sendFailure(Component.literal("fuse debe ser un entero de 1 a 120 y no repetirse."));
+                        return 0;
+                    }
+                    seenFuse = true;
+                    fuse = (int) value;
+                    continue;
+                }
+                if (creeper && (token.equals("explosion_radius") || token.equals("explosion") || token.equals("blast_radius"))) {
+                    if (seenRadius || value != Math.rint(value) || value < 1 || value > 16) {
+                        ctx.getSource().sendFailure(Component.literal("explosion_radius debe ser un entero de 1 a 16 y no repetirse."));
+                        return 0;
+                    }
+                    seenRadius = true;
+                    radius = (int) value;
+                    continue;
+                }
+
+                ResourceLocation attributeId = resolveMobAttribute(token);
                 if (attributeId == null || !supported.contains(attributeId)) {
-                    ctx.getSource().sendFailure(Component.literal("Atributo no compatible con " + id
-                            + ": " + tokens.get(i) + ". Revisa las sugerencias."));
+                    ctx.getSource().sendFailure(Component.literal("Atributo no compatible con " + id + ": " + token + "."));
                     return 0;
                 }
                 if (!seen.add(attributeId)) {
-                    ctx.getSource().sendFailure(Component.literal("No repitas el mismo atributo: "
-                            + tokens.get(i) + "."));
+                    ctx.getSource().sendFailure(Component.literal("No repitas el mismo atributo: " + token + "."));
                     return 0;
                 }
-                double value = Double.parseDouble(tokens.get(i + 1));
-                if (!Double.isFinite(value)) throw new NumberFormatException();
                 validated.put(attributeId.toString(), value);
             }
         } catch (NumberFormatException ex) {
             ctx.getSource().sendFailure(Component.literal("Valor no válido: usa números finitos."));
             return 0;
         }
+
         ConfigManager.general().mobAttributeOverrides
                 .computeIfAbsent(id, ignored -> new java.util.LinkedHashMap<>())
                 .putAll(validated);
         ConfigManager.saveGeneral();
         int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
-        ok(ctx, "Actualizados " + validated.size() + "/" + supported.size()
-                + " atributos compatibles de " + id + ". Aplicados a " + updated + " mobs cargados.");
-        return validated.size();
+        int creepersUpdated = 0;
+        if (creeper && (seenFuse || seenRadius)) {
+            CreeperSettingsManager.configure(fuse, radius);
+            creepersUpdated = CreeperSettingsManager.applyToLoaded(ctx.getSource().getServer());
+        }
+        ok(ctx, "Actualizados " + validated.size() + " atributos de " + id
+                + (seenFuse || seenRadius ? "; mecha " + fuse + " ticks; radio " + radius : "")
+                + ". Mobs recargados: " + Math.max(updated, creepersUpdated) + ".");
+        return validated.size() + (seenFuse ? 1 : 0) + (seenRadius ? 1 : 0);
     }
 
     private static int setMobLootChance(CommandContext<CommandSourceStack> ctx)
@@ -768,46 +983,139 @@ public final class DifficultyCommand {
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> scheduleCommand() {
         return Commands.literal("schedule")
-                .then(Commands.literal("list").executes(ctx -> {
-                    var schedules = ConfigManager.general().scheduledMobModifiers;
-                    if (schedules.isEmpty()) {
-                        ok(ctx, "No hay modificaciones programadas.");
-                    } else {
-                        for (var item : schedules) {
-                            String end = item.endDay < 0 ? "permanente" : "hasta el día " + item.endDay;
-                            ctx.getSource().sendSuccess(() -> Component.literal(
-                                    item.id + ": días " + item.startDay + "–" + end + " · mobs "
-                                    + String.join(",", item.mobs) + " · vida x" + item.healthMultiplier
-                                    + " daño x" + item.damageMultiplier + " velocidad x" + item.speedMultiplier
-                                    + " · efecto " + item.effect + " " + item.amplifier), false);
-                        }
-                    }
-                    return 1;
-                }))
+                .executes(DifficultyCommand::listSchedules)
+                .then(Commands.literal("list").executes(DifficultyCommand::listSchedules))
                 .then(Commands.literal("remove")
-                        .then(Commands.argument("id", StringArgumentType.word()).executes(ctx -> {
-                            String id = StringArgumentType.getString(ctx, "id");
-                            boolean removed = ConfigManager.general().scheduledMobModifiers.removeIf(m -> m.id.equalsIgnoreCase(id));
-                            if (!removed) {
-                                ctx.getSource().sendFailure(Component.literal("No existe una modificación con ese ID."));
-                                return 0;
-                            }
-                            ConfigManager.saveGeneral();
-                            MobMechanics.refreshScheduled(ctx.getSource().getServer(), ProgressionManager.currentDay(ctx.getSource().getServer()));
-                            ok(ctx, "Modificación programada eliminada: " + id);
-                            return 1;
-                        })))
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .executes(DifficultyCommand::removeScheduledMobModifier)))
                 .then(Commands.literal("add")
                         .then(Commands.argument("id", StringArgumentType.word())
-                        .then(Commands.argument("startDay", LongArgumentType.longArg(0))
-                        .then(Commands.argument("endDay", LongArgumentType.longArg(-1))
-                        .then(Commands.argument("mobs", StringArgumentType.word())
-                        .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
-                        .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
-                        .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
-                        .then(Commands.argument("effect", StringArgumentType.word())
-                        .then(Commands.argument("amplifier", IntegerArgumentType.integer(0, 10))
-                                .executes(DifficultyCommand::addScheduledMobModifier)))))))))));
+                                .then(Commands.argument("day", LongArgumentType.longArg(0))
+                                        .then(Commands.argument("mobs", StringArgumentType.word())
+                                                .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
+                                                        .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
+                                                                .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
+                                                                        .executes(ctx -> addScheduledCompact(ctx, false, false))))))))
+                .then(Commands.literal("until")
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .then(Commands.argument("start", LongArgumentType.longArg(0))
+                                        .then(Commands.argument("end", LongArgumentType.longArg(0))
+                                                .then(Commands.argument("mobs", StringArgumentType.word())
+                                                        .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
+                                                                .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
+                                                                        .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
+                                                                                .executes(ctx -> addScheduledCompact(ctx, true, false)))))))))
+                .then(Commands.literal("effect")
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .then(Commands.argument("day", LongArgumentType.longArg(0))
+                                        .then(Commands.argument("mobs", StringArgumentType.word())
+                                                .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
+                                                        .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
+                                                                .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
+                                                                        .then(Commands.argument("effect", StringArgumentType.word())
+                                                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                                                        BuiltInRegistries.MOB_EFFECT.keySet().stream()
+                                                                                                .map(ResourceLocation::toString), builder))
+                                                                                .then(Commands.argument("level", IntegerArgumentType.integer(1, 11))
+                                                                                        .executes(ctx -> addScheduledCompact(ctx, false, true))))))))));
+    }
+
+    private static int listSchedules(CommandContext<CommandSourceStack> ctx) {
+        var schedules = ConfigManager.general().scheduledMobModifiers;
+        if (schedules == null || schedules.isEmpty()) {
+            ok(ctx, "No hay eventos programados. Ejemplo: /dm schedule add zombie_day_20 20 zombie 1.5 1.2 1.1");
+            return 1;
+        }
+        for (var item : schedules) {
+            String end = item.endDay < 0 ? "permanente" : "hasta día " + item.endDay;
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                    item.id + " · días " + item.startDay + "–" + end + " · mobs "
+                            + String.join(",", item.mobs) + " · vida x" + item.healthMultiplier
+                            + " · daño x" + item.damageMultiplier + " · velocidad x" + item.speedMultiplier
+                            + " · efecto " + item.effect + " " + (item.amplifier + 1)), false);
+        }
+        return schedules.size();
+    }
+
+    private static int removeScheduledMobModifier(CommandContext<CommandSourceStack> ctx) {
+        String id = StringArgumentType.getString(ctx, "id");
+        boolean removed = ConfigManager.general().scheduledMobModifiers.removeIf(m -> m.id.equalsIgnoreCase(id));
+        if (!removed) {
+            ctx.getSource().sendFailure(Component.literal("No existe un evento programado con ID " + id + "."));
+            return 0;
+        }
+        ConfigManager.saveGeneral();
+        MobMechanics.refreshScheduled(ctx.getSource().getServer(),
+                ProgressionManager.currentDay(ctx.getSource().getServer()));
+        ok(ctx, "Evento programado eliminado: " + id + ".");
+        return 1;
+    }
+
+    private static int addScheduledCompact(CommandContext<CommandSourceStack> ctx,
+                                           boolean hasEnd, boolean hasEffect) {
+        String id = StringArgumentType.getString(ctx, "id");
+        long start = hasEnd ? LongArgumentType.getLong(ctx, "start") : LongArgumentType.getLong(ctx, "day");
+        long end = hasEnd ? LongArgumentType.getLong(ctx, "end") : -1;
+        String mobs = StringArgumentType.getString(ctx, "mobs");
+        double health = DoubleArgumentType.getDouble(ctx, "health");
+        double damage = DoubleArgumentType.getDouble(ctx, "damage");
+        double speed = DoubleArgumentType.getDouble(ctx, "speed");
+        String effect = hasEffect ? StringArgumentType.getString(ctx, "effect") : "none";
+        int amplifier = hasEffect ? IntegerArgumentType.getInteger(ctx, "level") - 1 : 0;
+        return saveScheduledModifier(ctx, id, start, end, mobs, health, damage, speed, effect, amplifier);
+    }
+
+    private static int saveScheduledModifier(CommandContext<CommandSourceStack> ctx, String id,
+                                             long start, long end, String rawMobs,
+                                             double health, double damage, double speed,
+                                             String effect, int amplifier) {
+        if (end != -1 && end < start) {
+            ctx.getSource().sendFailure(Component.literal("El día final debe ser -1 o igual/superior al inicial."));
+            return 0;
+        }
+        List<String> targets = parseIds(rawMobs);
+        if (targets.isEmpty()) {
+            ctx.getSource().sendFailure(Component.literal("Indica all o IDs separados por comas."));
+            return 0;
+        }
+        for (String target : targets) {
+            if (target.equals("all")) continue;
+            ResourceLocation key = ResourceLocation.tryParse(target);
+            if (key == null || BuiltInRegistries.ENTITY_TYPE.getOptional(key).isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("Mob desconocido: " + target));
+                return 0;
+            }
+        }
+        if (!effect.equalsIgnoreCase("none")) {
+            ResourceLocation effectId = ResourceLocation.tryParse(effect);
+            if (effectId == null || BuiltInRegistries.MOB_EFFECT.getOptional(effectId).isEmpty()) {
+                ctx.getSource().sendFailure(Component.literal("Efecto desconocido: " + effect));
+                return 0;
+            }
+        }
+        var config = ConfigManager.general();
+        if (config.scheduledMobModifiers.stream().anyMatch(m -> m.id.equalsIgnoreCase(id))) {
+            ctx.getSource().sendFailure(Component.literal("Ya existe el ID " + id + ". Elimínalo antes de crearlo de nuevo."));
+            return 0;
+        }
+        com.nocodecrafter.mi_mod.config.ScheduledMobModifier modifier =
+                new com.nocodecrafter.mi_mod.config.ScheduledMobModifier();
+        modifier.id = id;
+        modifier.mobs = targets;
+        modifier.startDay = start;
+        modifier.endDay = end;
+        modifier.healthMultiplier = health;
+        modifier.damageMultiplier = damage;
+        modifier.speedMultiplier = speed;
+        modifier.effect = effect;
+        modifier.amplifier = amplifier;
+        config.scheduledMobModifiers.add(modifier);
+        ConfigManager.saveGeneral();
+        MobMechanics.refreshScheduled(ctx.getSource().getServer(),
+                ProgressionManager.currentDay(ctx.getSource().getServer()));
+        ok(ctx, "Evento " + id + " guardado: día " + start + "–"
+                + (end < 0 ? "permanente" : end) + ", mobs " + String.join(",", targets) + ".");
+        return 1;
     }
 
     private static int addScheduledMobModifier(CommandContext<CommandSourceStack> ctx) {

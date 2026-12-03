@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "mi_mod:block/meteorite_block"
+    }
+  }
+}

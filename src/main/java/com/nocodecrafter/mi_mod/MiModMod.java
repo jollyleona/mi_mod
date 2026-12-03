@@ -4,6 +4,7 @@ import com.nocodecrafter.mi_mod.command.DifficultyCommand;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.entity.DragonCrabEntity;
 import com.nocodecrafter.mi_mod.dungeon.DungeonGateBlock;
+import com.nocodecrafter.mi_mod.dungeon.MeteoriteBlock;
 import com.nocodecrafter.mi_mod.dungeon.DungeonManager;
 import com.nocodecrafter.mi_mod.dungeon.MineOreMarkerBlock;
 import com.nocodecrafter.mi_mod.dungeon.DungeonCommand;
@@ -58,6 +59,14 @@ public class MiModMod implements ModInitializer {
             new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
     public static final Block DUNGEON_FRAME_GOLD = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame_gold"),
             new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
+    public static final Block DUNGEON_FRAME_ANDESITE = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame_andesite"),
+            new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
+    public static final Block DUNGEON_FRAME_COPPER = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame_copper"),
+            new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
+    public static final Block METEORITE_BLOCK = Registry.register(BuiltInRegistries.BLOCK, id("meteorite_block"),
+            new MeteoriteBlock(BlockBehaviour.Properties.of().strength(3.0F, 6.0F).requiresCorrectToolForDrops()));
+    public static final Item METEORITE_BLOCK_ITEM = Registry.register(BuiltInRegistries.ITEM, id("meteorite_block"),
+            new BlockItem(METEORITE_BLOCK, new Item.Properties()));
     public static final DungeonGateBlock DUNGEON_GATE = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_gate"),
             new DungeonGateBlock(BlockBehaviour.Properties.of().strength(-1.0F).noCollission().noOcclusion().lightLevel(state -> 12)));
     /** Creative-only marker used in mirror mine templates; converted when rooms are copied. */
@@ -78,7 +87,10 @@ public class MiModMod implements ModInitializer {
     public void onInitialize() {
         PayloadTypeRegistry.playS2C().register(StageEditorPayload.TYPE, StageEditorPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(MobSelectorPayload.TYPE, MobSelectorPayload.STREAM_CODEC);
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.NATURAL_BLOCKS).register(entries -> entries.accept(MINE_ORE_MARKER_ITEM));
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.NATURAL_BLOCKS).register(entries -> {
+            entries.accept(MINE_ORE_MARKER_ITEM);
+            entries.accept(METEORITE_BLOCK_ITEM);
+        });
         ConfigManager.loadGlobal();
         SpawnControlManager.init();
         DragonCrabManager.init();

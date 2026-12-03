@@ -38,7 +38,9 @@ public final class DungeonProtectionManager {
             if (state.is(MiModMod.DUNGEON_GATE)
                     || state.is(MiModMod.DUNGEON_FRAME)
                     || state.is(MiModMod.DUNGEON_FRAME_CAP)
-                    || state.is(MiModMod.DUNGEON_FRAME_GOLD)) return false;
+                    || state.is(MiModMod.DUNGEON_FRAME_GOLD)
+                    || state.is(MiModMod.DUNGEON_FRAME_ANDESITE)
+                    || state.is(MiModMod.DUNGEON_FRAME_COPPER)) return false;
             if (!level.dimension().equals(DungeonManager.DUNGEONS)) return true;
             if (isMineableOre(state)) return true;
             if (!(level instanceof ServerLevel serverLevel)) return false;

@@ -55,8 +55,10 @@ public final class DungeonMineMobManager {
         if (!(mob.level() instanceof ServerLevel level)) return true;
 
         var random = mob.getRandom();
+        double dropMultiplier = Math.max(0.0, Math.min(1.0,
+                com.nocodecrafter.mi_mod.config.ConfigManager.general().dungeonMineDropChanceMultiplier));
         for (MineDrop entry : MINE_DROPS) {
-            if (random.nextDouble() * 100.0 >= entry.chancePercent()) continue;
+            if (random.nextDouble() * 100.0 >= entry.chancePercent() * dropMultiplier) continue;
             int count = entry.minCount()
                     + random.nextInt(entry.maxCount() - entry.minCount() + 1);
             ItemEntity drop = new ItemEntity(level, mob.getX(), mob.getY(), mob.getZ(),
@@ -72,40 +74,51 @@ public final class DungeonMineMobManager {
      * The persistent scoreboard tag prevents reapplying multipliers when chunks reload.
      */
     public static void apply(Mob mob) {
-        if (!mob.level().dimension().equals(DungeonManager.DUNGEONS)
-                || mob.getTags().contains(APPLIED_TAG)) return;
+        if (!mob.level().dimension().equals(DungeonManager.DUNGEONS)) return;
+        var config = com.nocodecrafter.mi_mod.config.ConfigManager.general();
+        double speedMultiplier = Math.max(0.1, config.dungeonMineSpeedMultiplier);
+        AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null) speed.setBaseValue(mineMovementSpeed(mob) * speedMultiplier);
+        AttributeInstance followRange = mob.getAttribute(Attributes.FOLLOW_RANGE);
+        if (followRange != null) followRange.setBaseValue(mineFollowRange(mob));
 
+        if (mob.getTags().contains(APPLIED_TAG)) return;
         double baseHealth = baseHealth(mob);
         if (baseHealth <= 0.0) return;
-
         mob.addTag(APPLIED_TAG);
-        var config = com.nocodecrafter.mi_mod.config.ConfigManager.general();
+
         double healthMultiplier = Math.max(0.1, config.dungeonMineHealthMultiplier);
         double damageMultiplier = Math.max(0.1, config.dungeonMineDamageMultiplier);
-        double speedMultiplier = Math.max(0.1, config.dungeonMineSpeedMultiplier);
-
         AttributeInstance health = mob.getAttribute(Attributes.MAX_HEALTH);
         if (health != null) {
             double target = baseHealth * healthMultiplier;
             health.setBaseValue(target);
             mob.setHealth((float) target);
         }
-
         AttributeInstance damage = mob.getAttribute(Attributes.ATTACK_DAMAGE);
         if (damage != null) {
-            double targetDamage = mob.getType() == EntityType.CAVE_SPIDER
-                    ? 10.0 : damage.getBaseValue();
+            double targetDamage = mob.getType() == EntityType.CAVE_SPIDER ? 10.0 : damage.getBaseValue();
             damage.setBaseValue(targetDamage * damageMultiplier);
         }
+        if (mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.SKELETON) applyArmor(mob);
+        else if (mob.getType() == EntityType.SPIDER) applySpiderEffects(mob);
+    }
 
-        AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null) speed.setBaseValue(speed.getBaseValue() * speedMultiplier);
+    private static double mineMovementSpeed(Mob mob) {
+        if (mob.getType() == EntityType.ZOMBIE) return 0.18;
+        if (mob.getType() == EntityType.SKELETON) return 0.32;
+        if (mob.getType() == EntityType.CAVE_SPIDER) return 0.32;
+        if (mob.getType() == EntityType.SPIDER) return 0.28;
+        return mob.getAttribute(Attributes.MOVEMENT_SPEED) == null ? 0.1
+                : mob.getAttribute(Attributes.MOVEMENT_SPEED).getBaseValue();
+    }
 
-        if (mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.SKELETON) {
-            applyArmor(mob);
-        } else if (mob.getType() == EntityType.SPIDER) {
-            applySpiderEffects(mob);
-        }
+    private static double mineFollowRange(Mob mob) {
+        if (mob.getType() == EntityType.ZOMBIE) return 75.0;
+        if (mob.getType() == EntityType.SKELETON) return 12.0;
+        if (mob.getType() == EntityType.CAVE_SPIDER) return 25.0;
+        if (mob.getType() == EntityType.SPIDER) return 20.0;
+        return 16.0;
     }
 
     private static double baseHealth(Mob mob) {

@@ -263,12 +263,12 @@ public final class DungeonManager {
     }
 
     private static boolean hasGateSpace(ServerLevel world, BlockPos base) {
-        // Six solid floor blocks support a 6×5×3 volumetric mine entrance.
+        // Six solid foundation blocks and a clear 6×5×5 volume for the one-sided mine entrance.
         for (int dx = -2; dx <= 3; dx++)
             if (!world.getBlockState(base.offset(dx, -1, 0)).isSolid()) return false;
         for (int dx = -2; dx <= 3; dx++)
             for (int dy = 0; dy <= 4; dy++)
-                for (int dz = -1; dz <= 1; dz++)
+                for (int dz = -2; dz <= 2; dz++)
                     if (!world.getBlockState(base.offset(dx, dy, dz)).canBeReplaced()) return false;
         return true;
     }
@@ -290,7 +290,7 @@ public final class DungeonManager {
         placeGate(world, base, id);
         ArmorStand label = new ArmorStand(EntityType.ARMOR_STAND, world);
         // Center the name above the two-block-wide portal; a single block offset left it crooked.
-        label.setPos(base.getX() + 1.0, base.getY() + 3.55, base.getZ() + 0.5);
+        label.setPos(base.getX() + 1.0, base.getY() + 5.2, base.getZ() - 0.8);
         label.setInvisible(true);
         label.setNoGravity(true);
         label.setCustomNameVisible(true);
@@ -321,24 +321,34 @@ public final class DungeonManager {
 
     /** Distinctive abandoned-mine arch around the glowing entrance. */
     private static void placeGateFrame(ServerLevel world, BlockPos base) {
-        // Three-block-deep stone pillars and lintel create a real 3D mine entrance.
-        for (int dz = -1; dz <= 1; dz++) {
+        // Front-facing abandoned-mine entrance: deepslate, polished andesite and copper.
+        for (int dz = -2; dz <= 2; dz++) {
             for (int dy = 0; dy <= 3; dy++) {
                 for (int dx : new int[]{-2, -1, 2, 3}) {
-                    Block frame = (dy == 3 || dx == -2 || dx == 3)
-                            ? MiModMod.DUNGEON_FRAME_CAP : MiModMod.DUNGEON_FRAME;
+                    Block frame = (dx == -2 || dx == 3)
+                            ? MiModMod.DUNGEON_FRAME_ANDESITE : MiModMod.DUNGEON_FRAME;
+                    if (dy == 3) frame = MiModMod.DUNGEON_FRAME_CAP;
                     world.setBlock(base.offset(dx, dy, dz), frame.defaultBlockState(), 3);
                 }
             }
-            for (int dx = -2; dx <= 3; dx++)
-                world.setBlock(base.offset(dx, 3, dz), MiModMod.DUNGEON_FRAME_CAP.defaultBlockState(), 3);
-            for (int dx : new int[]{-1, 2})
-                world.setBlock(base.offset(dx, 0, dz), MiModMod.DUNGEON_FRAME_GOLD.defaultBlockState(), 3);
-            for (int dx = 0; dx <= 1; dx++)
-                world.setBlock(base.offset(dx, 4, dz), MiModMod.DUNGEON_FRAME_GOLD.defaultBlockState(), 3);
+            for (int dx = -2; dx <= 3; dx++) {
+                Block lintel = dz == -2 || dz == 2 ? MiModMod.DUNGEON_FRAME_ANDESITE : MiModMod.DUNGEON_FRAME_CAP;
+                world.setBlock(base.offset(dx, 4, dz), lintel.defaultBlockState(), 3);
+            }
         }
-        world.setBlock(base.offset(-1, 4, 0), MiModMod.DUNGEON_FRAME_GOLD.defaultBlockState(), 3);
-        world.setBlock(base.offset(2, 4, 0), MiModMod.DUNGEON_FRAME_GOLD.defaultBlockState(), 3);
+        for (int dx = -1; dx <= 2; dx++)
+            world.setBlock(base.offset(dx, 4, -2), MiModMod.DUNGEON_FRAME_COPPER.defaultBlockState(), 3);
+        world.setBlock(base.offset(-2, 2, -2), MiModMod.DUNGEON_FRAME_COPPER.defaultBlockState(), 3);
+        world.setBlock(base.offset(3, 2, -2), MiModMod.DUNGEON_FRAME_COPPER.defaultBlockState(), 3);
+        // Solid rear and sides: the glowing gate is only reachable through the front face.
+        for (int dx = -1; dx <= 2; dx++) for (int dy = 0; dy <= 2; dy++) {
+            world.setBlock(base.offset(dx, dy, 1), MiModMod.DUNGEON_FRAME.defaultBlockState(), 3);
+            world.setBlock(base.offset(dx, dy, 2), MiModMod.DUNGEON_FRAME_ANDESITE.defaultBlockState(), 3);
+        }
+        for (int dy = 0; dy <= 2; dy++) for (int dz = -1; dz <= 2; dz++) {
+            world.setBlock(base.offset(-1, dy, dz), MiModMod.DUNGEON_FRAME.defaultBlockState(), 3);
+            world.setBlock(base.offset(2, dy, dz), MiModMod.DUNGEON_FRAME.defaultBlockState(), 3);
+        }
     }
 
     public static void onGateTouched(Level level, BlockPos pos, Entity entity) {
@@ -350,8 +360,11 @@ public final class DungeonManager {
         MinecraftServer server = source.getServer();
         if (source.dimension().equals(DUNGEONS)) {
             ServerLevel originWorld = server.getLevel(instance.originDimension);
-            if (originWorld != null) player.teleportTo(originWorld, instance.origin.getX() + 1.5,
-                    instance.origin.getY(), instance.origin.getZ() + 1.5, Set.of(), player.getYRot(), player.getXRot());
+            if (originWorld != null) {
+                BlockPos exit = findPortalFrontExit(originWorld, instance.origin);
+                player.teleportTo(originWorld, exit.getX() + 0.5, exit.getY(),
+                        exit.getZ() + 0.5, Set.of(), 0.0F, 0.0F);
+            }
             restorePlayerMode(player);
             return;
         }
@@ -367,6 +380,21 @@ public final class DungeonManager {
                 instance.spawnPoint.getZ() + 0.5, Set.of(), player.getYRot(), player.getXRot());
         player.displayClientMessage(Component.literal("Expedición: Mina Abandonada · dificultad 1 · sin modificadores.")
                 .withStyle(ChatFormatting.GOLD), true);
+    }
+
+    private static BlockPos findPortalFrontExit(ServerLevel world, BlockPos portalBase) {
+        for (int distance = 6; distance <= 9; distance++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                BlockPos feet = portalBase.offset(1, dy, -distance);
+                BlockPos head = feet.above();
+                if (world.getBlockState(feet.below()).isSolid()
+                        && world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()
+                        && world.getBlockState(head).getCollisionShape(world, head).isEmpty()
+                        && world.getBlockState(feet).getFluidState().isEmpty()
+                        && world.getBlockState(head).getFluidState().isEmpty()) return feet;
+            }
+        }
+        return portalBase.offset(1, 0, -7);
     }
 
     /**
@@ -506,6 +534,7 @@ public final class DungeonManager {
             allRooms.add(placement);
             copyRoom(mirror, target, new BlockPos(template.minX, template.minY, template.minZ),
                     new BlockPos(template.maxX, template.maxY, template.maxZ), placement.origin());
+            placeRoomSpawnProof(target, placement);
             if ("enemy".equalsIgnoreCase(template.category)) enemyRooms.add(placement);
         }
 
@@ -806,6 +835,9 @@ public final class DungeonManager {
                 // to climb out of the underground route and onto the dungeon's upper surface.
                 world.setBlock(new BlockPos(px, 73, pz),
                         Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(px, 74, pz),
+                        Blocks.LIGHT.defaultBlockState()
+                                .setValue(net.minecraft.world.level.block.LightBlock.LEVEL, 15), 3);
             }
         }
     }
@@ -1675,11 +1707,9 @@ public final class DungeonManager {
             }
             for (int dx = -2; dx <= 3; dx++) {
                 for (int dy = 0; dy <= 4; dy++) {
-                    for (int dz = -1; dz <= 1; dz++) {
+                    for (int dz = -2; dz <= 2; dz++) {
                         BlockPos p = in.origin.offset(dx, dy, dz);
-                        if (origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME)
-                                || origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME_CAP)
-                                || origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME_GOLD))
+                        if (isPortalFrameBlock(origin.getBlockState(p)))
                             origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
                     }
                 }
@@ -1697,6 +1727,22 @@ public final class DungeonManager {
                 for (ExitGate gate : in.exitGates) removeExitGate(dungeon, gate);
             }
         }
+    }
+
+    private static boolean isPortalFrameBlock(net.minecraft.world.level.block.state.BlockState state) {
+        return state.is(MiModMod.DUNGEON_FRAME)
+                || state.is(MiModMod.DUNGEON_FRAME_CAP)
+                || state.is(MiModMod.DUNGEON_FRAME_GOLD)
+                || state.is(MiModMod.DUNGEON_FRAME_ANDESITE)
+                || state.is(MiModMod.DUNGEON_FRAME_COPPER);
+    }
+
+    private static void placeRoomSpawnProof(ServerLevel world, RoomPlacement room) {
+        var light = Blocks.LIGHT.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.LightBlock.LEVEL, 15);
+        for (int x = 0; x < room.width(); x++)
+            for (int z = 0; z < room.length(); z++)
+                world.setBlock(room.origin().offset(x, room.height(), z), light, 3);
     }
 
     private static void clearArea(ServerLevel world, Instance in) {
