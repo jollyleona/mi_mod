@@ -397,6 +397,7 @@ public final class DungeonManager {
         Map<Integer, BlockPos> roomOrigins = new HashMap<>();
         Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosenRooms = new HashMap<>();
         List<BlockPos> enemyRoomCenters = new ArrayList<>();
+        List<BlockPos> allRoomCenters = new ArrayList<>();
 
         for (int cell : roomCells) {
             int row = cell / GRID_WIDTH;
@@ -411,8 +412,10 @@ public final class DungeonManager {
             BlockPos templateMin = new BlockPos(template.minX, template.minY, template.minZ);
             BlockPos templateMax = new BlockPos(template.maxX, template.maxY, template.maxZ);
             copyRoom(mirror, target, templateMin, templateMax, origin);
+            BlockPos roomCenter = new BlockPos(minX + 7, 69, minZ + 7);
+            allRoomCenters.add(roomCenter);
             if ("enemy".equalsIgnoreCase(template.category))
-                enemyRoomCenters.add(new BlockPos(minX + 7, 69, minZ + 7));
+                enemyRoomCenters.add(roomCenter);
         }
 
         // The first generated cell is always an entrance hub.
@@ -472,7 +475,7 @@ public final class DungeonManager {
             placeExitGate(target, in.id, gate);
         }
 
-        spawnMineEnemies(target, in, enemyRoomCenters);
+        spawnMineEnemies(target, in, enemyRoomCenters, allRoomCenters);
         long enemyRooms = chosenRooms.values().stream().filter(room -> "enemy".equalsIgnoreCase(room.category)).count();
         MiModMod.LOGGER.info("[mi_mod] generated Mine expedition with {} rooms ({} enemy rooms), {} exits",
                 roomCount, enemyRooms, exitCount);
@@ -709,6 +712,10 @@ public final class DungeonManager {
                     if (Math.abs(width) == 3) world.setBlock(space, Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
                     else world.setBlock(space, Blocks.AIR.defaultBlockState(), 3);
                 }
+                // Continuous solid roof: the previous tunnel left y=73 open, allowing players
+                // to climb out of the underground route and onto the dungeon's upper surface.
+                world.setBlock(new BlockPos(px, 73, pz),
+                        Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
             }
         }
     }
@@ -723,6 +730,8 @@ public final class DungeonManager {
                 if (b == -3 || b == 3)
                     world.setBlock(new BlockPos(px, y + h, pz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
             }
+            world.setBlock(new BlockPos(px, y + 5, pz),
+                    Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
         }
     }
 
@@ -847,13 +856,23 @@ public final class DungeonManager {
         }
     }
 
-    private static void spawnMineEnemies(ServerLevel world, Instance in, List<BlockPos> enemyRoomCenters) {
+    private static void spawnMineEnemies(ServerLevel world, Instance in,
+                                         List<BlockPos> enemyRoomCenters,
+                                         List<BlockPos> allRoomCenters) {
         int configuredCount = Math.max(1, ConfigManager.general().dungeonMineMobCount);
-        int total = Math.max(enemyRoomCenters.size(), configuredCount * 4);
-        List<BlockPos> spawnPoints = enemyRoomCenters.isEmpty()
-                ? List.of(new BlockPos(in.x, 69, in.z))
-                : enemyRoomCenters;
 
+        // Prefer designated enemy rooms. If a custom room pool has none, use actual generated
+        // room centers as fallback; never use the instance origin, which can be outside the layout.
+        List<BlockPos> spawnPoints = !enemyRoomCenters.isEmpty() ? enemyRoomCenters : allRoomCenters;
+        if (spawnPoints.isEmpty()) {
+            MiModMod.LOGGER.warn("[mi_mod] no generated rooms available for Mine mob spawning");
+            return;
+        }
+
+        int total = enemyRoomCenters.isEmpty()
+                ? configuredCount * 4
+                : Math.max(enemyRoomCenters.size(), configuredCount * 4);
+        int spawned = 0;
         for (int i = 0; i < total; i++) {
             Entity entity = switch (RANDOM.nextInt(4)) {
                 case 0 -> EntityType.ZOMBIE.create(world);
@@ -864,35 +883,79 @@ public final class DungeonManager {
             if (!(entity instanceof Mob mob)) continue;
             BlockPos center = spawnPoints.get(RANDOM.nextInt(spawnPoints.size()));
             if (!moveMobToSafeRoomPosition(world, center, mob)) {
-                MiModMod.LOGGER.warn("[mi_mod] skipped spawning {} because no safe position was found in the room",
-                        BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()));
+                MiModMod.LOGGER.warn("[mi_mod] skipped spawning {}: no safe floor-level position in room at {}",
+                        BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()), center);
                 continue;
             }
             DungeonMineMobManager.apply(mob);
-            world.addFreshEntity(mob);
+            if (world.addFreshEntity(mob)) spawned++;
         }
+        MiModMod.LOGGER.info("[mi_mod] Mine dungeon spawned {}/{} mobs inside generated room bounds",
+                spawned, total);
     }
 
     /**
-     * Searches only the interior of the selected room and rejects blocked, wet, unsupported,
-     * or colliding positions. A mob is never inserted into the world unless its full bounding
-     * box fits in the room without intersecting blocks or other entities.
+     * Spawns at the fixed interior floor height only. The previous vertical random offset
+     * could select the top of raised room features; the instance-origin fallback could also
+     * point outside every generated room.
      */
     private static boolean moveMobToSafeRoomPosition(ServerLevel world, BlockPos center, Mob mob) {
-        for (int attempt = 0; attempt < 160; attempt++) {
-            int dx = RANDOM.nextInt(13) - 6;
-            int dz = RANDOM.nextInt(13) - 6;
-            int dy = RANDOM.nextInt(3) - 1;
-            BlockPos feet = center.offset(dx, dy, dz);
-            BlockPos floor = feet.below();
+        final int floorY = center.getY() - 1;
+        final double roomMinX = center.getX() - 6.0;
+        final double roomMaxX = center.getX() + 7.0;
+        final double roomMinZ = center.getZ() - 6.0;
+        final double roomMaxZ = center.getZ() + 7.0;
+        final double roomFloorY = center.getY();
+        final double roomCeilingY = center.getY() + 5.0;
+
+        for (int attempt = 0; attempt < 240; attempt++) {
+            int dx = RANDOM.nextInt(11) - 5;
+            int dz = RANDOM.nextInt(11) - 5;
+            BlockPos feet = center.offset(dx, 0, dz);
+            BlockPos floor = new BlockPos(feet.getX(), floorY, feet.getZ());
 
             if (!world.getBlockState(floor).isSolid()) continue;
             if (!world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()) continue;
             if (!world.getBlockState(feet).getFluidState().isEmpty()) continue;
 
+            // Check every occupied vertical block, not only the feet block.
+            boolean clear = true;
+            int occupiedHeight = Math.max(1, (int) Math.ceil(mob.getBbHeight()));
+            for (int dy = 1; dy < occupiedHeight; dy++) {
+                BlockPos above = feet.above(dy);
+                if (!world.getBlockState(above).getCollisionShape(world, above).isEmpty()
+                        || !world.getBlockState(above).getFluidState().isEmpty()) {
+                    clear = false;
+                    break;
+                }
+            }
+            if (!clear) continue;
+
             mob.moveTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5,
                     RANDOM.nextFloat() * 360.0F, 0.0F);
-            if (world.noCollision(mob)) return true;
+            AABB box = mob.getBoundingBox();
+
+            // Keep the entire mob inside the room's inner 13x13 footprint and below its roof.
+            if (box.minX < roomMinX || box.maxX > roomMaxX
+                    || box.minZ < roomMinZ || box.maxZ > roomMaxZ
+                    || box.minY < roomFloorY || box.maxY > roomCeilingY) continue;
+
+            // Require support beneath every block overlapped by the mob's footprint.
+            int minBlockX = (int) Math.floor(box.minX + 1.0E-4);
+            int maxBlockX = (int) Math.floor(box.maxX - 1.0E-4);
+            int minBlockZ = (int) Math.floor(box.minZ + 1.0E-4);
+            int maxBlockZ = (int) Math.floor(box.maxZ - 1.0E-4);
+            boolean supported = true;
+            for (int x = minBlockX; x <= maxBlockX && supported; x++) {
+                for (int z = minBlockZ; z <= maxBlockZ; z++) {
+                    if (!world.getBlockState(new BlockPos(x, floorY, z)).isSolid()) {
+                        supported = false;
+                        break;
+                    }
+                }
+            }
+            if (!supported || !world.noCollision(mob)) continue;
+            return true;
         }
         return false;
     }
