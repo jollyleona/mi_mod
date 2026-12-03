@@ -48,6 +48,10 @@ public final class DungeonManager {
     private static final Map<UUID, GameType> PREVIOUS_MODES = new HashMap<>();
     private static final Map<UUID, ReturnPoint> MIRROR_RETURNS = new HashMap<>();
     private static final Random RANDOM = new Random();
+    /** Mine tunnel: 7 blocks total, with 5 clear blocks and 4 blocks of headroom. */
+    private static final int TUNNEL_HALF_WIDTH = 3;
+    private static final int TUNNEL_CLEAR_HALF_WIDTH = 2;
+    private static final int TUNNEL_CLEAR_HEIGHT = 4;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static long tickCounter;
     private static int nextSlot;
@@ -912,12 +916,13 @@ public final class DungeonManager {
     /** Detects real doorways in the Mirror template; no connection is inferred from grid adjacency alone. */
     private static Set<RoomSide> detectTemplateOpenings(ServerLevel mirror, GeneralConfig.DungeonRoomPoolEntry entry) {
         EnumSet<RoomSide> openings = EnumSet.noneOf(RoomSide.class);
-        int centerX = (entry.minX + entry.maxX) / 2;
-        int centerZ = (entry.minZ + entry.maxZ) / 2;
+        int centerX = entry.minX + (entry.maxX - entry.minX + 1) / 2;
+        int centerZ = entry.minZ + (entry.maxZ - entry.minZ + 1) / 2;
         for (RoomSide side : RoomSide.values()) {
             boolean open = true;
-            for (int offset = -3; offset <= 3 && open; offset++) {
-                for (int dy = 1; dy <= 4; dy++) {
+            for (int offset = -TUNNEL_CLEAR_HALF_WIDTH;
+                 offset <= TUNNEL_CLEAR_HALF_WIDTH && open; offset++) {
+                for (int dy = 1; dy <= TUNNEL_CLEAR_HEIGHT; dy++) {
                     BlockPos pos = switch (side) {
                         case NORTH -> new BlockPos(centerX + offset, entry.minY + dy, entry.minZ);
                         case SOUTH -> new BlockPos(centerX + offset, entry.minY + dy, entry.maxZ);
@@ -1066,20 +1071,37 @@ public final class DungeonManager {
     private static void setRoomDoorway(ServerLevel world, RoomPlacement room,
                                        RoomSide side, boolean open) {
         BlockPos origin = room.origin();
-        int centerX = origin.getX() + room.width() / 2;
-        int centerZ = origin.getZ() + room.length() / 2;
         int maxX = origin.getX() + room.width() - 1;
         int maxZ = origin.getZ() + room.length() - 1;
-        var state = open ? Blocks.AIR.defaultBlockState() : Blocks.DEEPSLATE_BRICKS.defaultBlockState();
-        for (int offset = -3; offset <= 3; offset++) {
-            for (int dy = 1; dy <= 4; dy++) {
+        int alongLength = (side == RoomSide.NORTH || side == RoomSide.SOUTH)
+                ? room.width() : room.length();
+
+        // Normalize the complete wall, not just the centre of the opening. This seals oversized
+        // custom-template doorways so no side gaps remain beside the narrower 7-block tunnel.
+        for (int along = 0; along < alongLength; along++) {
+            int offset = along - alongLength / 2;
+            for (int dy = 1; dy <= room.height() - 2; dy++) {
                 BlockPos pos = switch (side) {
-                    case NORTH -> new BlockPos(centerX + offset, origin.getY() + dy, origin.getZ());
-                    case SOUTH -> new BlockPos(centerX + offset, origin.getY() + dy, maxZ);
-                    case WEST -> new BlockPos(origin.getX(), origin.getY() + dy, centerZ + offset);
-                    case EAST -> new BlockPos(maxX, origin.getY() + dy, centerZ + offset);
+                    case NORTH -> new BlockPos(origin.getX() + along, origin.getY() + dy, origin.getZ());
+                    case SOUTH -> new BlockPos(origin.getX() + along, origin.getY() + dy, maxZ);
+                    case WEST -> new BlockPos(origin.getX(), origin.getY() + dy, origin.getZ() + along);
+                    case EAST -> new BlockPos(maxX, origin.getY() + dy, origin.getZ() + along);
                 };
-                world.setBlock(pos, state, 3);
+                boolean passage = open && Math.abs(offset) <= TUNNEL_CLEAR_HALF_WIDTH
+                        && dy <= TUNNEL_CLEAR_HEIGHT;
+                if (passage) {
+                    world.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+                    continue;
+                }
+
+                // Preserve existing solid decoration, but close every empty/non-colliding block
+                // outside the actual passage and continue its ceiling at the same height as tunnels.
+                if (world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) {
+                    boolean tunnelCeiling = open && dy == TUNNEL_CLEAR_HEIGHT + 1
+                            && Math.abs(offset) <= TUNNEL_HALF_WIDTH;
+                    world.setBlock(pos, tunnelCeiling ? Blocks.DEEPSLATE_TILES.defaultBlockState()
+                            : Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                }
             }
         }
     }
@@ -1124,13 +1146,14 @@ public final class DungeonManager {
         int length = Math.max(Math.abs(x2 - x1), Math.abs(z2 - z1));
         for (int step = 0; step <= length; step++) {
             int cx = x1 + dx * step, cz = z1 + dz * step;
-            for (int width = -3; width <= 3; width++) {
+            for (int width = -TUNNEL_HALF_WIDTH; width <= TUNNEL_HALF_WIDTH; width++) {
                 int px = cx + (dx == 0 ? width : 0);
                 int pz = cz + (dz == 0 ? width : 0);
                 world.setBlock(new BlockPos(px, 68, pz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
-                for (int h = 1; h <= 4; h++) {
+                for (int h = 1; h <= TUNNEL_CLEAR_HEIGHT; h++) {
                     BlockPos space = new BlockPos(px, 68 + h, pz);
-                    if (Math.abs(width) == 3) world.setBlock(space, Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                    if (Math.abs(width) == TUNNEL_HALF_WIDTH)
+                        world.setBlock(space, Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
                     else world.setBlock(space, Blocks.AIR.defaultBlockState(), 3);
                 }
                 // Continuous solid roof: the previous tunnel left y=73 open, allowing players
@@ -1145,13 +1168,14 @@ public final class DungeonManager {
     }
 
     private static void buildConnector(ServerLevel world, int x, int y, int z, boolean northSouth) {
-        for (int a = 0; a < 7; a++) for (int b = -3; b <= 3; b++) {
+        for (int a = 0; a < TUNNEL_HALF_WIDTH * 2 + 1; a++)
+            for (int b = -TUNNEL_HALF_WIDTH; b <= TUNNEL_HALF_WIDTH; b++) {
             int px = northSouth ? x + b : x + a;
             int pz = northSouth ? z + a : z + b;
             world.setBlock(new BlockPos(px, y, pz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
             for (int h = 1; h <= 4; h++) {
                 world.setBlock(new BlockPos(px, y + h, pz), Blocks.AIR.defaultBlockState(), 3);
-                if (b == -3 || b == 3)
+                if (Math.abs(b) == TUNNEL_HALF_WIDTH)
                     world.setBlock(new BlockPos(px, y + h, pz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
             }
             world.setBlock(new BlockPos(px, y + 5, pz),
@@ -1545,16 +1569,16 @@ public final class DungeonManager {
             }
         }
         for (RoomSide side : room.openings) {
-            for (int offset = -3; offset <= 3; offset++)
-                for (int dy = 1; dy <= 4; dy++)
+            for (int offset = -TUNNEL_CLEAR_HALF_WIDTH; offset <= TUNNEL_CLEAR_HALF_WIDTH; offset++)
+                for (int dy = 1; dy <= TUNNEL_CLEAR_HEIGHT; dy++)
                     world.setBlock(doorwayPosition(room, side, offset, dy), Blocks.AIR.defaultBlockState(), 3);
-            for (int sideOffset : new int[]{-4, 4})
-                for (int dy = 1; dy <= 4; dy++)
+            for (int sideOffset : new int[]{-TUNNEL_HALF_WIDTH, TUNNEL_HALF_WIDTH})
+                for (int dy = 1; dy <= TUNNEL_CLEAR_HEIGHT; dy++)
                     world.setBlock(doorwayPosition(room, side, sideOffset, dy),
-                            Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-            for (int offset = -3; offset <= 3; offset++)
-                world.setBlock(doorwayPosition(room, side, offset, 5),
-                        Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+                            Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+            for (int offset = -TUNNEL_CLEAR_HALF_WIDTH; offset <= TUNNEL_CLEAR_HALF_WIDTH; offset++)
+                world.setBlock(doorwayPosition(room, side, offset, TUNNEL_CLEAR_HEIGHT + 1),
+                        Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
         }
         for (int x : new int[]{minX + 1, maxX - 1}) {
             for (int z : new int[]{minZ + 1, maxZ - 1}) {
@@ -1565,8 +1589,8 @@ public final class DungeonManager {
     }
 
     private static BlockPos doorwayPosition(Room room, RoomSide side, int offset, int yOffset) {
-        int centerX = (room.min.getX() + room.max.getX()) / 2;
-        int centerZ = (room.min.getZ() + room.max.getZ()) / 2;
+        int centerX = room.min.getX() + (room.max.getX() - room.min.getX() + 1) / 2;
+        int centerZ = room.min.getZ() + (room.max.getZ() - room.min.getZ() + 1) / 2;
         return switch (side) {
             case NORTH -> new BlockPos(centerX + offset, room.min.getY() + yOffset, room.min.getZ());
             case SOUTH -> new BlockPos(centerX + offset, room.min.getY() + yOffset, room.max.getZ());
