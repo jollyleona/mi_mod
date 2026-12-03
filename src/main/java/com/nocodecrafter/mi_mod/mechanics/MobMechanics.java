@@ -17,6 +17,7 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -194,8 +195,10 @@ public final class MobMechanics {
         switch (aggression) {
             case "passive" -> mob.addTag(PASSIVE_TAG);
             case "aggressive" -> {
-                targets.addGoal(2, new ConfiguredNearestPlayerGoal(mob));
-                goals.addGoal(2, new ConfiguredMeleeAttackGoal(mob));
+                if (mob instanceof PathfinderMob pathfinder) {
+                    targets.addGoal(2, new ConfiguredNearestPlayerGoal(pathfinder));
+                    goals.addGoal(2, new ConfiguredMeleeAttackGoal(pathfinder));
+                }
             }
             default -> { /* Neutral retains the entity's vanilla target and attack goals. */ }
         }
@@ -206,11 +209,11 @@ public final class MobMechanics {
     }
 
     private static final class ConfiguredMeleeAttackGoal extends MeleeAttackGoal {
-        private ConfiguredMeleeAttackGoal(Mob mob) { super(mob, 1.0, true); }
+        private ConfiguredMeleeAttackGoal(PathfinderMob mob) { super(mob, 1.0, true); }
     }
 
     private static final class ConfiguredNearestPlayerGoal extends NearestAttackableTargetGoal<Player> {
-        private ConfiguredNearestPlayerGoal(Mob mob) { super(mob, Player.class, true); }
+        private ConfiguredNearestPlayerGoal(PathfinderMob mob) { super(mob, Player.class, true); }
     }
 
     /** Applies administrator-configured base values to a mob as it loads/spawns. */
