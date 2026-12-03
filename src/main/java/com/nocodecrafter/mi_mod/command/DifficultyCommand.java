@@ -257,7 +257,7 @@ public final class DifficultyCommand {
                     }
                     case "power", "knockback" -> {
                         double parsed = Double.parseDouble(value);
-                        if (!Double.isFinite(parsed) || parsed < 0 || parsed > (key.equals("power") ? 20 : 10)) throw new IllegalArgumentException();
+                        if (!Double.isFinite(parsed) || parsed < 0 || parsed > (key.equals("power") ? 50 : 10)) throw new IllegalArgumentException();
                         if (key.equals("power")) power = parsed; else knockback = parsed;
                     }
                     case "block_damage", "entity_damage", "fire" -> {
@@ -271,7 +271,7 @@ public final class DifficultyCommand {
                 }
             }
         } catch (RuntimeException ex) {
-            ctx.getSource().sendFailure(Component.literal("Parámetros válidos: height 5–128, distance 1–64, speed 0.05–3, radius 0–64, power 0–20, knockback 0–10; block_damage, entity_damage y fire: true/false."));
+            ctx.getSource().sendFailure(Component.literal("Parámetros válidos: height 5–128, distance 1–64, speed 0.05–3, radius 0–64, power 0–50, knockback 0–10; block_damage, entity_damage y fire: true/false."));
             return 0;
         }
 
@@ -348,19 +348,16 @@ public final class DifficultyCommand {
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> mobCommand() {
         var mobSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
-                (ctx, builder) -> {
-                    String prefix = builder.getRemainingLowerCase();
-                    for (ResourceLocation id : BuiltInRegistries.ENTITY_TYPE.keySet()) {
-                        var type = BuiltInRegistries.ENTITY_TYPE.get(id);
-                        if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) continue;
-                        String insertion = prefix.contains(":") ? id.toString()
-                                : (id.getNamespace().equals("minecraft") ? id.getPath() : id.toString());
-                        if (insertion.toLowerCase(Locale.ROOT).startsWith(prefix))
-                            builder.suggest(insertion, Component.translatable(type.getDescriptionId()));
-                    }
-                    return builder.buildFuture();
-                };
+                (ctx, builder) -> suggestMobIds(builder, true);
+        var baseMobSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
+                (ctx, builder) -> suggestMobIds(builder, false);
         return Commands.literal("mob")
+                .then(Commands.literal("variation")
+                        .then(Commands.argument("base_mob", StringArgumentType.word())
+                                .suggests(baseMobSuggestions)
+                                .then(Commands.argument("name", StringArgumentType.string())
+                                        .then(Commands.argument("probability", DoubleArgumentType.doubleArg(0.0, 100.0))
+                                                .executes(DifficultyCommand::addMobVariation)))))
                 .then(Commands.literal("ban")
                         .executes(DifficultyCommand::listBannedMobSpawns)
                         .then(Commands.argument("mob", StringArgumentType.word())
@@ -369,6 +366,7 @@ public final class DifficultyCommand {
                                         .executes(DifficultyCommand::setMobSpawnBan))))
                 .then(Commands.argument("mob", StringArgumentType.word())
                         .suggests(mobSuggestions)
+                        .then(Commands.literal("info").executes(DifficultyCommand::mobInfo))
                         .then(Commands.literal("explode")
                                 .executes(DifficultyCommand::showMobExplosion)
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
@@ -411,33 +409,49 @@ public final class DifficultyCommand {
                                             if (sample != null && mobId != null && completed % 2 == 0) {
                                                 String attributePrefix = trailingSpace || entered.isEmpty()
                                                         ? "" : entered.get(entered.size() - 1).toLowerCase(Locale.ROOT);
+                                                java.util.Set<ResourceLocation> alreadyUsed = new java.util.HashSet<>();
+                                                boolean aggressionUsed = false;
+                                                for (int i = 0; i + 1 < completed; i += 2) {
+                                                    String previous = entered.get(i).toLowerCase(Locale.ROOT);
+                                                    if (previous.equals("aggression")) aggressionUsed = true;
+                                                    else {
+                                                        ResourceLocation previousId = resolveMobAttribute(previous);
+                                                        if (previousId != null) alreadyUsed.add(previousId);
+                                                    }
+                                                }
                                                 for (Map.Entry<String, ResourceLocation> option : mobAttributeOptions(sample).entrySet()) {
                                                     String candidate = option.getKey();
-                                                    if (!candidate.toLowerCase(Locale.ROOT).startsWith(attributePrefix)) continue;
+                                                    if (alreadyUsed.contains(option.getValue())
+                                                            || !candidate.toLowerCase(Locale.ROOT).startsWith(attributePrefix)) continue;
                                                     var attribute = BuiltInRegistries.ATTRIBUTE.getOptional(option.getValue()).orElse(null);
                                                     if (attribute != null)
                                                         tokenBuilder.suggest(candidate, Component.translatable(attribute.getDescriptionId()));
                                                 }
-                                            } else if (sample != null && mobId != null && completed % 2 == 1
-                                                    && completed > 0) {
-                                                String attributeToken = entered.get(completed - 1);
-                                                ResourceLocation attributeId = resolveMobAttribute(attributeToken);
-                                                var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
-                                                var instance = holder == null ? null : sample.getAttribute(holder);
-                                                if (instance != null) {
-                                                    String valuePrefix = trailingSpace || entered.isEmpty()
-                                                            ? "" : entered.get(entered.size() - 1);
-                                                    double defaultValue = instance.getBaseValue();
-                                                    double currentValue = ConfigManager.general().mobAttributeOverrides
-                                                            .getOrDefault(mobId, java.util.Map.of())
-                                                            .getOrDefault(attributeId.toString(), defaultValue);
-                                                    String defaultSuggestion = formatNumber(defaultValue);
-                                                    if (defaultSuggestion.startsWith(valuePrefix))
-                                                        tokenBuilder.suggest(defaultSuggestion, Component.literal("Valor base"));
-                                                    String currentSuggestion = formatNumber(currentValue);
-                                                    if (Double.compare(currentValue, defaultValue) != 0
-                                                            && currentSuggestion.startsWith(valuePrefix))
-                                                        tokenBuilder.suggest(currentSuggestion, Component.literal("Valor actual"));
+                                                if (!aggressionUsed && "aggression".startsWith(attributePrefix))
+                                                    tokenBuilder.suggest("aggression", Component.literal("Agresividad: neutral, aggressive o passive"));
+                                            } else if (sample != null && mobId != null && completed % 2 == 1 && completed > 0) {
+                                                String attributeToken = entered.get(completed - 1).toLowerCase(Locale.ROOT);
+                                                String valuePrefix = trailingSpace || entered.isEmpty()
+                                                        ? "" : entered.get(entered.size() - 1).toLowerCase(Locale.ROOT);
+                                                if (attributeToken.equals("aggression")) {
+                                                    for (String value : List.of("neutral", "aggressive", "passive"))
+                                                        if (value.startsWith(valuePrefix)) tokenBuilder.suggest(value);
+                                                } else {
+                                                    ResourceLocation attributeId = resolveMobAttribute(attributeToken);
+                                                    var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
+                                                    var instance = holder == null ? null : sample.getAttribute(holder);
+                                                    if (instance != null) {
+                                                        double defaultValue = instance.getBaseValue();
+                                                        double currentValue = ConfigManager.general().mobAttributeOverrides
+                                                                .getOrDefault(mobId, java.util.Map.of())
+                                                                .getOrDefault(attributeId.toString(), defaultValue);
+                                                        String defaultSuggestion = formatNumber(defaultValue);
+                                                        if (defaultSuggestion.startsWith(valuePrefix))
+                                                            tokenBuilder.suggest(defaultSuggestion, Component.literal("Valor base"));
+                                                        String currentSuggestion = formatNumber(currentValue);
+                                                        if (Double.compare(currentValue, defaultValue) != 0 && currentSuggestion.startsWith(valuePrefix))
+                                                            tokenBuilder.suggest(currentSuggestion, Component.literal("Valor actual"));
+                                                    }
                                                 }
                                             }
                                             return tokenBuilder.buildFuture();
@@ -462,18 +476,117 @@ public final class DifficultyCommand {
                                 .executes(DifficultyCommand::reloadOneMob)));
     }
 
+    private static GeneralConfig.MobVariationEntry findMobVariation(String raw) {
+        if (raw == null) return null;
+        List<GeneralConfig.MobVariationEntry> variations = ConfigManager.general().mobVariations;
+        if (variations == null) return null;
+        for (GeneralConfig.MobVariationEntry entry : variations) {
+            if (entry == null || entry.id == null) continue;
+            ResourceLocation key = ResourceLocation.tryParse(entry.id);
+            if (entry.id.equalsIgnoreCase(raw) || (key != null && key.getPath().equalsIgnoreCase(raw))
+                    || (entry.name != null && entry.name.equalsIgnoreCase(raw))) return entry;
+        }
+        return null;
+    }
+
     private static String normalizeEntityId(String raw) {
+        GeneralConfig.MobVariationEntry variation = findMobVariation(raw);
+        if (variation != null) return variation.id;
         ResourceLocation id = ResourceLocation.tryParse(raw);
         return id == null ? null : id.toString();
     }
 
+    private static String mobBaseEntityId(String id) {
+        GeneralConfig.MobVariationEntry variation = findMobVariation(id);
+        return variation == null ? id : variation.baseMob;
+    }
+
     private static net.minecraft.world.entity.Mob createMob(CommandContext<CommandSourceStack> ctx, String id) {
-        ResourceLocation key = ResourceLocation.tryParse(id);
+        GeneralConfig.MobVariationEntry variation = findMobVariation(id);
+        String baseId = variation == null ? id : variation.baseMob;
+        ResourceLocation key = ResourceLocation.tryParse(baseId);
         if (key == null) return null;
         var type = BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
         if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) return null;
         net.minecraft.world.entity.Entity entity = type.create(ctx.getSource().getServer().overworld());
-        return entity instanceof net.minecraft.world.entity.Mob mob ? mob : null;
+        if (!(entity instanceof net.minecraft.world.entity.Mob mob)) return null;
+        if (variation != null) {
+            mob.addTag(MobMechanics.variationTag(variation.id));
+            if (variation.name != null && !variation.name.isBlank()) {
+                mob.setCustomName(Component.literal(variation.name));
+                mob.setCustomNameVisible(true);
+            }
+        }
+        return mob;
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestMobIds(
+            com.mojang.brigadier.suggestion.SuggestionsBuilder builder, boolean includeVariations) {
+        String prefix = builder.getRemainingLowerCase();
+        for (ResourceLocation id : BuiltInRegistries.ENTITY_TYPE.keySet()) {
+            var type = BuiltInRegistries.ENTITY_TYPE.get(id);
+            if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) continue;
+            String insertion = prefix.contains(":") ? id.toString()
+                    : (id.getNamespace().equals("minecraft") ? id.getPath() : id.toString());
+            if (insertion.toLowerCase(Locale.ROOT).startsWith(prefix))
+                builder.suggest(insertion, Component.translatable(type.getDescriptionId()));
+        }
+        if (includeVariations) {
+            List<GeneralConfig.MobVariationEntry> variations = ConfigManager.general().mobVariations;
+            if (variations != null) for (GeneralConfig.MobVariationEntry variation : variations) {
+                if (variation == null || variation.id == null) continue;
+                if (variation.id.toLowerCase(Locale.ROOT).startsWith(prefix))
+                    builder.suggest(variation.id, Component.literal(variation.name + " · variación de " + variation.baseMob));
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    private static int addMobVariation(CommandContext<CommandSourceStack> ctx) {
+        String rawBase = StringArgumentType.getString(ctx, "base_mob");
+        ResourceLocation baseKey = ResourceLocation.tryParse(rawBase);
+        var baseType = baseKey == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(baseKey).orElse(null);
+        if (baseType == null || baseType.getCategory() == net.minecraft.world.entity.MobCategory.MISC) {
+            ctx.getSource().sendFailure(Component.literal("Indica un mob base válido, por ejemplo minecraft:zombie."));
+            return 0;
+        }
+        String baseId = baseKey.toString();
+        String name = StringArgumentType.getString(ctx, "name").trim();
+        double chance = DoubleArgumentType.getDouble(ctx, "probability");
+        if (name.isBlank() || name.length() > 64 || !Double.isFinite(chance) || chance < 0.0 || chance > 100.0) {
+            ctx.getSource().sendFailure(Component.literal("El nombre debe tener entre 1 y 64 caracteres y la probabilidad entre 0 y 100."));
+            return 0;
+        }
+        GeneralConfig config = ConfigManager.general();
+        if (config.mobVariations == null) config.mobVariations = new java.util.ArrayList<>();
+        if (config.mobVariations.stream().anyMatch(entry -> entry != null && baseId.equals(entry.baseMob)
+                && name.equalsIgnoreCase(entry.name))) {
+            ctx.getSource().sendFailure(Component.literal("Ya existe una variación con ese nombre para " + baseId + "."));
+            return 0;
+        }
+        double existingChance = config.mobVariations.stream()
+                .filter(entry -> entry != null && baseId.equals(entry.baseMob))
+                .mapToDouble(entry -> Math.max(0.0, Math.min(100.0, entry.chancePercent))).sum();
+        if (existingChance + chance > 100.000001) {
+            ctx.getSource().sendFailure(Component.literal("Las probabilidades de las variaciones de " + baseId
+                    + " no pueden superar el 100%. Ya están asignados " + formatNumber(existingChance) + "%."));
+            return 0;
+        }
+        String slug = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
+        if (slug.isBlank()) slug = "variant";
+        String basePath = baseKey.getPath().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]+", "_");
+        String path = "variant_" + basePath + "_" + slug;
+        if (path.length() > 220) path = path.substring(0, 220);
+        String variationId = MiModMod.id(path).toString();
+        if (config.mobVariations.stream().anyMatch(entry -> entry != null && variationId.equals(entry.id))) {
+            ctx.getSource().sendFailure(Component.literal("El identificador de esta variación ya existe; usa otro nombre."));
+            return 0;
+        }
+        config.mobVariations.add(new GeneralConfig.MobVariationEntry(variationId, baseId, name, chance));
+        ConfigManager.saveGeneral();
+        ok(ctx, "Variación " + name + " creada para " + baseId + ": " + formatNumber(chance)
+                + "% de sus apariciones. Se edita como /dm mob " + variationId + ".");
+        return 1;
     }
 
     private static int listBannedMobSpawns(CommandContext<CommandSourceStack> ctx) {
@@ -537,9 +650,12 @@ public final class DifficultyCommand {
             ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GRAY), false);
             count++;
         }
+        String aggression = ConfigManager.general().mobAggressionOverrides.getOrDefault(id, "neutral");
+        ctx.getSource().sendSuccess(() -> Component.literal("aggression · " + aggression
+                + " (neutral / aggressive / passive)").withStyle(ChatFormatting.GRAY), false);
         ctx.getSource().sendSuccess(() -> Component.literal(
-                "Edita con /dm mob edit " + id + " <atributo> <valor>. Después usa /dm mob reload " + id
-                        + " para actualizar los mobs cargados de ese tipo; los nuevos recibirán el valor al aparecer."), false);
+                "Edita con /dm mob " + id + " edit <atributo> <valor>. Después usa /dm mob reload " + id
+                        + " para actualizar los mobs cargados; los nuevos recibirán el valor al aparecer."), false);
         return count;
     }
 
@@ -549,7 +665,8 @@ public final class DifficultyCommand {
             ctx.getSource().sendFailure(Component.literal("ID de mob no válido."));
             return 0;
         }
-        ResourceLocation key = ResourceLocation.tryParse(id);
+        String baseId = mobBaseEntityId(id);
+        ResourceLocation key = baseId == null ? null : ResourceLocation.tryParse(baseId);
         var type = key == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
         if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) {
             ctx.getSource().sendFailure(Component.literal("No existe una criatura editable con el ID " + id + "."));
@@ -727,7 +844,7 @@ public final class DifficultyCommand {
                     }
                     case "power", "knockback" -> {
                         double v = Double.parseDouble(raw);
-                        if (!Double.isFinite(v) || v < 0 || v > (key.equals("power") ? 20 : 10)) throw new IllegalArgumentException();
+                        if (!Double.isFinite(v) || v < 0 || v > (key.equals("power") ? 50 : 10)) throw new IllegalArgumentException();
                         values.put(key, v);
                     }
                     case "block_damage", "entity_damage", "fire" -> {
@@ -737,7 +854,7 @@ public final class DifficultyCommand {
                 }
             }
         } catch (RuntimeException ex) {
-            ctx.getSource().sendFailure(Component.literal("Valor no válido. radius: 0–64, fuse: 1–120, power: 0–20, knockback: 0–10 y los demás: true/false."));
+            ctx.getSource().sendFailure(Component.literal("Valor no válido. radius: 0–64, fuse: 1–120, power: 0–50, knockback: 0–10 y los demás: true/false."));
             return 0;
         }
         GeneralConfig.MobExplosionSettings s = mobExplosionSettings(mobId);
@@ -768,51 +885,71 @@ public final class DifficultyCommand {
         java.util.Set<ResourceLocation> supported = supportedMobAttributes(mob);
         if (tokens.isEmpty() || tokens.size() % 2 != 0) {
             ctx.getSource().sendFailure(Component.literal(
-                    "Formato: atributo valor [atributo valor ...]. Usa health, speed, detection, gravity, scale..."));
+                    "Formato: atributo valor [atributo valor ...]. También admite aggression neutral|aggressive|passive."));
             return 0;
         }
-        if (tokens.size() / 2 > supported.size()) {
-            ctx.getSource().sendFailure(Component.literal("Has indicado más atributos de los admitidos por " + id + "."));
+        if (tokens.size() / 2 > supported.size() + 1) {
+            ctx.getSource().sendFailure(Component.literal("Has indicado más ajustes de los admitidos por " + id + "."));
             return 0;
         }
 
         Map<String, Double> validated = new java.util.LinkedHashMap<>();
-        java.util.Set<ResourceLocation> seen = new java.util.HashSet<>();
-        try {
-            for (int i = 0; i < tokens.size(); i += 2) {
-                String token = tokens.get(i).toLowerCase(Locale.ROOT);
-                ResourceLocation attributeId = resolveMobAttribute(token);
-                if (attributeId == null || !supported.contains(attributeId)) {
-                    ctx.getSource().sendFailure(Component.literal("Atributo no compatible con " + id + ": " + token + "."));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String aggression = null;
+        for (int i = 0; i < tokens.size(); i += 2) {
+            String token = tokens.get(i).toLowerCase(Locale.ROOT);
+            String rawValue = tokens.get(i + 1);
+            if (token.equals("aggression")) {
+                if (!seen.add("aggression")) {
+                    ctx.getSource().sendFailure(Component.literal("No repitas el ajuste aggression."));
                     return 0;
                 }
-                if (!seen.add(attributeId)) {
-                    ctx.getSource().sendFailure(Component.literal("No repitas el mismo atributo: " + token + "."));
+                aggression = rawValue.toLowerCase(Locale.ROOT);
+                if (!List.of("neutral", "aggressive", "passive").contains(aggression)) {
+                    ctx.getSource().sendFailure(Component.literal("aggression admite neutral, aggressive o passive."));
                     return 0;
                 }
-                double value = Double.parseDouble(tokens.get(i + 1));
+                continue;
+            }
+            ResourceLocation attributeId = resolveMobAttribute(token);
+            if (attributeId == null || !supported.contains(attributeId)) {
+                ctx.getSource().sendFailure(Component.literal("Atributo no compatible con " + id + ": " + token + "."));
+                return 0;
+            }
+            if (!seen.add(attributeId.toString())) {
+                ctx.getSource().sendFailure(Component.literal("No repitas el mismo atributo: " + token + "."));
+                return 0;
+            }
+            try {
+                double value = Double.parseDouble(rawValue);
                 if (!Double.isFinite(value)) throw new NumberFormatException();
                 validated.put(attributeId.toString(), value);
+            } catch (NumberFormatException ex) {
+                ctx.getSource().sendFailure(Component.literal("Valor no válido para " + token + ": usa un número finito."));
+                return 0;
             }
-        } catch (NumberFormatException ex) {
-            ctx.getSource().sendFailure(Component.literal("Valor no válido: usa números finitos."));
-            return 0;
         }
 
-        ConfigManager.general().mobAttributeOverrides
-                .computeIfAbsent(id, ignored -> new java.util.LinkedHashMap<>())
-                .putAll(validated);
+        GeneralConfig config = ConfigManager.general();
+        if (!validated.isEmpty()) {
+            config.mobAttributeOverrides.computeIfAbsent(id, ignored -> new java.util.LinkedHashMap<>())
+                    .putAll(validated);
+        }
+        if (aggression != null) config.mobAggressionOverrides.put(id, aggression);
         ConfigManager.saveGeneral();
         int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
-        ok(ctx, "Actualizados " + validated.size() + "/" + supported.size()
-                + " atributos compatibles de " + id + ". Mobs recargados: " + updated + ".");
-        return validated.size();
+        int changes = validated.size() + (aggression == null ? 0 : 1);
+        ok(ctx, "Guardados " + changes + " ajustes de " + id
+                + " (atributos: " + validated.size() + ", agresividad: "
+                + (aggression == null ? "sin cambios" : aggression) + "). Mobs recargados: " + updated + ".");
+        return changes;
     }
 
     private static int setMobLootChance(CommandContext<CommandSourceStack> ctx)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
-        ResourceLocation key = id == null ? null : ResourceLocation.tryParse(id);
+        String baseId = mobBaseEntityId(id);
+        ResourceLocation key = baseId == null ? null : ResourceLocation.tryParse(baseId);
         EntityType<?> type = key == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
         if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) {
             ctx.getSource().sendFailure(Component.literal("No existe un mob editable con ese ID."));
@@ -849,6 +986,7 @@ public final class DifficultyCommand {
         general.mobAttributeOverrides.remove(id);
         general.mobEffectOverrides.remove(id);
         general.mobExplosionOverrides.remove(id);
+        general.mobAggressionOverrides.remove(id);
         ConfigManager.saveGeneral();
         for (LevelConfig level : ConfigManager.levels()) {
             if (level.mobOverrides != null) level.mobOverrides.remove(id);
