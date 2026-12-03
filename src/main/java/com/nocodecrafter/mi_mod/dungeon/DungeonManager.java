@@ -22,6 +22,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -2674,6 +2675,23 @@ public final class DungeonManager {
     }
 
     private static void clearArea(ServerLevel world, Instance in) {
+        // The layout reserves this complete footprint, even if a generated dungeon uses less
+        // than the maximum room count. Clear leftovers across the full height so item drops
+        // that fell below the floor or were thrown onto the roof cannot survive a reset.
+        AABB cleanupBounds = new AABB(
+                in.x - 105, world.getMinBuildHeight(), in.z - 132,
+                in.x + 106, world.getMaxBuildHeight(), in.z + 133);
+
+        // Block replacement alone does not remove dropped items, old mobs, XP or projectiles.
+        // Remove every non-player entity in this instance's reserved area before rebuilding it.
+        List<Entity> leftoverEntities = world.getEntitiesOfClass(
+                Entity.class, cleanupBounds, entity -> !(entity instanceof Player));
+        for (Entity entity : leftoverEntities) entity.discard();
+        if (!leftoverEntities.isEmpty()) {
+            MiModMod.LOGGER.debug("[mi_mod] cleared {} leftover entities from dungeon slot ({}, {})",
+                    leftoverEntities.size(), in.x, in.z);
+        }
+
         // Covers the largest supported 4x5 layout (31-block rooms + 22-block corridors).
         for (int x = in.x - 105; x <= in.x + 105; x++)
             for (int z = in.z - 132; z <= in.z + 132; z++)
