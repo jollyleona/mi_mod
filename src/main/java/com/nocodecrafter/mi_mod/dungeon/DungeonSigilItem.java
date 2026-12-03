@@ -15,7 +15,7 @@ public final class DungeonSigilItem extends Item {
         if (context.getLevel().isClientSide) return InteractionResult.SUCCESS;
         BlockPos base = context.getClickedPos().relative(context.getClickedFace());
         if (!(context.getPlayer() instanceof ServerPlayer player)) return InteractionResult.FAIL;
-        boolean created = DungeonManager.createSummonedGate(player, context.getLevel(), base);
+        boolean created = DungeonManager.createSummonedGate(player, context.getLevel(), base, context.getItemInHand());
         if (!created) return InteractionResult.FAIL;
         if (!context.getPlayer().getAbilities().instabuild) context.getItemInHand().shrink(1);
         return InteractionResult.CONSUME;

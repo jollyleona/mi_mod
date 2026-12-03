@@ -31,6 +31,8 @@ public class GeneralConfig {
     public Map<String, Double> dungeonSpawnChancePercents = new LinkedHashMap<>(Map.of("mines", 25.0));
     /** Server-time interval between spawn attempts for each dungeon, in minutes. */
     public Map<String, Integer> dungeonSpawnRatesMinutes = new LinkedHashMap<>(Map.of("mines", 10));
+    /** Epoch-millisecond cooldowns keyed by player UUID and item registry ID. */
+    public Map<String, Long> dungeonItemSpawnCooldownsUntilEpochMillis = new LinkedHashMap<>();
     /** Legacy config value retained for backwards compatibility; there is no longer a global instance cap. */
     @Deprecated public int dungeonMaxActive = 3;
     /** If true, players are temporarily switched to Adventure inside dungeons. Default false preserves their entry game mode. */

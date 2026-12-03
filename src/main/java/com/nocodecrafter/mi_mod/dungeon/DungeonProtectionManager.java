@@ -1,5 +1,6 @@
 package com.nocodecrafter.mi_mod.dungeon;
 
+import com.nocodecrafter.mi_mod.MiModMod;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -33,6 +34,8 @@ public final class DungeonProtectionManager {
 
     public static void init() {
         PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) -> {
+            // Gate blocks are only removed by /dm dungeon close, never by player mining.
+            if (state.is(MiModMod.DUNGEON_GATE)) return false;
             if (!level.dimension().equals(DungeonManager.DUNGEONS)) return true;
             if (isMineableOre(state)) return true;
             if (!(level instanceof ServerLevel serverLevel)) return false;

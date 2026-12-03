@@ -21,14 +21,13 @@ public abstract class LivingEntityLootMixin {
         if (!((Object) this instanceof Mob mob)
                 || !mob.level().dimension().equals(DungeonManager.DUNGEONS)) return;
 
-        // A GUI-edited loot table has priority, including an intentionally empty table.
-        if (MobLootManager.replaceCustomDungeonLoot(mob)) {
+        // The Mine dungeon's dedicated drops take priority over global/custom mob loot.
+        if (DungeonMineMobManager.replaceDungeonLoot(mob)) {
             ci.cancel();
             return;
         }
 
-        // If the administrator has not customized this mob, keep the dedicated mine drops
-        // for the four standard mine enemies instead of falling back to their vanilla loot.
-        if (DungeonMineMobManager.replaceDungeonLoot(mob)) ci.cancel();
+        // Other mobs in the dungeon may still use the administrator's custom loot table.
+        if (MobLootManager.replaceCustomDungeonLoot(mob)) ci.cancel();
     }
 }

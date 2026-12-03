@@ -193,7 +193,19 @@ public final class DungeonCommand {
                 .then(open)
                 .then(adventure)
                 .then(difficulty)
-                .then(mirror);
+                .then(mirror)
+                .then(Commands.literal("close").executes(ctx -> {
+                    String dungeonName = StringArgumentType.getString(ctx, "dungeon");
+                    if (!DungeonManager.isSupportedDungeon(dungeonName)) {
+                        ctx.getSource().sendFailure(Component.literal("Dungeon desconocida."));
+                        return 0;
+                    }
+                    int closed = DungeonManager.closeDungeons(ctx.getSource().getServer(), dungeonName);
+                    ctx.getSource().sendSuccess(() -> Component.literal(
+                            "Se han cerrado " + closed + " mazmorra(s) del tipo " + dungeonName + ".")
+                            .withStyle(ChatFormatting.GREEN), true);
+                    return 1;
+                }));
 
         var info = Commands.literal("info").executes(ctx -> {
             ctx.getSource().sendSuccess(() -> Component.literal("Mazmorras activas: " + DungeonManager.activeCount()
@@ -204,7 +216,16 @@ public final class DungeonCommand {
             return 1;
         });
 
+        var closeAll = Commands.literal("close").executes(ctx -> {
+            int closed = DungeonManager.closeDungeons(ctx.getSource().getServer(), null);
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                    "Se han cerrado " + closed + " mazmorra(s) activas.")
+                    .withStyle(ChatFormatting.GREEN), true);
+            return 1;
+        });
+
         var dungeon = Commands.literal("dungeon")
+                .then(closeAll)
                 .then(dungeonId)
                 .then(info);
         dispatcher.register(Commands.literal("dm").requires(source -> source.hasPermission(2)).then(dungeon));

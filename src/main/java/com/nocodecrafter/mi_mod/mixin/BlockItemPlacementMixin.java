@@ -22,12 +22,8 @@ public abstract class BlockItemPlacementMixin {
                 || !level.dimension().equals(DungeonManager.DUNGEONS)
                 || !(context.getPlayer() instanceof ServerPlayer player)) return;
 
-        BlockPosCheck.record(level, context.getClickedPos(), player);
-    }
-
-    private static final class BlockPosCheck {
-        private static void record(ServerLevel level, net.minecraft.core.BlockPos pos, ServerPlayer player) {
-            DungeonProtectionManager.markPlayerPlaced(level, pos, player);
-        }
+        var placedPos = context.getClickedPos().immutable();
+        if (!level.getBlockState(placedPos).isAir())
+            DungeonProtectionManager.markPlayerPlaced(level, placedPos, player);
     }
 }
