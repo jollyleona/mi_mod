@@ -10,5 +10,7 @@
   "block.mi_mod.mine_ore_marker": "X Ore (Tier I)",
   "block.mi_mod.dungeon_frame": "Mines entrance frame",
   "block.mi_mod.dungeon_frame_gold": "Mines entrance gold trim",
-  "block.mi_mod.meteorite_block": "Meteorite Block"
+  "block.mi_mod.meteorite_block": "Meteorite Block",
+  "block.mi_mod.mx": "Mx",
+  "block.mi_mod.mn": "Mn"
 }
