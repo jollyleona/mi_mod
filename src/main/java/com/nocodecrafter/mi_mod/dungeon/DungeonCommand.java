@@ -113,20 +113,40 @@ public final class DungeonCommand {
                 })
                 .then(Commands.literal("add")
                         .then(Commands.argument("room_name", StringArgumentType.word())
-                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1000))
+                                .then(Commands.argument("chance_percent", DoubleArgumentType.doubleArg(0, 100))
                                         .executes(ctx -> {
                                             ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                            String name = StringArgumentType.getString(ctx, "room_name");
-                                            double weight = DoubleArgumentType.getDouble(ctx, "weight");
-                                            String result = DungeonManager.addCurrentMirrorRoom(player, name, weight);
+                                            String result = DungeonManager.addCurrentMirrorRoom(player,
+                                                    StringArgumentType.getString(ctx, "room_name"),
+                                                    DoubleArgumentType.getDouble(ctx, "chance_percent"));
                                             boolean ok = result.startsWith("OK:");
                                             sendResult(ctx.getSource(), result, ok);
                                             return ok ? 1 : 0;
                                         }))))
+                .then(Commands.literal("reload")
+                        .executes(ctx -> {
+                            String result = DungeonManager.reloadCurrentMirrorRoom(
+                                    ctx.getSource().getPlayerOrException());
+                            boolean ok = result.startsWith("OK:");
+                            sendResult(ctx.getSource(), result, ok);
+                            return ok ? 1 : 0;
+                        })
+                        .then(Commands.literal("all").executes(ctx -> {
+                            String result = DungeonManager.reloadAllMirrorRooms();
+                            boolean ok = result.startsWith("OK:");
+                            sendResult(ctx.getSource(), result, ok);
+                            return ok ? 1 : 0;
+                        })))
+                .then(Commands.literal("all").then(Commands.literal("reload").executes(ctx -> {
+                    String result = DungeonManager.reloadAllMirrorRooms();
+                    boolean ok = result.startsWith("OK:");
+                    sendResult(ctx.getSource(), result, ok);
+                    return ok ? 1 : 0;
+                })))
                 .then(Commands.literal("remove")
                         .executes(ctx -> {
-                            ServerPlayer player = ctx.getSource().getPlayerOrException();
-                            String result = DungeonManager.removeCurrentMirrorRoom(player);
+                            String result = DungeonManager.removeCurrentMirrorRoom(
+                                    ctx.getSource().getPlayerOrException());
                             boolean ok = result.startsWith("OK:");
                             sendResult(ctx.getSource(), result, ok);
                             return ok ? 1 : 0;
@@ -134,8 +154,8 @@ public final class DungeonCommand {
                         .then(Commands.argument("room_name", StringArgumentType.word())
                                 .suggests((ctx, builder) -> suggestRoomIds(builder.getRemainingLowerCase(), builder))
                                 .executes(ctx -> {
-                                    String name = StringArgumentType.getString(ctx, "room_name");
-                                    String result = DungeonManager.removeMirrorRoom(name);
+                                    String result = DungeonManager.removeMirrorRoom(
+                                            StringArgumentType.getString(ctx, "room_name"));
                                     boolean ok = result.startsWith("OK:");
                                     sendResult(ctx.getSource(), result, ok);
                                     return ok ? 1 : 0;
@@ -143,21 +163,28 @@ public final class DungeonCommand {
                 .then(Commands.argument("room_name", StringArgumentType.word())
                         .suggests((ctx, builder) -> suggestRoomIds(builder.getRemainingLowerCase(), builder))
                         .then(Commands.literal("edit")
-                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1000))
+                                .then(Commands.argument("chance_percent", DoubleArgumentType.doubleArg(0, 100))
                                         .executes(ctx -> {
                                             String roomName = StringArgumentType.getString(ctx, "room_name");
-                                            double weight = DoubleArgumentType.getDouble(ctx, "weight");
-                                            boolean updated = DungeonManager.setRoomWeight(roomName, weight);
+                                            double chance = DoubleArgumentType.getDouble(ctx, "chance_percent");
+                                            boolean updated = DungeonManager.setRoomChancePercent(roomName, chance);
                                             if (updated) {
                                                 ctx.getSource().sendSuccess(() -> Component.literal(
-                                                        "Peso de " + roomName + " actualizado a " + weight + ".")
+                                                        "Probabilidad de " + roomName + " actualizada a " + chance + "%.")
                                                         .withStyle(ChatFormatting.GREEN), false);
                                                 return 1;
                                             }
                                             ctx.getSource().sendFailure(Component.literal(
-                                                    "Sala desconocida o no puedes desactivar la última plantilla habilitada."));
+                                                    "Sala desconocida o el total de probabilidades superaría el 100%."));
                                             return 0;
-                                        }))));
+                                        })))
+                        .then(Commands.literal("reload").executes(ctx -> {
+                            String result = DungeonManager.reloadMirrorRoom(
+                                    StringArgumentType.getString(ctx, "room_name"));
+                            boolean ok = result.startsWith("OK:");
+                            sendResult(ctx.getSource(), result, ok);
+                            return ok ? 1 : 0;
+                        })));
 
         var gatePool = Commands.literal("gate")
                 .executes(ctx -> {
@@ -167,7 +194,7 @@ public final class DungeonCommand {
                 })
                 .then(Commands.literal("add")
                         .then(Commands.argument("gate_name", StringArgumentType.word())
-                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1000))
+                                .then(Commands.argument("chance_percent", DoubleArgumentType.doubleArg(0, 100))
                                         .then(Commands.argument("teleport_block", StringArgumentType.word())
                                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                                         net.minecraft.core.registries.BuiltInRegistries.BLOCK.keySet().stream()
@@ -176,16 +203,36 @@ public final class DungeonCommand {
                                                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                                                     String result = DungeonManager.addCurrentMirrorGate(player,
                                                             StringArgumentType.getString(ctx, "gate_name"),
-                                                            DoubleArgumentType.getDouble(ctx, "weight"),
+                                                            DoubleArgumentType.getDouble(ctx, "chance_percent"),
                                                             StringArgumentType.getString(ctx, "teleport_block"));
                                                     boolean ok = result.startsWith("OK:");
                                                     sendResult(ctx.getSource(), result, ok);
                                                     return ok ? 1 : 0;
                                                 })))))
+                .then(Commands.literal("reload")
+                        .executes(ctx -> {
+                            String result = DungeonManager.reloadCurrentMirrorGate(
+                                    ctx.getSource().getPlayerOrException());
+                            boolean ok = result.startsWith("OK:");
+                            sendResult(ctx.getSource(), result, ok);
+                            return ok ? 1 : 0;
+                        })
+                        .then(Commands.literal("all").executes(ctx -> {
+                            String result = DungeonManager.reloadAllMirrorGates();
+                            boolean ok = result.startsWith("OK:");
+                            sendResult(ctx.getSource(), result, ok);
+                            return ok ? 1 : 0;
+                        })))
+                .then(Commands.literal("all").then(Commands.literal("reload").executes(ctx -> {
+                    String result = DungeonManager.reloadAllMirrorGates();
+                    boolean ok = result.startsWith("OK:");
+                    sendResult(ctx.getSource(), result, ok);
+                    return ok ? 1 : 0;
+                })))
                 .then(Commands.literal("remove")
                         .executes(ctx -> {
-                            ServerPlayer player = ctx.getSource().getPlayerOrException();
-                            String result = DungeonManager.removeCurrentMirrorGate(player);
+                            String result = DungeonManager.removeCurrentMirrorGate(
+                                    ctx.getSource().getPlayerOrException());
                             boolean ok = result.startsWith("OK:");
                             sendResult(ctx.getSource(), result, ok);
                             return ok ? 1 : 0;
@@ -200,7 +247,34 @@ public final class DungeonCommand {
                                     boolean ok = result.startsWith("OK:");
                                     sendResult(ctx.getSource(), result, ok);
                                     return ok ? 1 : 0;
-                                })));
+                                })))
+                .then(Commands.argument("gate_name", StringArgumentType.word())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                DungeonManager.gatePoolIds().stream()
+                                        .filter(id -> id.startsWith(builder.getRemainingLowerCase())), builder))
+                        .then(Commands.literal("edit")
+                                .then(Commands.argument("chance_percent", DoubleArgumentType.doubleArg(0, 100))
+                                        .executes(ctx -> {
+                                            String gateName = StringArgumentType.getString(ctx, "gate_name");
+                                            double chance = DoubleArgumentType.getDouble(ctx, "chance_percent");
+                                            boolean updated = DungeonManager.setGateChancePercent(gateName, chance);
+                                            if (updated) {
+                                                ctx.getSource().sendSuccess(() -> Component.literal(
+                                                        "Probabilidad del portal " + gateName + " actualizada a " + chance + "%.")
+                                                        .withStyle(ChatFormatting.GREEN), false);
+                                                return 1;
+                                            }
+                                            ctx.getSource().sendFailure(Component.literal(
+                                                    "Portal desconocido o el total de probabilidades superaría el 100%."));
+                                            return 0;
+                                        })))
+                        .then(Commands.literal("reload").executes(ctx -> {
+                            String result = DungeonManager.reloadMirrorGate(
+                                    StringArgumentType.getString(ctx, "gate_name"));
+                            boolean ok = result.startsWith("OK:");
+                            sendResult(ctx.getSource(), result, ok);
+                            return ok ? 1 : 0;
+                        })));
 
         var mirror = Commands.literal("mirror")
                 .executes(ctx -> {

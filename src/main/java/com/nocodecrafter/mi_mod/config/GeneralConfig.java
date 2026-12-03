@@ -136,8 +136,10 @@ public class GeneralConfig {
         /** enemy, crossroads, corridor, parkour, ore or custom. */
         public String category = "custom";
         public int minX, minY, minZ, maxX, maxY, maxZ;
-        /** Relative selection weight; zero disables this template. */
-        public double weight = 1.0;
+        /** Absolute selection probability for this template, from 0 to 100. */
+        public double chancePercent = -1.0;
+        /** Legacy relative weight retained only to migrate existing config files. */
+        @Deprecated public double weight = -1.0;
 
         public DungeonRoomPoolEntry() {}
         public DungeonRoomPoolEntry(String id, String displayName, String category,
@@ -146,7 +148,7 @@ public class GeneralConfig {
             this.id=id; this.displayName=displayName; this.category=category;
             this.minX=minX; this.minY=minY; this.minZ=minZ;
             this.maxX=maxX; this.maxY=maxY; this.maxZ=maxZ;
-            this.weight=weight;
+            this.chancePercent=weight; this.weight=weight;
         }
     }
 
@@ -155,7 +157,10 @@ public class GeneralConfig {
         public String id = "";
         public String displayName = "";
         public int minX, minY, minZ, maxX, maxY, maxZ;
-        public double weight = 1.0;
+        /** Absolute selection probability for this gate, from 0 to 100. */
+        public double chancePercent = -1.0;
+        /** Legacy relative weight retained only to migrate existing config files. */
+        @Deprecated public double weight = -1.0;
         /** Block registry ID whose positions act as the touch/teleport trigger in the copied gate. */
         public String teleportBlock = "minecraft:sea_lantern";
 
@@ -166,7 +171,7 @@ public class GeneralConfig {
             this.id=id; this.displayName=displayName;
             this.minX=minX; this.minY=minY; this.minZ=minZ;
             this.maxX=maxX; this.maxY=maxY; this.maxZ=maxZ;
-            this.weight=weight; this.teleportBlock=teleportBlock;
+            this.chancePercent=weight; this.weight=weight; this.teleportBlock=teleportBlock;
         }
     }
 
