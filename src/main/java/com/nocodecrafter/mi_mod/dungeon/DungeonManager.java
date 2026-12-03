@@ -79,6 +79,8 @@ public final class DungeonManager {
 
     private static void tick(MinecraftServer server) {
         tickCounter++;
+        for (ServerPlayer player : new ArrayList<>(server.getPlayerList().getPlayers()))
+            triggerCustomGateAtPlayer(player);
         for (UUID id : new ArrayList<>(PREVIOUS_MODES.keySet())) {
             ServerPlayer tracked = server.getPlayerList().getPlayer(id);
             if (tracked == null) PREVIOUS_MODES.remove(id);
@@ -165,9 +167,10 @@ public final class DungeonManager {
             }
             if (selectedDungeon == null) continue;
 
-            BlockPos origin = randomSurfacePosition(overworld, player.blockPosition());
+            GateTemplateSnapshot gateTemplate = chooseGateTemplate(server.getLevel(MIRROR_MINES));
+            BlockPos origin = randomSurfacePosition(overworld, player.blockPosition(), gateTemplate);
             if (origin != null)
-                createGate(overworld, origin, selectedDungeon, player.getUUID(), player, PortalSource.TIME);
+                createGate(overworld, origin, selectedDungeon, player.getUUID(), player, PortalSource.TIME, gateTemplate);
         }
     }
 
@@ -178,6 +181,11 @@ public final class DungeonManager {
 
     /** Picks a safe surface position 50-500 horizontal blocks from this individual player. */
     private static BlockPos randomSurfacePosition(ServerLevel world, BlockPos center) {
+        return randomSurfacePosition(world, center, null);
+    }
+
+    private static BlockPos randomSurfacePosition(ServerLevel world, BlockPos center,
+                                                   GateTemplateSnapshot gateTemplate) {
         final double minDistanceSquared = 50.0 * 50.0;
         final double maxDistanceSquared = 500.0 * 500.0;
         for (int attempt = 0; attempt < 80; attempt++) {
@@ -192,10 +200,16 @@ public final class DungeonManager {
             if (distanceSquared < minDistanceSquared || distanceSquared > maxDistanceSquared) continue;
 
             int y = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            BlockPos candidate = new BlockPos(x, y, z);
-            if (!world.getWorldBorder().isWithinBounds(candidate)) continue;
-            if (y <= world.getMinBuildHeight() + 2 || y >= world.getMaxBuildHeight() - 4) continue;
-            if (!hasGateSpace(world, candidate) || hasNearbyGate(world, candidate)) continue;
+            BlockPos anchor = new BlockPos(x, y, z);
+            BlockPos candidate = gateOriginAtSurface(anchor, gateTemplate);
+            BlockPos farCorner = gateTemplate == null ? candidate.offset(5, 4, 4)
+                    : candidate.offset(gateTemplate.width() - 1, gateTemplate.height() - 1,
+                            gateTemplate.length() - 1);
+            if (!world.getWorldBorder().isWithinBounds(candidate)
+                    || !world.getWorldBorder().isWithinBounds(farCorner)) continue;
+            int maxHeight = gateTemplate == null ? 4 : gateTemplate.height() - 1;
+            if (y <= world.getMinBuildHeight() + 2 || y >= world.getMaxBuildHeight() - maxHeight - 2) continue;
+            if (!hasGateSpace(world, candidate, gateTemplate) || hasNearbyGate(world, candidate)) continue;
             return candidate;
         }
         return null;
@@ -232,7 +246,9 @@ public final class DungeonManager {
             return false;
         }
 
-        if (!createGate(world, pos, "mines", player.getUUID(), null, PortalSource.ITEM)) return false;
+        GateTemplateSnapshot gateTemplate = chooseGateTemplate(world.getServer().getLevel(MIRROR_MINES));
+        BlockPos gateOrigin = gateOriginAtSurface(pos, gateTemplate);
+        if (!createGate(world, gateOrigin, "mines", player.getUUID(), null, PortalSource.ITEM, gateTemplate)) return false;
         general.dungeonItemSpawnCooldownsUntilEpochMillis.put(cooldownKey, now + 300_000L);
         ConfigManager.saveGeneral();
         player.displayClientMessage(Component.literal("Entrada de mazmorra creada con un sello. "
@@ -254,34 +270,63 @@ public final class DungeonManager {
         if (!player.serverLevel().dimension().equals(Level.OVERWORLD))
             return "ERROR: Abre la entrada desde el Overworld.";
         ServerLevel world = player.serverLevel();
+        GateTemplateSnapshot gateTemplate = chooseGateTemplate(player.getServer().getLevel(MIRROR_MINES));
         BlockPos playerPos = player.blockPosition();
         BlockPos base = null;
         for (int distance = 1; distance <= 4 && base == null; distance++) {
-            BlockPos candidate = playerPos.relative(player.getDirection(), distance);
-            if (hasGateSpace(world, candidate)) base = candidate;
+            BlockPos anchor = playerPos.relative(player.getDirection(), distance);
+            BlockPos candidate = gateOriginAtSurface(anchor, gateTemplate);
+            if (hasGateSpace(world, candidate, gateTemplate)) base = candidate;
         }
         if (base == null) return "ERROR: No hay espacio libre y suelo sólido delante de ti para colocar la entrada.";
-        return createGate(world, base, dungeonId, null, null, PortalSource.ADMIN)
+        return createGate(world, base, dungeonId, null, null, PortalSource.ADMIN, gateTemplate)
                 ? "OK: Entrada de administrador abierta delante de ti. Tienes 3 días de Minecraft para que alguien entre."
                 : "ERROR: No se pudo crear la entrada.";
     }
 
+    private static BlockPos gateOriginAtSurface(BlockPos anchor, GateTemplateSnapshot template) {
+        if (template == null) return anchor;
+        return anchor.offset(-template.width() / 2, 0, -template.length() / 2);
+    }
+
     private static boolean hasGateSpace(ServerLevel world, BlockPos base) {
-        // Six solid foundation blocks and a clear 6×5×5 volume for the one-sided mine entrance.
-        for (int dx = -2; dx <= 3; dx++)
-            if (!world.getBlockState(base.offset(dx, -1, 0)).isSolid()) return false;
-        for (int dx = -2; dx <= 3; dx++)
-            for (int dy = 0; dy <= 4; dy++)
-                for (int dz = -2; dz <= 2; dz++)
-                    if (!world.getBlockState(base.offset(dx, dy, dz)).canBeReplaced()) return false;
+        return hasGateSpace(world, base, null);
+    }
+
+    private static boolean hasGateSpace(ServerLevel world, BlockPos base, GateTemplateSnapshot template) {
+        if (template == null) {
+            // Six solid foundation blocks and a clear 6×5×5 volume for the classic entrance.
+            for (int dx = -2; dx <= 3; dx++)
+                if (!world.getBlockState(base.offset(dx, -1, 0)).isSolid()) return false;
+            for (int dx = -2; dx <= 3; dx++)
+                for (int dy = 0; dy <= 4; dy++)
+                    for (int dz = -2; dz <= 2; dz++)
+                        if (!world.getBlockState(base.offset(dx, dy, dz)).canBeReplaced()) return false;
+            return true;
+        }
+
+        // Custom gate templates need a solid support under the complete footprint and a clear volume.
+        for (int x = 0; x < template.width(); x++)
+            for (int z = 0; z < template.length(); z++)
+                if (!world.getBlockState(base.offset(x, -1, z)).isSolid()) return false;
+        for (int x = 0; x < template.width(); x++)
+            for (int y = 0; y < template.height(); y++)
+                for (int z = 0; z < template.length(); z++)
+                    if (!world.getBlockState(base.offset(x, y, z)).canBeReplaced()) return false;
         return true;
     }
 
     private static boolean createGate(ServerLevel world, BlockPos base, String dungeonId,
                                       UUID ownerUuid, ServerPlayer notificationTarget, PortalSource source) {
+        return createGate(world, base, dungeonId, ownerUuid, notificationTarget, source, null);
+    }
+
+    private static boolean createGate(ServerLevel world, BlockPos base, String dungeonId,
+                                      UUID ownerUuid, ServerPlayer notificationTarget, PortalSource source,
+                                      GateTemplateSnapshot gateTemplate) {
         MinecraftServer server = world.getServer();
         if (!isSupportedDungeon(dungeonId) || server.getLevel(DUNGEONS) == null) return false;
-        if (!hasGateSpace(world, base)) return false;
+        if (!hasGateSpace(world, base, gateTemplate)) return false;
 
         UUID id = UUID.randomUUID();
         Instance instance = new Instance(id, world.dimension(), base.immutable(), nextSlot++ * 256, 0,
@@ -290,11 +335,27 @@ public final class DungeonManager {
         instance.source = source == null ? PortalSource.ADMIN : source;
         instance.dungeonType = dungeonId.toLowerCase(Locale.ROOT);
         instance.createdAtGameTime = world.getGameTime();
+        if (gateTemplate != null) {
+            instance.customGate = true;
+            instance.gateMinX = gateTemplate.minX();
+            instance.gateMinY = gateTemplate.minY();
+            instance.gateMinZ = gateTemplate.minZ();
+            instance.gateMaxX = gateTemplate.maxX();
+            instance.gateMaxY = gateTemplate.maxY();
+            instance.gateMaxZ = gateTemplate.maxZ();
+            instance.gateTriggerBlock = gateTemplate.teleportBlock();
+        }
         INSTANCES.put(id, instance);
-        placeGate(world, base, id);
+        if (instance.customGate) placeGate(world, base, instance);
+        else placeGate(world, base, id);
         ArmorStand label = new ArmorStand(EntityType.ARMOR_STAND, world);
-        // Center the name above the two-block-wide portal; a single block offset left it crooked.
-        label.setPos(base.getX() + 1.0, base.getY() + 5.2, base.getZ() - 0.8);
+        if (gateTemplate == null) {
+            label.setPos(base.getX() + 1.0, base.getY() + 5.2, base.getZ() - 0.8);
+        } else {
+            label.setPos(base.getX() + gateTemplate.width() / 2.0,
+                    base.getY() + gateTemplate.height() + 0.2,
+                    base.getZ() + gateTemplate.length() / 2.0);
+        }
         label.setInvisible(true);
         label.setNoGravity(true);
         label.setCustomNameVisible(true);
@@ -312,6 +373,33 @@ public final class DungeonManager {
                         .withStyle(ChatFormatting.GOLD), true);
         saveInstances(server);
         return true;
+    }
+
+    private static void placeGate(ServerLevel world, BlockPos base, Instance instance) {
+        ServerLevel mirror = world.getServer().getLevel(MIRROR_MINES);
+        if (!instance.customGate || mirror == null) return;
+        ResourceLocation triggerId = ResourceLocation.tryParse(instance.gateTriggerBlock);
+        Block trigger = triggerId == null || !BuiltInRegistries.BLOCK.containsKey(triggerId)
+                ? Blocks.AIR : BuiltInRegistries.BLOCK.get(triggerId);
+        int width = instance.gateMaxX - instance.gateMinX + 1;
+        int height = instance.gateMaxY - instance.gateMinY + 1;
+        int length = instance.gateMaxZ - instance.gateMinZ + 1;
+        for (int x = 0; x < width; x++) {
+            for (int y = 0; y < height; y++) {
+                for (int z = 0; z < length; z++) {
+                    BlockPos sourcePos = new BlockPos(instance.gateMinX + x,
+                            instance.gateMinY + y, instance.gateMinZ + z);
+                    BlockState state = mirror.getBlockState(sourcePos);
+                    if (state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.REDSTONE_BLOCK)
+                            || state.is(Blocks.GOLD_BLOCK) || state.is(Blocks.DIAMOND_BLOCK))
+                        state = Blocks.AIR.defaultBlockState();
+                    BlockPos destination = base.offset(x, y, z);
+                    world.setBlock(destination, state, 3);
+                    if (trigger != Blocks.AIR && state.is(trigger))
+                        GATE_LINKS.put(key(world, destination), instance.id);
+                }
+            }
+        }
     }
 
     private static void placeGate(ServerLevel world, BlockPos base, UUID id) {
@@ -365,7 +453,9 @@ public final class DungeonManager {
         if (source.dimension().equals(DUNGEONS)) {
             ServerLevel originWorld = server.getLevel(instance.originDimension);
             if (originWorld != null) {
-                BlockPos exit = findPortalFrontExit(originWorld, instance.origin);
+                BlockPos exit = instance.customGate
+                        ? findCustomGateExit(originWorld, instance)
+                        : findPortalFrontExit(originWorld, instance.origin);
                 player.teleportTo(originWorld, exit.getX() + 0.5, exit.getY(),
                         exit.getZ() + 0.5, Set.of(), 0.0F, 0.0F);
             }
@@ -384,6 +474,31 @@ public final class DungeonManager {
                 instance.spawnPoint.getZ() + 0.5, Set.of(), player.getYRot(), player.getXRot());
         player.displayClientMessage(Component.literal("Expedición: Mina Abandonada · dificultad 1 · sin modificadores.")
                 .withStyle(ChatFormatting.GOLD), true);
+    }
+
+    private static BlockPos findCustomGateExit(ServerLevel world, Instance instance) {
+        int width = instance.gateMaxX - instance.gateMinX + 1;
+        int length = instance.gateMaxZ - instance.gateMinZ + 1;
+        BlockPos origin = instance.origin;
+        for (int distance = 1; distance <= 6; distance++) {
+            for (int offset = 0; offset < Math.max(width, length); offset++) {
+                BlockPos[] candidates = {
+                        origin.offset(offset, 0, -distance),
+                        origin.offset(width - 1 - offset, 0, length - 1 + distance),
+                        origin.offset(-distance, 0, offset),
+                        origin.offset(width - 1 + distance, 0, length - 1 - offset)
+                };
+                for (BlockPos feet : candidates) {
+                    BlockPos head = feet.above();
+                    if (world.getBlockState(feet.below()).isSolid()
+                            && world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()
+                            && world.getBlockState(head).getCollisionShape(world, head).isEmpty()
+                            && world.getBlockState(feet).getFluidState().isEmpty()
+                            && world.getBlockState(head).getFluidState().isEmpty()) return feet;
+                }
+            }
+        }
+        return origin.offset(width / 2, 0, length + 2);
     }
 
     private static BlockPos findPortalFrontExit(ServerLevel world, BlockPos portalBase) {
@@ -1531,7 +1646,7 @@ public final class DungeonManager {
         if (mirror == null) { player.displayClientMessage(Component.literal("No se ha encontrado la dimensión espejo de Minas."), false); return; }
         MIRROR_RETURNS.put(player.getUUID(), new ReturnPoint(player.serverLevel().dimension(), player.blockPosition(), player.getYRot(), player.getXRot()));
         player.teleportTo(mirror, 7.5, 65.0, 7.5, Set.of(), player.getYRot(), player.getXRot());
-        player.displayClientMessage(Component.literal("Dimensión espejo: esmeralda y redstone delimitan las salas. Nuevas salas con 3, 2 y 1 salidas; solo se conectan por aberturas enfrentadas.")
+        player.displayClientMessage(Component.literal("Mirror: esmeralda y redstone delimitan salas. Para portales, marca una plantilla de 2×2×2 a 9×9×9, coloca dentro el bloque activador y usa /dm dungeon mines mirror gate add <id> <peso> <bloque>. Usa gate remove para retirarla.")
                 .withStyle(ChatFormatting.GOLD), false);
     }
 
@@ -1541,6 +1656,232 @@ public final class DungeonManager {
         ServerLevel world = player.getServer().getLevel(point.dimension);
         if (world != null) player.teleportTo(world, point.pos.getX() + 0.5, point.pos.getY(), point.pos.getZ() + 0.5,
                 Set.of(), point.yaw, point.pitch);
+    }
+
+    private static List<GeneralConfig.DungeonGatePoolEntry> getDungeonGatePool() {
+        GeneralConfig general = ConfigManager.general();
+        if (general.dungeonGatePools == null) general.dungeonGatePools = new ArrayList<>();
+        return general.dungeonGatePools;
+    }
+
+    public static List<String> gatePoolIds() {
+        return getDungeonGatePool().stream()
+                .filter(entry -> entry != null && entry.id != null)
+                .map(entry -> entry.id).sorted().toList();
+    }
+
+    public static String gatePoolList() {
+        List<GeneralConfig.DungeonGatePoolEntry> pool = getDungeonGatePool();
+        double total = pool.stream().filter(entry -> entry != null && entry.weight > 0.0)
+                .mapToDouble(entry -> entry.weight).sum();
+        StringBuilder out = new StringBuilder("Plantillas de portal disponibles en Mines:");
+        if (pool.isEmpty()) return out.append("\n(No hay portales personalizados; se utiliza la entrada clásica.)").toString();
+        for (GeneralConfig.DungeonGatePoolEntry entry : pool) {
+            double chance = total <= 0.0 ? 0.0 : entry.weight / total * 100.0;
+            out.append("\n").append(entry.id).append(" · ").append(entry.displayName)
+                    .append(" · ").append(entry.maxX - entry.minX + 1).append("×")
+                    .append(entry.maxY - entry.minY + 1).append("×")
+                    .append(entry.maxZ - entry.minZ + 1)
+                    .append(" · activador ").append(entry.teleportBlock)
+                    .append(" · peso ").append(String.format(Locale.ROOT, "%.2f", entry.weight))
+                    .append(" · prob. aprox. ").append(String.format(Locale.ROOT, "%.1f%%", chance));
+        }
+        return out.toString();
+    }
+
+    public static String addCurrentMirrorGate(ServerPlayer player, String requestedId,
+                                              double weight, String requestedBlock) {
+        if (requestedId == null || !requestedId.matches("[A-Za-z0-9_-]{1,48}"))
+            return "ERROR: El nombre debe tener entre 1 y 48 caracteres y solo puede contener letras, números, guion o guion bajo.";
+        if (!Double.isFinite(weight) || weight < 0.0 || weight > 1000.0)
+            return "ERROR: El peso debe estar entre 0 y 1000.";
+        if (player == null || !player.serverLevel().dimension().equals(MIRROR_MINES))
+            return "ERROR: Debes estar dentro de una plantilla de portal en la dimensión espejo.";
+
+        ResourceLocation blockId = ResourceLocation.tryParse(requestedBlock);
+        if (blockId == null || !BuiltInRegistries.BLOCK.containsKey(blockId))
+            return "ERROR: No existe el bloque " + requestedBlock + ". Usa su identificador de registro.";
+        Block trigger = BuiltInRegistries.BLOCK.get(blockId);
+        if (trigger == Blocks.AIR || trigger == Blocks.EMERALD_BLOCK || trigger == Blocks.REDSTONE_BLOCK
+                || trigger == Blocks.GOLD_BLOCK || trigger == Blocks.DIAMOND_BLOCK)
+            return "ERROR: El activador debe ser un bloque normal dentro de la plantilla, no un marcador.";
+
+        GateBounds bounds = findCurrentMarkedGate(player);
+        if (bounds == null)
+            return "ERROR: Colócate dentro de una plantilla delimitada por esmeralda y redstone. Cada dimensión debe medir entre 2 y 9 bloques.";
+        boolean hasTrigger = false;
+        for (BlockPos pos : BlockPos.betweenClosed(bounds.min(), bounds.max())) {
+            if (pos.equals(bounds.min()) || pos.equals(bounds.max())) continue;
+            if (player.serverLevel().getBlockState(pos).is(trigger)) {
+                hasTrigger = true;
+                break;
+            }
+        }
+        if (!hasTrigger)
+            return "ERROR: Coloca al menos un bloque " + blockId + " dentro de los límites; ese bloque activará el portal.";
+
+        String id = requestedId.toLowerCase(Locale.ROOT);
+        List<GeneralConfig.DungeonGatePoolEntry> pool = getDungeonGatePool();
+        if (pool.stream().anyMatch(entry -> entry != null && id.equalsIgnoreCase(entry.id)))
+            return "ERROR: Ya existe una plantilla de portal llamada " + id + ".";
+        if (pool.stream().anyMatch(entry -> entry != null && sameBounds(entry, bounds)))
+            return "ERROR: Esa construcción ya está registrada con otro nombre.";
+
+        String display = id.replace('_', ' ');
+        pool.add(new GeneralConfig.DungeonGatePoolEntry(id, display,
+                bounds.min().getX(), bounds.min().getY(), bounds.min().getZ(),
+                bounds.max().getX(), bounds.max().getY(), bounds.max().getZ(),
+                weight, blockId.toString()));
+        ConfigManager.saveGeneral();
+        return "OK: Portal " + id + " añadido con peso " + weight + ", activador " + blockId
+                + " y tamaño " + (bounds.max().getX() - bounds.min().getX() + 1) + "×"
+                + (bounds.max().getY() - bounds.min().getY() + 1) + "×"
+                + (bounds.max().getZ() - bounds.min().getZ() + 1) + ".";
+    }
+
+    public static String removeCurrentMirrorGate(ServerPlayer player) {
+        GateBounds bounds = findCurrentMarkedGate(player);
+        if (bounds == null)
+            return "ERROR: Colócate dentro de una plantilla de portal delimitada por esmeralda y redstone.";
+        GeneralConfig.DungeonGatePoolEntry target = getDungeonGatePool().stream()
+                .filter(entry -> entry != null && sameBounds(entry, bounds))
+                .findFirst().orElse(null);
+        if (target == null) return "ERROR: Esa plantilla no está registrada en la pool de portales.";
+        getDungeonGatePool().remove(target);
+        ConfigManager.saveGeneral();
+        return "OK: Portal " + target.id + " retirado de la pool. Su construcción permanece en el Mirror.";
+    }
+
+    public static String removeMirrorGate(String requestedId) {
+        if (requestedId == null || requestedId.isBlank()) return "ERROR: Indica el nombre del portal.";
+        GeneralConfig.DungeonGatePoolEntry target = getDungeonGatePool().stream()
+                .filter(entry -> entry != null && entry.id != null && entry.id.equalsIgnoreCase(requestedId))
+                .findFirst().orElse(null);
+        if (target == null) return "ERROR: No existe una plantilla de portal llamada " + requestedId + ".";
+        getDungeonGatePool().remove(target);
+        ConfigManager.saveGeneral();
+        return "OK: Portal " + target.id + " retirado de la pool. Su construcción permanece en el Mirror.";
+    }
+
+    private static GateBounds findCurrentMarkedGate(ServerPlayer player) {
+        if (player == null || !player.serverLevel().dimension().equals(MIRROR_MINES)) return null;
+        BlockPos playerPos = player.blockPosition();
+        ServerLevel world = player.serverLevel();
+        List<BlockPos> starts = new ArrayList<>();
+        List<BlockPos> ends = new ArrayList<>();
+        for (BlockPos pos : BlockPos.betweenClosed(playerPos.offset(-16, -12, -16),
+                playerPos.offset(16, 12, 16))) {
+            var state = world.getBlockState(pos);
+            if (state.is(Blocks.EMERALD_BLOCK)) starts.add(pos.immutable());
+            else if (state.is(Blocks.REDSTONE_BLOCK)) ends.add(pos.immutable());
+        }
+        GateBounds best = null;
+        int bestVolume = Integer.MAX_VALUE;
+        for (BlockPos min : starts) {
+            if (playerPos.getX() < min.getX() || playerPos.getY() < min.getY()
+                    || playerPos.getZ() < min.getZ()) continue;
+            for (BlockPos max : ends) {
+                int width = max.getX() - min.getX() + 1;
+                int height = max.getY() - min.getY() + 1;
+                int length = max.getZ() - min.getZ() + 1;
+                if (width < 2 || width > 9 || height < 2 || height > 9
+                        || length < 2 || length > 9) continue;
+                if (playerPos.getX() > max.getX() || playerPos.getY() > max.getY()
+                        || playerPos.getZ() > max.getZ()) continue;
+                int volume = width * height * length;
+                if (volume < bestVolume) {
+                    best = new GateBounds(min, max);
+                    bestVolume = volume;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean sameBounds(GeneralConfig.DungeonGatePoolEntry entry, GateBounds bounds) {
+        return entry.minX == bounds.min().getX() && entry.minY == bounds.min().getY()
+                && entry.minZ == bounds.min().getZ() && entry.maxX == bounds.max().getX()
+                && entry.maxY == bounds.max().getY() && entry.maxZ == bounds.max().getZ();
+    }
+
+    private static boolean isValidGateTemplate(GeneralConfig.DungeonGatePoolEntry entry) {
+        if (entry == null || entry.teleportBlock == null || entry.teleportBlock.isBlank()) return false;
+        int width = entry.maxX - entry.minX + 1;
+        int height = entry.maxY - entry.minY + 1;
+        int length = entry.maxZ - entry.minZ + 1;
+        return width >= 2 && width <= 9 && height >= 2 && height <= 9
+                && length >= 2 && length <= 9;
+    }
+
+    private static boolean gateContainsTrigger(ServerLevel mirror, GeneralConfig.DungeonGatePoolEntry entry) {
+        ResourceLocation blockId = ResourceLocation.tryParse(entry.teleportBlock);
+        if (blockId == null || !BuiltInRegistries.BLOCK.containsKey(blockId)) return false;
+        Block trigger = BuiltInRegistries.BLOCK.get(blockId);
+        for (BlockPos pos : BlockPos.betweenClosed(new BlockPos(entry.minX, entry.minY, entry.minZ),
+                new BlockPos(entry.maxX, entry.maxY, entry.maxZ))) {
+            if ((pos.getX() == entry.minX && pos.getY() == entry.minY && pos.getZ() == entry.minZ)
+                    || (pos.getX() == entry.maxX && pos.getY() == entry.maxY && pos.getZ() == entry.maxZ))
+                continue;
+            if (mirror.getBlockState(pos).is(trigger)) return true;
+        }
+        return false;
+    }
+
+    private static GateTemplateSnapshot chooseGateTemplate(ServerLevel mirror) {
+        if (mirror == null) return null;
+        List<GeneralConfig.DungeonGatePoolEntry> valid = getDungeonGatePool().stream()
+                .filter(entry -> entry != null && entry.weight > 0.0 && isValidGateTemplate(entry)
+                        && gateContainsTrigger(mirror, entry))
+                .toList();
+        if (valid.isEmpty()) return null;
+
+        double total = valid.stream().mapToDouble(entry -> entry.weight).sum();
+        double roll = RANDOM.nextDouble() * total;
+        for (GeneralConfig.DungeonGatePoolEntry entry : valid) {
+            roll -= entry.weight;
+            if (roll < 0.0) return snapshot(entry);
+        }
+        return snapshot(valid.get(valid.size() - 1));
+    }
+
+    private static GateTemplateSnapshot snapshot(GeneralConfig.DungeonGatePoolEntry entry) {
+        return new GateTemplateSnapshot(entry.id, entry.minX, entry.minY, entry.minZ,
+                entry.maxX, entry.maxY, entry.maxZ, entry.teleportBlock);
+    }
+
+    private static void triggerCustomGateAtPlayer(ServerPlayer player) {
+        if (player == null || player.serverLevel().dimension().equals(DUNGEONS)
+                || player.serverLevel().dimension().equals(MIRROR_MINES)) return;
+        ServerLevel world = player.serverLevel();
+        AABB box = player.getBoundingBox();
+        int minX = net.minecraft.util.Mth.floor(box.minX);
+        int maxX = net.minecraft.util.Mth.floor(box.maxX);
+        int minY = net.minecraft.util.Mth.floor(box.minY) - 1;
+        int maxY = net.minecraft.util.Mth.floor(box.maxY);
+        int minZ = net.minecraft.util.Mth.floor(box.minZ);
+        int maxZ = net.minecraft.util.Mth.floor(box.maxZ);
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    UUID id = GATE_LINKS.get(key(world, pos));
+                    Instance instance = id == null ? null : INSTANCES.get(id);
+                    if (instance != null && instance.customGate
+                            && instance.originDimension.equals(world.dimension())) {
+                        onGateTouched(world, pos, player);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    private record GateBounds(BlockPos min, BlockPos max) {}
+    private record GateTemplateSnapshot(String id, int minX, int minY, int minZ,
+                                        int maxX, int maxY, int maxZ, String teleportBlock) {
+        int width() { return maxX - minX + 1; }
+        int height() { return maxY - minY + 1; }
+        int length() { return maxZ - minZ + 1; }
     }
 
     private static List<GeneralConfig.DungeonRoomPoolEntry> getDungeonRoomPool() {
@@ -1828,7 +2169,9 @@ public final class DungeonManager {
                     if (!area.contains(player.position())) continue;
                     ServerLevel returnWorld = server.getLevel(instance.originDimension);
                     if (returnWorld == null) returnWorld = server.overworld();
-                    BlockPos returnPos = instance.origin.offset(1, 0, 3);
+                    BlockPos returnPos = instance.customGate
+                            ? findCustomGateExit(returnWorld, instance)
+                            : instance.origin.offset(1, 0, 3);
                     player.teleportTo(returnWorld, returnPos.getX() + 0.5, returnPos.getY(),
                             returnPos.getZ() + 0.5, Set.of(), player.getYRot(), player.getXRot());
                     restorePlayerMode(player);
@@ -1848,17 +2191,30 @@ public final class DungeonManager {
     private static void removeGate(MinecraftServer server, Instance in) {
         ServerLevel origin = server.getLevel(in.originDimension);
         if (origin != null) {
-            for (int dx = 0; dx < 2; dx++) for (int dy = 0; dy < 3; dy++) {
-                BlockPos p = in.origin.offset(dx, dy, 0);
-                origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
-                GATE_LINKS.remove(key(origin, p));
-            }
-            for (int dx = -2; dx <= 3; dx++) {
-                for (int dy = 0; dy <= 4; dy++) {
-                    for (int dz = -2; dz <= 2; dz++) {
-                        BlockPos p = in.origin.offset(dx, dy, dz);
-                        if (isPortalFrameBlock(origin.getBlockState(p)))
-                            origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+            if (in.customGate) {
+                int width = in.gateMaxX - in.gateMinX + 1;
+                int height = in.gateMaxY - in.gateMinY + 1;
+                int length = in.gateMaxZ - in.gateMinZ + 1;
+                for (int x = 0; x < width; x++)
+                    for (int y = 0; y < height; y++)
+                        for (int z = 0; z < length; z++) {
+                            BlockPos pos = in.origin.offset(x, y, z);
+                            GATE_LINKS.remove(key(origin, pos));
+                            origin.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+                        }
+            } else {
+                for (int dx = 0; dx < 2; dx++) for (int dy = 0; dy < 3; dy++) {
+                    BlockPos p = in.origin.offset(dx, dy, 0);
+                    origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+                    GATE_LINKS.remove(key(origin, p));
+                }
+                for (int dx = -2; dx <= 3; dx++) {
+                    for (int dy = 0; dy <= 4; dy++) {
+                        for (int dz = -2; dz <= 2; dz++) {
+                            BlockPos p = in.origin.offset(dx, dy, dz);
+                            if (isPortalFrameBlock(origin.getBlockState(p)))
+                                origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+                        }
                     }
                 }
             }
@@ -1979,6 +2335,10 @@ public final class DungeonManager {
                 s.slotX=i.x; s.slotZ=i.z; s.name=i.name; s.difficulty=i.difficulty;
                 s.label=i.labelUuid == null ? "" : i.labelUuid.toString(); s.started=i.started;
                 s.source=i.source.name(); s.dungeonType=i.dungeonType;
+                s.customGate = i.customGate;
+                s.gateMinX = i.gateMinX; s.gateMinY = i.gateMinY; s.gateMinZ = i.gateMinZ;
+                s.gateMaxX = i.gateMaxX; s.gateMaxY = i.gateMaxY; s.gateMaxZ = i.gateMaxZ;
+                s.gateTriggerBlock = i.gateTriggerBlock;
                 s.emptySinceGameTime=i.emptySinceGameTime;
                 s.createdAtGameTime = i.createdAtGameTime;
                 s.hasSpawnPoint = true;
@@ -2024,11 +2384,16 @@ public final class DungeonManager {
                 i.emptySinceGameTime=s.emptySinceGameTime;
                 i.createdAtGameTime=s.createdAtGameTime;
                 i.started=s.started;
+                i.customGate=s.customGate;
+                i.gateMinX=s.gateMinX; i.gateMinY=s.gateMinY; i.gateMinZ=s.gateMinZ;
+                i.gateMaxX=s.gateMaxX; i.gateMaxY=s.gateMaxY; i.gateMaxZ=s.gateMaxZ;
+                i.gateTriggerBlock=s.gateTriggerBlock == null ? "" : s.gateTriggerBlock;
                 INSTANCES.put(i.id,i);
                 ServerLevel origin=server.getLevel(dimension);
                 if(origin!=null) {
                     if (i.createdAtGameTime < 0L) i.createdAtGameTime = origin.getGameTime();
-                    placeGate(origin,i.origin,i.id);
+                    if (i.customGate) placeGate(origin, i.origin, i);
+                    else placeGate(origin,i.origin,i.id);
                 }
                 if (i.started) {
                     ServerLevel dungeon = server.getLevel(DUNGEONS);
@@ -2060,6 +2425,9 @@ public final class DungeonManager {
 
     private static final class SavedInstance {
         String id, dimension, name, difficulty, label, owner, source, dungeonType;
+        boolean customGate;
+        int gateMinX, gateMinY, gateMinZ, gateMaxX, gateMaxY, gateMaxZ;
+        String gateTriggerBlock;
         int x,y,z,slotX,slotZ;
         int spawnX, spawnY, spawnZ;
         boolean hasSpawnPoint;
@@ -2102,6 +2470,9 @@ public final class DungeonManager {
         PortalSource source = PortalSource.TIME;
         String dungeonType = "mines";
         boolean started;
+        boolean customGate;
+        int gateMinX, gateMinY, gateMinZ, gateMaxX, gateMaxY, gateMaxZ;
+        String gateTriggerBlock = "";
         long createdAtGameTime = -1L;
         long emptySinceGameTime = -1L;
         Instance(UUID id, ResourceKey<Level> dim, BlockPos origin, int x, int z, String name, String difficulty) {
