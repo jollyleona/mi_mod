@@ -153,11 +153,61 @@ public final class DifficultyCommand {
                                         }))))));
     }
 
+    private static final List<String> METEORITE_KEYS = List.of(
+            "height", "distance", "speed", "radius", "power",
+            "block_damage", "entity_damage", "knockback", "fire");
+
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> meteoriteCommand() {
-        return Commands.literal("meteorite").executes(DifficultyCommand::summonMeteorite);
+        return Commands.literal("meteorite")
+                .executes(ctx -> {
+                    ok(ctx, "Usa /dm meteorite spawn [height <n> distance <n> speed <n> radius <n> power <n> block_damage <true|false> entity_damage <true|false> knockback <n> fire <true|false>].");
+                    ok(ctx, "Valores base: height 28, distance 8, speed 0.15, radius 3, power 1, block_damage true, entity_damage true, knockback 1, fire false.");
+                    return 1;
+                })
+                .then(Commands.literal("spawn")
+                        .executes(ctx -> summonMeteorite(ctx, ""))
+                        .then(Commands.argument("parameters", StringArgumentType.greedyString())
+                                .suggests(DifficultyCommand::suggestMeteoriteParameters)
+                                .executes(ctx -> summonMeteorite(ctx,
+                                        StringArgumentType.getString(ctx, "parameters")))));
     }
 
-    private static int summonMeteorite(CommandContext<CommandSourceStack> ctx) {
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestMeteoriteParameters(
+            CommandContext<CommandSourceStack> ctx,
+            com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        String remaining = builder.getRemaining();
+        List<String> entered = commandTokens(remaining);
+        boolean trailingSpace = remaining.isEmpty() || Character.isWhitespace(remaining.charAt(remaining.length() - 1));
+        int completed = entered.size() - (trailingSpace ? 0 : 1);
+        if (completed < 0) completed = 0;
+        String active = trailingSpace || entered.isEmpty() ? "" : entered.get(entered.size() - 1);
+        var tokenBuilder = builder.createOffset(builder.getStart() + remaining.length() - active.length());
+        if (completed % 2 == 0) {
+            for (String key : METEORITE_KEYS)
+                if (key.startsWith(active.toLowerCase(Locale.ROOT))) tokenBuilder.suggest(key);
+        } else if (completed > 0) {
+            String key = entered.get(completed - 1).toLowerCase(Locale.ROOT);
+            String base = switch (key) {
+                case "height" -> "28";
+                case "distance" -> "8";
+                case "speed" -> "0.15";
+                case "radius" -> "3";
+                case "power", "knockback" -> "1";
+                case "block_damage", "entity_damage" -> "true";
+                case "fire" -> "false";
+                default -> "";
+            };
+            if (!base.isEmpty() && base.startsWith(active))
+                tokenBuilder.suggest(base, Component.literal("Valor base"));
+            if (key.equals("block_damage") || key.equals("entity_damage") || key.equals("fire")) {
+                if ("true".startsWith(active)) tokenBuilder.suggest("true");
+                if ("false".startsWith(active)) tokenBuilder.suggest("false");
+            }
+        }
+        return tokenBuilder.buildFuture();
+    }
+
+    private static int summonMeteorite(CommandContext<CommandSourceStack> ctx, String rawParameters) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null) {
             ctx.getSource().sendFailure(Component.literal("Ejecuta este comando desde un jugador."));
@@ -169,11 +219,66 @@ public final class DifficultyCommand {
             ctx.getSource().sendFailure(Component.literal("Prueba el meteorito fuera de las dimensiones protegidas de Mines."));
             return 0;
         }
+
+        int height = 28, radius = 3;
+        int distance = 8;
+        double speed = 0.15, power = 1.0, knockback = 1.0;
+        boolean blockDamage = true, entityDamage = true, fire = false;
+        List<String> tokens = rawParameters == null || rawParameters.isBlank()
+                ? List.of() : commandTokens(rawParameters);
+        if (tokens.size() % 2 != 0 || tokens.size() / 2 > METEORITE_KEYS.size()) {
+            ctx.getSource().sendFailure(Component.literal("Usa pares parámetro valor. Ejemplo: height 35 distance 10 speed 0.25 radius 5 power 1.5."));
+            return 0;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        try {
+            for (int i = 0; i < tokens.size(); i += 2) {
+                String key = tokens.get(i).toLowerCase(Locale.ROOT);
+                String value = tokens.get(i + 1);
+                if (!METEORITE_KEYS.contains(key) || !seen.add(key))
+                    throw new IllegalArgumentException("Parámetro desconocido o repetido: " + key);
+                switch (key) {
+                    case "height" -> {
+                        height = Integer.parseInt(value);
+                        if (height < 5 || height > 128) throw new IllegalArgumentException();
+                    }
+                    case "distance" -> {
+                        distance = Integer.parseInt(value);
+                        if (distance < 1 || distance > 64) throw new IllegalArgumentException();
+                    }
+                    case "speed" -> {
+                        speed = Double.parseDouble(value);
+                        if (!Double.isFinite(speed) || speed < 0.05 || speed > 3.0) throw new IllegalArgumentException();
+                    }
+                    case "radius" -> {
+                        radius = Integer.parseInt(value);
+                        if (radius < 0 || radius > 64) throw new IllegalArgumentException();
+                    }
+                    case "power", "knockback" -> {
+                        double parsed = Double.parseDouble(value);
+                        if (!Double.isFinite(parsed) || parsed < 0 || parsed > 10) throw new IllegalArgumentException();
+                        if (key.equals("power")) power = parsed; else knockback = parsed;
+                    }
+                    case "block_damage", "entity_damage", "fire" -> {
+                        if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false"))
+                            throw new IllegalArgumentException();
+                        boolean parsed = Boolean.parseBoolean(value);
+                        if (key.equals("block_damage")) blockDamage = parsed;
+                        else if (key.equals("entity_damage")) entityDamage = parsed;
+                        else fire = parsed;
+                    }
+                }
+            }
+        } catch (RuntimeException ex) {
+            ctx.getSource().sendFailure(Component.literal("Parámetros válidos: height 5–128, distance 1–64, speed 0.05–3, radius 0–64, power/knockback 0–10; block_damage, entity_damage y fire: true/false."));
+            return 0;
+        }
+
         Vec3 look = player.getLookAngle();
         net.minecraft.core.BlockPos spawnPos = net.minecraft.core.BlockPos.containing(
-                player.getX() + look.x * 8.0,
-                Math.min(world.getMaxBuildHeight() - 4.0, player.getY() + 28.0),
-                player.getZ() + look.z * 8.0);
+                player.getX() + look.x * distance,
+                Math.min(world.getMaxBuildHeight() - 4.0, player.getY() + height),
+                player.getZ() + look.z * distance);
         if (!world.getBlockState(spawnPos).canBeReplaced()) {
             ctx.getSource().sendFailure(Component.literal("No hay espacio libre para el meteorito. Aléjate de los bloques y vuelve a intentarlo."));
             return 0;
@@ -186,8 +291,18 @@ public final class DifficultyCommand {
             ctx.getSource().sendFailure(Component.literal("No se pudo crear el meteorito."));
             return 0;
         }
-        falling.setDeltaMovement(0.0, -0.15, 0.0);
-        ok(ctx, "Meteorite Block convocado. Al aterrizar genera un efecto visual de impacto sin daño ni destrucción.");
+        net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
+        data.putInt("mi_mod_meteorite_radius", radius);
+        data.putDouble("mi_mod_meteorite_power", power);
+        data.putBoolean("mi_mod_meteorite_block_damage", blockDamage);
+        data.putBoolean("mi_mod_meteorite_entity_damage", entityDamage);
+        data.putDouble("mi_mod_meteorite_knockback", knockback);
+        data.putBoolean("mi_mod_meteorite_fire", fire);
+        falling.blockData = data;
+        falling.setDeltaMovement(0.0, -speed, 0.0);
+        ok(ctx, "Meteorite Block convocado. Altura " + height + ", distancia " + distance
+                + ", velocidad " + formatNumber(speed) + ", radio " + radius
+                + ", potencia x" + formatNumber(power) + ".");
         return 1;
     }
 

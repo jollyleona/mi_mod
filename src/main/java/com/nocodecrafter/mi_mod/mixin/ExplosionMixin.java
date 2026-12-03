@@ -25,9 +25,26 @@ public abstract class ExplosionMixin {
     @Shadow public abstract void clearToBlow();
 
     private GeneralConfig.MobExplosionSettings mi_mod$settings() {
-        if (!(source instanceof Mob mob)) return null;
-        String id = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
-        return ConfigManager.general().mobExplosionOverrides.get(id);
+        if (source instanceof Mob mob) {
+            String id = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+            return ConfigManager.general().mobExplosionOverrides.get(id);
+        }
+        if (source instanceof net.minecraft.world.entity.item.FallingBlockEntity falling
+                && falling.getBlockState().is(com.nocodecrafter.mi_mod.MiModMod.METEORITE_BLOCK)
+                && falling.blockData != null) {
+            var data = falling.blockData;
+            GeneralConfig.MobExplosionSettings settings = new GeneralConfig.MobExplosionSettings();
+            settings.blockDamage = !data.contains("mi_mod_meteorite_block_damage")
+                    || data.getBoolean("mi_mod_meteorite_block_damage");
+            settings.entityDamage = !data.contains("mi_mod_meteorite_entity_damage")
+                    || data.getBoolean("mi_mod_meteorite_entity_damage");
+            settings.knockback = data.contains("mi_mod_meteorite_knockback")
+                    ? data.getDouble("mi_mod_meteorite_knockback") : 1.0;
+            settings.fire = data.contains("mi_mod_meteorite_fire")
+                    && data.getBoolean("mi_mod_meteorite_fire");
+            return settings;
+        }
+        return null;
     }
 
     @Inject(method = "finalizeExplosion", at = @At("HEAD"))
