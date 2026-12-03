@@ -1,7 +1,6 @@
 package com.nocodecrafter.mi_mod.mixin;
 
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
@@ -17,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class MobSpawnVariationMixin {
     @Inject(method = "finalizeSpawn", at = @At("RETURN"))
     private void mi_mod$applySpawnVariation(ServerLevelAccessor level, DifficultyInstance difficulty,
-            MobSpawnType spawnType, SpawnGroupData groupData, CompoundTag data,
+            MobSpawnType spawnType, SpawnGroupData groupData,
             CallbackInfoReturnable<SpawnGroupData> cir) {
         MobMechanics.applySpawnVariation((Mob) (Object) this);
     }
