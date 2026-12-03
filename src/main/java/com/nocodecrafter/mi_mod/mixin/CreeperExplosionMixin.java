@@ -2,6 +2,7 @@ package com.nocodecrafter.mi_mod.mixin;
 
 import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.config.GeneralConfig;
+import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.core.registries.BuiltInRegistries;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,7 +18,7 @@ public abstract class CreeperExplosionMixin {
     @Shadow private int explosionRadius;
 
     private GeneralConfig.MobExplosionSettings mi_mod$settings() {
-        String id = BuiltInRegistries.ENTITY_TYPE.getKey(((Creeper)(Object)this).getType()).toString();
+        String id = MobMechanics.configurationId((Creeper) (Object) this);
         return ConfigManager.general().mobExplosionOverrides.get(id);
     }
 

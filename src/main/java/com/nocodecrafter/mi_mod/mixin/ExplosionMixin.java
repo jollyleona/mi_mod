@@ -3,6 +3,7 @@ package com.nocodecrafter.mi_mod.mixin;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.dungeon.DungeonManager;
+import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.FallingBlockEntity;
@@ -27,7 +28,7 @@ public abstract class ExplosionMixin {
 
     private GeneralConfig.MobExplosionSettings mi_mod$settings() {
         if (source instanceof Mob mob) {
-            String id = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+            String id = MobMechanics.configurationId(mob);
             return ConfigManager.general().mobExplosionOverrides.get(id);
         }
         if (source instanceof FallingBlockEntity falling
