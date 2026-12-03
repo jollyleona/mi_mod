@@ -926,8 +926,6 @@ public final class DungeonManager {
                         .orElse(pool.get(0)));
     }
 
-    private record DoorwayInfo(int bottomOffset, int clearHeight, BlockState frameState) {}
-
     private record RoomTemplateInfo(GeneralConfig.DungeonRoomPoolEntry entry,
                                     Map<RoomSide, DoorwayInfo> doorways) {
         Set<RoomSide> openings() { return doorways.keySet(); }
@@ -1080,7 +1078,7 @@ public final class DungeonManager {
                 .filter(info -> isSpawnTemplate(info.entry()))
                 .findFirst().orElse(null);
         if (spawnTemplate != null && spawnTemplate.openings().isEmpty())
-            throw new IllegalStateException("SPAWN room has no valid 5-wide doorway with at least 3 blocks of clearance");
+            MiModMod.LOGGER.warn("[mi_mod] SPAWN room has no connected doorway; it will still be placed as the entrance room");
         List<RoomTemplateInfo> templates = detected.stream()
                 .filter(info -> !isSpawnTemplate(info.entry()))
                 .filter(info -> !info.openings().isEmpty())
