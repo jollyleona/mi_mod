@@ -253,6 +253,11 @@ public final class DifficultyCommand {
                                         .executes(DifficultyCommand::setMobSpawnBan))))
                 .then(Commands.argument("mob", StringArgumentType.word())
                         .suggests(mobSuggestions)
+                        .then(Commands.literal("explode")
+                                .executes(DifficultyCommand::showMobExplosion)
+                                .then(Commands.argument("changes", StringArgumentType.greedyString())
+                                        .suggests(DifficultyCommand::suggestMobExplosion)
+                                        .executes(DifficultyCommand::editMobExplosion)))
                         .then(Commands.literal("loot")
                                 .executes(DifficultyCommand::openMobLoot)
                                 .then(Commands.literal("reset").executes(DifficultyCommand::resetMobLoot))
@@ -500,6 +505,142 @@ public final class DifficultyCommand {
         return supported;
     }
 
+    private static final List<String> MOB_EXPLOSION_KEYS = List.of(
+            "radius", "power", "fuse", "block_damage", "entity_damage", "knockback", "fire");
+
+    private static GeneralConfig.MobExplosionSettings mobExplosionSettings(String mobId) {
+        return ConfigManager.general().mobExplosionOverrides.computeIfAbsent(
+                mobId, ignored -> new GeneralConfig.MobExplosionSettings());
+    }
+
+    private static int showMobExplosion(CommandContext<CommandSourceStack> ctx) {
+        String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (mobId == null || createMob(ctx, mobId) == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe ese mob."));
+            return 0;
+        }
+        GeneralConfig.MobExplosionSettings s = mobExplosionSettings(mobId);
+        ctx.getSource().sendSuccess(() -> Component.literal("Ajustes de explosión para " + mobId + ":").withStyle(ChatFormatting.GOLD), false);
+        ctx.getSource().sendSuccess(() -> Component.literal("radius " + s.radius + " · power " + formatNumber(s.power)
+                + " · fuse " + s.fuse + " · block_damage " + s.blockDamage
+                + " · entity_damage " + s.entityDamage + " · knockback " + formatNumber(s.knockback)
+                + " · fire " + s.fire).withStyle(ChatFormatting.GRAY), false);
+        ctx.getSource().sendSuccess(() -> Component.literal("Predeterminados: radius 3, power 1, fuse 30, block_damage true, entity_damage true, knockback 1, fire false."), false);
+        return 1;
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestMobExplosion(
+            CommandContext<CommandSourceStack> ctx, com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        String remaining = builder.getRemaining();
+        List<String> entered = commandTokens(remaining);
+        boolean trailingSpace = remaining.isEmpty() || Character.isWhitespace(remaining.charAt(remaining.length() - 1));
+        int completed = entered.size() - (trailingSpace ? 0 : 1);
+        if (completed < 0) completed = 0;
+        String active = trailingSpace || entered.isEmpty() ? "" : entered.get(entered.size() - 1);
+        var tokenBuilder = builder.createOffset(builder.getStart() + remaining.length() - active.length());
+        String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        GeneralConfig.MobExplosionSettings s = mobId == null ? new GeneralConfig.MobExplosionSettings() : mobExplosionSettings(mobId);
+        if (completed % 2 == 0) {
+            for (String key : MOB_EXPLOSION_KEYS)
+                if (key.startsWith(active.toLowerCase(Locale.ROOT))) tokenBuilder.suggest(key);
+        } else if (completed > 0) {
+            String key = entered.get(completed - 1).toLowerCase(Locale.ROOT);
+            String current = switch (key) {
+                case "radius" -> Integer.toString(s.radius);
+                case "power" -> formatNumber(s.power);
+                case "fuse" -> Integer.toString(s.fuse);
+                case "block_damage" -> Boolean.toString(s.blockDamage);
+                case "entity_damage" -> Boolean.toString(s.entityDamage);
+                case "knockback" -> formatNumber(s.knockback);
+                case "fire" -> Boolean.toString(s.fire);
+                default -> "";
+            };
+            String base = switch (key) {
+                case "radius" -> "3";
+                case "power", "knockback" -> "1";
+                case "fuse" -> "30";
+                case "block_damage", "entity_damage" -> "true";
+                case "fire" -> "false";
+                default -> "";
+            };
+            if (current.startsWith(active)) tokenBuilder.suggest(current, Component.literal("Valor actual"));
+            if (!current.equals(base) && base.startsWith(active)) tokenBuilder.suggest(base, Component.literal("Valor predeterminado"));
+            if (key.equals("block_damage") || key.equals("entity_damage") || key.equals("fire")) {
+                if ("true".startsWith(active)) tokenBuilder.suggest("true");
+                if ("false".startsWith(active)) tokenBuilder.suggest("false");
+            }
+        }
+        return tokenBuilder.buildFuture();
+    }
+
+    private static int editMobExplosion(CommandContext<CommandSourceStack> ctx) {
+        String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        if (mobId == null || createMob(ctx, mobId) == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe ese mob."));
+            return 0;
+        }
+        List<String> tokens = commandTokens(StringArgumentType.getString(ctx, "changes"));
+        if (tokens.isEmpty() || tokens.size() % 2 != 0 || tokens.size() / 2 > MOB_EXPLOSION_KEYS.size()) {
+            ctx.getSource().sendFailure(Component.literal("Formato: radius 6 power 2 fuse 20 block_damage false entity_damage true knockback 1.5 fire false."));
+            return 0;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        Map<String, Object> values = new java.util.LinkedHashMap<>();
+        try {
+            for (int i = 0; i < tokens.size(); i += 2) {
+                String key = tokens.get(i).toLowerCase(Locale.ROOT);
+                String raw = tokens.get(i + 1);
+                if (!MOB_EXPLOSION_KEYS.contains(key)) {
+                    ctx.getSource().sendFailure(Component.literal("Parámetro desconocido: " + key + ". Usa " + String.join(", ", MOB_EXPLOSION_KEYS) + "."));
+                    return 0;
+                }
+                if (!seen.add(key)) {
+                    ctx.getSource().sendFailure(Component.literal("No repitas el parámetro " + key + "."));
+                    return 0;
+                }
+                switch (key) {
+                    case "radius" -> {
+                        int v = Integer.parseInt(raw);
+                        if (v < 0 || v > 64) throw new IllegalArgumentException();
+                        values.put(key, v);
+                    }
+                    case "fuse" -> {
+                        int v = Integer.parseInt(raw);
+                        if (v < 1 || v > 120) throw new IllegalArgumentException();
+                        values.put(key, v);
+                    }
+                    case "power", "knockback" -> {
+                        double v = Double.parseDouble(raw);
+                        if (!Double.isFinite(v) || v < 0 || v > 10) throw new IllegalArgumentException();
+                        values.put(key, v);
+                    }
+                    case "block_damage", "entity_damage", "fire" -> {
+                        if (!raw.equalsIgnoreCase("true") && !raw.equalsIgnoreCase("false")) throw new IllegalArgumentException();
+                        values.put(key, Boolean.parseBoolean(raw));
+                    }
+                }
+            }
+        } catch (RuntimeException ex) {
+            ctx.getSource().sendFailure(Component.literal("Valor no válido. radius: 0–64, fuse: 1–120, power/knockback: 0–10 y los demás: true/false."));
+            return 0;
+        }
+        GeneralConfig.MobExplosionSettings s = mobExplosionSettings(mobId);
+        values.forEach((key, value) -> {
+            switch (key) {
+                case "radius" -> s.radius = (Integer) value;
+                case "power" -> s.power = (Double) value;
+                case "fuse" -> s.fuse = (Integer) value;
+                case "block_damage" -> s.blockDamage = (Boolean) value;
+                case "entity_damage" -> s.entityDamage = (Boolean) value;
+                case "knockback" -> s.knockback = (Double) value;
+                case "fire" -> s.fire = (Boolean) value;
+            }
+        });
+        ConfigManager.saveGeneral();
+        ok(ctx, "Guardados " + values.size() + " ajustes de explosión para " + mobId + ". Se conservan los demás valores.");
+        return values.size();
+    }
+
     private static int editMobAttributes(CommandContext<CommandSourceStack> ctx) {
         String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
         net.minecraft.world.entity.Mob mob = id == null ? null : createMob(ctx, id);
@@ -591,6 +732,7 @@ public final class DifficultyCommand {
         GeneralConfig general = ConfigManager.general();
         general.mobAttributeOverrides.remove(id);
         general.mobEffectOverrides.remove(id);
+        general.mobExplosionOverrides.remove(id);
         ConfigManager.saveGeneral();
         for (LevelConfig level : ConfigManager.levels()) {
             if (level.mobOverrides != null) level.mobOverrides.remove(id);

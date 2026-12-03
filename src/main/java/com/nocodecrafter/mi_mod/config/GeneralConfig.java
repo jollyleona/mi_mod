@@ -19,6 +19,8 @@ public class GeneralConfig {
     public java.util.Map<String, java.util.Map<String, Double>> mobAttributeOverrides = new java.util.LinkedHashMap<>();
     /** Per-mob effects rolled independently on spawn; chance is a percentage from 0 to 100. */
     public java.util.Map<String, List<MobEffectOverride>> mobEffectOverrides = new java.util.LinkedHashMap<>();
+    /** Per-mob explosion behavior, applied when that mob creates a vanilla Explosion. */
+    public java.util.Map<String, MobExplosionSettings> mobExplosionOverrides = new java.util.LinkedHashMap<>();
     /** Direct base-attribute values for players; keys are UUIDs or the global key "everyone". */
     public java.util.Map<String, java.util.Map<String, Double>> playerAttributeOverrides = new java.util.LinkedHashMap<>();
     public List<String> excludedMobs = new ArrayList<>(List.of(
@@ -179,6 +181,16 @@ public class GeneralConfig {
             this.amplifier = amplifier;
             this.chance = chance;
         }
+    }
+
+    public static class MobExplosionSettings {
+        public int radius = 3;
+        public double power = 1.0;
+        public int fuse = 30;
+        public boolean blockDamage = true;
+        public boolean entityDamage = true;
+        public double knockback = 1.0;
+        public boolean fire = false;
     }
 
     public static class Mechanics {
