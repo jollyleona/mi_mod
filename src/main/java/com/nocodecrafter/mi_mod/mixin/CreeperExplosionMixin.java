@@ -36,6 +36,7 @@ public abstract class CreeperExplosionMixin {
             index = 4)
     private float mi_mod$configureExplosionPower(float vanillaPower) {
         GeneralConfig.MobExplosionSettings settings = mi_mod$settings();
-        return settings == null ? vanillaPower : (float)(vanillaPower * settings.power);
+        return settings == null ? vanillaPower
+                : (float) Math.min(256.0, vanillaPower * MobMechanics.explosionPowerScale(settings.power));
     }
 }

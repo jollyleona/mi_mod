@@ -45,7 +45,8 @@ public final class MeteoriteBlock extends FallingBlock {
         boolean fire = data != null && data.contains("mi_mod_meteorite_fire")
                 && data.getBoolean("mi_mod_meteorite_fire");
 
-        float strength = (float) Math.max(0.0, Math.min(64.0, radius * power));
+        float strength = (float) Math.max(0.0, Math.min(256.0,
+                radius * com.nocodecrafter.mi_mod.mechanics.MobMechanics.explosionPowerScale(power)));
         serverLevel.explode(fallingEntity, x, y, z, strength, fire,
                 blockDamage ? Level.ExplosionInteraction.TNT : Level.ExplosionInteraction.NONE);
         // Keep the meteorite block at the impact point even when the blast damages blocks.

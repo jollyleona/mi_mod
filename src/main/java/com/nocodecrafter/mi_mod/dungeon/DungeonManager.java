@@ -73,6 +73,7 @@ public final class DungeonManager {
         if (mirror != null) {
             buildMirrorTemplatesIfMissing(mirror);
             buildAdditionalMirrorTemplatesIfMissing(mirror);
+            buildIndustrialMirrorTemplatesIfMissing(mirror);
             migrateMirrorTemplateMarkers(mirror);
         } else MiModMod.LOGGER.error("[mi_mod] missing dimension mi_mod:mirror_mines");
     }
@@ -518,14 +519,135 @@ public final class DungeonManager {
     }
 
     /**
-     * Each expedition gets a different connected footprint of 12-20 rooms.
-     * Each room is selected independently from the editable, weighted template pool.
+     * Each expedition gets a connected, irregular footprint of 12-20 rooms.
+     * The abstract 4×5 graph only chooses branch directions; it does not set room coordinates.
      */
     private static final int GRID_WIDTH = 4;
     private static final int GRID_HEIGHT = 5;
 
     private record RoomPlacement(BlockPos origin, int width, int height, int length) {
         BlockPos center() { return origin.offset(width / 2, 1, length / 2); }
+        int minX() { return origin.getX(); }
+        int maxX() { return origin.getX() + width - 1; }
+        int minZ() { return origin.getZ(); }
+        int maxZ() { return origin.getZ() + length - 1; }
+    }
+
+    private record PlacedLayout(Map<Integer, RoomPlacement> placements,
+                                List<RoomPlacement> rooms, int minX, int maxX, int minZ, int maxZ) {}
+    private record MineFootprint(int minX, int maxX, int minZ, int maxZ) {
+        boolean intersects(MineFootprint other) {
+            return minX <= other.maxX() && maxX >= other.minX()
+                    && minZ <= other.maxZ() && maxZ >= other.minZ();
+        }
+    }
+
+    /** Layout is grown from connected doorways; this validates room footprints and every 7-wide tunnel. */
+    private static PlacedLayout tryPlaceRoomLayout(RoomLayout layout, Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosen,
+                                                    int centerX, int centerZ, int corridorMin, int corridorMax) {
+        Map<Integer, RoomPlacement> placements = new LinkedHashMap<>();
+        List<RoomPlacement> rooms = new ArrayList<>();
+        List<MineFootprint> tunnels = new ArrayList<>();
+        GeneralConfig.DungeonRoomPoolEntry rootTemplate = chosen.get(layout.startCell());
+        if (rootTemplate == null) return null;
+        RoomPlacement root = placementAt(centerX - roomWidth(rootTemplate) / 2,
+                centerZ - roomLength(rootTemplate) / 2, rootTemplate);
+        placements.put(layout.startCell(), root);
+        rooms.add(root);
+
+        for (RoomEdge edge : layout.connections()) {
+            RoomPlacement parent = placements.get(edge.first());
+            GeneralConfig.DungeonRoomPoolEntry childTemplate = chosen.get(edge.second());
+            if (parent == null || childTemplate == null) return null;
+            int gap = randomBetween(corridorMin, corridorMax);
+            int childX, childZ;
+            switch (edge.firstSide()) {
+                case EAST -> {
+                    childX = parent.maxX() + 1 + gap;
+                    childZ = parent.center().getZ() - roomLength(childTemplate) / 2;
+                }
+                case WEST -> {
+                    childX = parent.minX() - gap - roomWidth(childTemplate);
+                    childZ = parent.center().getZ() - roomLength(childTemplate) / 2;
+                }
+                case SOUTH -> {
+                    childX = parent.center().getX() - roomWidth(childTemplate) / 2;
+                    childZ = parent.maxZ() + 1 + gap;
+                }
+                case NORTH -> {
+                    childX = parent.center().getX() - roomWidth(childTemplate) / 2;
+                    childZ = parent.minZ() - gap - roomLength(childTemplate);
+                }
+                default -> throw new IllegalStateException("Unknown room direction");
+            }
+            RoomPlacement child = placementAt(childX, childZ, childTemplate);
+            if (!insideMineBuildBounds(child, centerX, centerZ)) return null;
+            for (RoomPlacement previous : rooms) {
+                if (roomsOverlapWithClearance(child, previous, 1)) return null;
+            }
+            for (MineFootprint previousTunnel : tunnels) {
+                if (roomIntersectsFootprint(child, previousTunnel)) return null;
+            }
+            MineFootprint newTunnel = tunnelFootprint(parent, child, edge.firstSide());
+            for (RoomPlacement previous : rooms) {
+                if (previous == parent) continue;
+                if (roomIntersectsFootprint(previous, newTunnel)) return null;
+            }
+            for (MineFootprint previousTunnel : tunnels) {
+                if (newTunnel.intersects(previousTunnel)) return null;
+            }
+            tunnels.add(newTunnel);
+            placements.put(edge.second(), child);
+            rooms.add(child);
+        }
+
+        int minX = rooms.stream().mapToInt(RoomPlacement::minX).min().orElse(centerX);
+        int maxX = rooms.stream().mapToInt(RoomPlacement::maxX).max().orElse(centerX);
+        int minZ = rooms.stream().mapToInt(RoomPlacement::minZ).min().orElse(centerZ);
+        int maxZ = rooms.stream().mapToInt(RoomPlacement::maxZ).max().orElse(centerZ);
+        return new PlacedLayout(placements, rooms, minX, maxX, minZ, maxZ);
+    }
+
+    private static int roomWidth(GeneralConfig.DungeonRoomPoolEntry entry) {
+        return entry.maxX - entry.minX + 1;
+    }
+
+    private static int roomLength(GeneralConfig.DungeonRoomPoolEntry entry) {
+        return entry.maxZ - entry.minZ + 1;
+    }
+
+    private static RoomPlacement placementAt(int x, int z, GeneralConfig.DungeonRoomPoolEntry template) {
+        return new RoomPlacement(new BlockPos(x, 68, z), roomWidth(template),
+                template.maxY - template.minY + 1, roomLength(template));
+    }
+
+    private static boolean insideMineBuildBounds(RoomPlacement room, int centerX, int centerZ) {
+        // clearArea reserves a 105×132 half-footprint around each instance slot.
+        return room.minX() >= centerX - 100 && room.maxX() <= centerX + 100
+                && room.minZ() >= centerZ - 127 && room.maxZ() <= centerZ + 127;
+    }
+
+    private static boolean roomsOverlapWithClearance(RoomPlacement a, RoomPlacement b, int clearance) {
+        return a.minX() <= b.maxX() + clearance && a.maxX() + clearance >= b.minX()
+                && a.minZ() <= b.maxZ() + clearance && a.maxZ() + clearance >= b.minZ();
+    }
+
+    private static MineFootprint tunnelFootprint(RoomPlacement from, RoomPlacement to, RoomSide side) {
+        return switch (side) {
+            case EAST -> new MineFootprint(from.maxX(), to.minX(),
+                    from.center().getZ() - 3, from.center().getZ() + 3);
+            case WEST -> new MineFootprint(to.maxX(), from.minX(),
+                    from.center().getZ() - 3, from.center().getZ() + 3);
+            case SOUTH -> new MineFootprint(from.center().getX() - 3, from.center().getX() + 3,
+                    from.maxZ(), to.minZ());
+            case NORTH -> new MineFootprint(from.center().getX() - 3, from.center().getX() + 3,
+                    to.maxZ(), from.minZ());
+        };
+    }
+
+    private static boolean roomIntersectsFootprint(RoomPlacement room, MineFootprint footprint) {
+        return room.minX() <= footprint.maxX() && room.maxX() >= footprint.minX()
+                && room.minZ() <= footprint.maxZ() && room.maxZ() >= footprint.minZ();
     }
 
     private static int configRangeValue(Map<String, Integer> values, String dungeonId, int fallback) {
@@ -621,57 +743,44 @@ public final class DungeonManager {
         if (corridorMin > corridorMax) { corridorMin = 7; corridorMax = 22; }
 
         int roomCount = randomBetween(roomsMin, roomsMax);
-        RoomLayout layout = generateRoomLayout(roomCount, selectable, mirror);
+        RoomLayout layout = null;
+        PlacedLayout placed = null;
+        int bestRoomCount = 0;
+        // The graph is randomized on every attempt. Reject entire candidates if a room or tunnel
+        // would overlap, and retry until a complete layout fits the reserved instance footprint.
+        for (int attempt = 0; attempt < 48; attempt++) {
+            RoomLayout candidate = generateRoomLayout(roomCount, selectable, mirror);
+            PlacedLayout candidatePlacement = tryPlaceRoomLayout(
+                    candidate, candidate.templates(), in.x, in.z, corridorMin, corridorMax);
+            if (candidatePlacement != null && candidate.cells().size() > bestRoomCount) {
+                layout = candidate;
+                placed = candidatePlacement;
+                bestRoomCount = candidate.cells().size();
+            }
+            if (candidatePlacement != null && candidate.cells().size() >= roomCount) break;
+        }
+        if (layout == null || placed == null) {
+            MiModMod.LOGGER.error("[mi_mod] could not find a collision-free Mines room layout");
+            return;
+        }
+
         List<Integer> roomCells = layout.cells();
         int startCell = layout.startCell();
         List<RoomEdge> connections = layout.connections();
         Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosenRooms = layout.templates();
         Map<Integer, Set<RoomSide>> templateOpenings = layout.openings();
+        Map<Integer, RoomPlacement> placements = placed.placements();
+        List<RoomPlacement> allRooms = placed.rooms();
+        List<RoomPlacement> enemyRooms = new ArrayList<>();
         if (roomCells.size() < roomCount) {
-            MiModMod.LOGGER.warn("[mi_mod] Mines only placed {} of {} requested rooms: no further facing doorway pairs were available",
+            MiModMod.LOGGER.warn("[mi_mod] Mines only placed {} of {} requested rooms after collision-safe retries",
                     roomCells.size(), roomCount);
         }
 
-        int[] columnWidths = new int[GRID_WIDTH];
-        int[] rowLengths = new int[GRID_HEIGHT];
         for (int cell : roomCells) {
             GeneralConfig.DungeonRoomPoolEntry template = chosenRooms.get(cell);
-            int col = cell % GRID_WIDTH;
-            int row = cell / GRID_WIDTH;
-            columnWidths[col] = Math.max(columnWidths[col], template.maxX - template.minX + 1);
-            rowLengths[row] = Math.max(rowLengths[row], template.maxZ - template.minZ + 1);
-        }
-
-        int[] columnOffsets = new int[GRID_WIDTH];
-        int[] rowOffsets = new int[GRID_HEIGHT];
-        int totalWidth = columnWidths[0];
-        for (int col = 1; col < GRID_WIDTH; col++) {
-            columnOffsets[col] = totalWidth + randomBetween(corridorMin, corridorMax);
-            totalWidth = columnOffsets[col] + columnWidths[col];
-        }
-        int totalLength = rowLengths[0];
-        for (int row = 1; row < GRID_HEIGHT; row++) {
-            rowOffsets[row] = totalLength + randomBetween(corridorMin, corridorMax);
-            totalLength = rowOffsets[row] + rowLengths[row];
-        }
-        int gridStartX = in.x - totalWidth / 2;
-        int gridStartZ = in.z - totalLength / 2;
-
-        Map<Integer, RoomPlacement> placements = new HashMap<>();
-        List<RoomPlacement> enemyRooms = new ArrayList<>();
-        List<RoomPlacement> allRooms = new ArrayList<>();
-        for (int cell : roomCells) {
-            int col = cell % GRID_WIDTH;
-            int row = cell / GRID_WIDTH;
-            GeneralConfig.DungeonRoomPoolEntry template = chosenRooms.get(cell);
-            int width = template.maxX - template.minX + 1;
-            int height = template.maxY - template.minY + 1;
-            int length = template.maxZ - template.minZ + 1;
-            int minX = gridStartX + columnOffsets[col] + columnWidths[col] / 2 - width / 2;
-            int minZ = gridStartZ + rowOffsets[row] + rowLengths[row] / 2 - length / 2;
-            RoomPlacement placement = new RoomPlacement(new BlockPos(minX, 68, minZ), width, height, length);
-            placements.put(cell, placement);
-            allRooms.add(placement);
+            RoomPlacement placement = placements.get(cell);
+            if (placement == null) continue;
             copyRoom(mirror, target, new BlockPos(template.minX, template.minY, template.minZ),
                     new BlockPos(template.maxX, template.maxY, template.maxZ), placement.origin());
             placeRoomSpawnProof(target, placement);
@@ -685,7 +794,7 @@ public final class DungeonManager {
             if (roomDegree(connections, cell) != 1) continue;
             for (RoomSide side : templateOpenings.getOrDefault(cell, Set.of())) {
                 boolean alreadyConnected = connections.stream().anyMatch(edge ->
-                        edge.contains(cell) && directionBetween(cell, edge.other(cell)) == side);
+                        edge.contains(cell) && edge.sideFrom(cell) == side);
                 if (!alreadyConnected) exitCandidates.add(Map.entry(cell, side));
             }
         }
@@ -697,22 +806,28 @@ public final class DungeonManager {
 
         for (int cell : roomCells) {
             RoomPlacement room = placements.get(cell);
+            if (room == null) continue;
             for (RoomSide side : RoomSide.values()) {
                 boolean connected = connections.stream()
-                        .anyMatch(edge -> edge.contains(cell) && directionBetween(cell, edge.other(cell)) == side);
+                        .anyMatch(edge -> edge.contains(cell) && edge.sideFrom(cell) == side);
                 setRoomDoorway(target, room, side, connected);
             }
         }
 
+        // Every parent→child edge received its own independent gap during placement.
         for (RoomEdge edge : connections) {
             RoomPlacement first = placements.get(edge.first());
             RoomPlacement second = placements.get(edge.second());
-            if (edge.first() / GRID_WIDTH == edge.second() / GRID_WIDTH) {
-                buildTunnelSegment(target, first.origin().getX() + first.width() - 1, first.center().getZ(),
-                        second.origin().getX(), second.center().getZ());
-            } else {
-                buildTunnelSegment(target, first.center().getX(), first.origin().getZ() + first.length() - 1,
-                        second.center().getX(), second.origin().getZ());
+            if (first == null || second == null) continue;
+            switch (edge.firstSide()) {
+                case EAST -> buildTunnelSegment(target, first.maxX(), first.center().getZ(),
+                        second.minX(), second.center().getZ());
+                case WEST -> buildTunnelSegment(target, first.minX(), first.center().getZ(),
+                        second.maxX(), second.center().getZ());
+                case SOUTH -> buildTunnelSegment(target, first.center().getX(), first.maxZ(),
+                        second.center().getX(), second.minZ());
+                case NORTH -> buildTunnelSegment(target, first.center().getX(), first.minZ(),
+                        second.center().getX(), second.maxZ());
             }
         }
 
@@ -722,14 +837,15 @@ public final class DungeonManager {
             placeExitGate(target, in.id, gate);
         }
 
-        // A single luminous roof covers rooms, corridors and the gaps between them.
-        placeDungeonRoof(target, gridStartX, gridStartZ, totalWidth, totalLength);
+        int totalWidth = placed.maxX() - placed.minX() + 1;
+        int totalLength = placed.maxZ() - placed.minZ() + 1;
+        placeDungeonRoof(target, placed.minX(), placed.minZ(), totalWidth, totalLength);
 
         spawnMineEnemies(target, in, enemyRooms, allRooms);
         long enemyRoomCount = chosenRooms.values().stream()
                 .filter(room -> "enemy".equalsIgnoreCase(room.category)).count();
-        MiModMod.LOGGER.info("[mi_mod] generated Mine expedition with {} rooms ({} enemy rooms), {} exits; corridors {}–{}",
-                roomCount, enemyRoomCount, exitCount, corridorMin, corridorMax);
+        MiModMod.LOGGER.info("[mi_mod] generated irregular Mines expedition with {} rooms ({} enemy rooms), {} exits; each corridor {}–{} blocks",
+                roomCells.size(), enemyRoomCount, exitCount, corridorMin, corridorMax);
     }
 
     /**
@@ -851,8 +967,8 @@ public final class DungeonManager {
     }
 
     /**
-     * Grow a random connected footprint. A new room is eligible only when its own Mirror
-     * doorway faces the parent. Until the last room, it must also retain an outward opening.
+     * Grow a random connected topology. A room can only connect through its own Mirror doorway;
+     * physical placement and corridor distances are computed independently afterwards.
      */
     private static RoomLayout generateRoomLayout(int desiredCount,
             List<GeneralConfig.DungeonRoomPoolEntry> pool, ServerLevel mirror) {
@@ -909,28 +1025,12 @@ public final class DungeonManager {
             selected.add(next.child());
             chosen.put(next.child(), template.entry());
             openings.put(next.child(), template.openings());
-            connections.add(new RoomEdge(Math.min(next.parent(), next.child()),
-                    Math.max(next.parent(), next.child())));
+            connections.add(new RoomEdge(next.parent(), next.child(), next.side()));
         }
 
-        List<RoomEdge> possibleLoops = new ArrayList<>();
-        for (int cell : cells) {
-            for (RoomSide side : openings.getOrDefault(cell, Set.of())) {
-                int neighbour = neighborForSide(cell, side);
-                if (neighbour <= cell || !selected.contains(neighbour)
-                        || !openings.getOrDefault(neighbour, Set.of()).contains(side.opposite())
-                        || hasRoomConnection(connections, cell, neighbour)) continue;
-                if (roomDegree(connections, cell) < openings.get(cell).size()
-                        && roomDegree(connections, neighbour) < openings.get(neighbour).size())
-                    possibleLoops.add(new RoomEdge(cell, neighbour));
-            }
-        }
-        Collections.shuffle(possibleLoops, RANDOM);
-        int loopCount = possibleLoops.isEmpty() ? 0
-                : RANDOM.nextInt(Math.min(3, possibleLoops.size()) + 1);
-        for (int i = 0; i < loopCount; i++) connections.add(possibleLoops.get(i));
         return new RoomLayout(cells, startCell, chosen, openings, connections);
     }
+
 
     private static List<Integer> gridNeighbours(int index) {
         List<Integer> neighbours = new ArrayList<>(4);
@@ -1325,6 +1425,25 @@ public final class DungeonManager {
         }
     }
 
+    /** Adds the new industrial/mining templates to existing worlds without touching edited old rooms. */
+    private static void buildIndustrialMirrorTemplatesIfMissing(ServerLevel world) {
+        Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("mi_mod/mirror_mines_industrial_templates.version");
+        if (Files.exists(versionFile)) return;
+        for (Room room : List.of(Room.STOCKPILE, Room.SHAFT, Room.RAIL_TUNNEL,
+                Room.CAVERN, Room.SMELTERY, Room.FLOODED)) {
+            boolean hasMarkers = world.getBlockState(room.min).is(MiModMod.MX_MARKER)
+                    && world.getBlockState(room.max).is(MiModMod.MN_MARKER);
+            if (!hasMarkers) buildRoom(world, room);
+        }
+        try {
+            Files.createDirectories(versionFile.getParent());
+            Files.writeString(versionFile, "1");
+        } catch (Exception exception) {
+            MiModMod.LOGGER.error("[mi_mod] could not save industrial Mirror template version", exception);
+        }
+    }
+
     private static void buildRoom(ServerLevel world, Room room) {
         int minX = room.min.getX(), minY = room.min.getY(), minZ = room.min.getZ();
         int maxX = room.max.getX(), maxY = room.max.getY(), maxZ = room.max.getZ();
@@ -1347,6 +1466,12 @@ public final class DungeonManager {
             case CROSSROADS, BRANCH3 -> buildCrossroadsRoom(world, room);
             case BEND2 -> buildOreRoom(world, room);
             case DEAD_END1 -> buildParkourRoom(world, room);
+            case STOCKPILE -> buildStockpileRoom(world, room);
+            case SHAFT -> buildShaftRoom(world, room);
+            case RAIL_TUNNEL -> buildRailTunnelRoom(world, room);
+            case CAVERN -> buildCavernRoom(world, room);
+            case SMELTERY -> buildSmelteryRoom(world, room);
+            case FLOODED -> buildFloodedRoom(world, room);
         }
 
         markTemplateBounds(world, room);
@@ -1537,6 +1662,141 @@ public final class DungeonManager {
         world.setBlock(new BlockPos(x + 12, y + 4, z + 12), Blocks.COBWEB.defaultBlockState(), 3);
     }
 
+    private static void buildStockpileRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+        int width = room.max.getX() - x + 1, length = room.max.getZ() - z + 1;
+        // Timber racks, ore crates and a central loading lane.
+        for (int dx = 3; dx < width - 2; dx += 6) {
+            for (int dz : new int[]{3, length - 4}) {
+                for (int dy = 1; dy <= 4; dy++)
+                    world.setBlock(new BlockPos(x + dx, y + dy, z + dz), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x + dx, y + 4, z + dz + 1),
+                        Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+            }
+        }
+        for (int dx : new int[]{3, width - 5}) for (int dz : new int[]{4, length - 5}) {
+            world.setBlock(new BlockPos(x + dx, y + 1, z + dz), Blocks.BARREL.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(x + dx + 1, y + 1, z + dz), MiModMod.MINE_ORE_MARKER.defaultBlockState(), 3);
+        }
+        for (int dx = 5; dx < width - 4; dx++)
+            world.setBlock(new BlockPos(x + dx, y + 1, z + length / 2), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + width / 2, y + 1, z + length / 2), Blocks.RAIL.defaultBlockState(), 3);
+    }
+
+    private static void buildShaftRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+        int cx = (room.min.getX() + room.max.getX()) / 2;
+        int cz = (room.min.getZ() + room.max.getZ()) / 2;
+        // A deep-looking, fenced extraction shaft with a hanging cage and pulley.
+        for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
+            if (Math.abs(dx) == 4 || Math.abs(dz) == 4) {
+                world.setBlock(new BlockPos(cx + dx, y + 1, cz + dz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(cx + dx, y + 2, cz + dz), Blocks.IRON_BARS.defaultBlockState(), 3);
+            } else {
+                world.setBlock(new BlockPos(cx + dx, y + 1, cz + dz), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+            }
+        }
+        for (int dy = 2; dy <= Math.min(10, room.maxY - y - 1); dy++) {
+            world.setBlock(new BlockPos(cx - 2, y + dy, cz - 2), Blocks.CHAIN.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(cx + 2, y + dy, cz - 2), Blocks.CHAIN.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(cx - 2, y + dy, cz + 2), Blocks.CHAIN.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(cx + 2, y + dy, cz + 2), Blocks.CHAIN.defaultBlockState(), 3);
+        }
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
+            if (dx == 0 || dz == 0)
+                world.setBlock(new BlockPos(cx + dx, y + 2, cz + dz), Blocks.AIR.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(cx, y + 1, cz), Blocks.CHAIN.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + 2, y + 1, z + 2), Blocks.BARREL.defaultBlockState(), 3);
+    }
+
+    private static void buildRailTunnelRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+        int width = room.max.getX() - x + 1, cz = (room.min.getZ() + room.max.getZ()) / 2;
+        for (int dx = 2; dx < width - 2; dx++) {
+            world.setBlock(new BlockPos(x + dx, y + 1, cz), Blocks.RAIL.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.RailBlock.SHAPE,
+                            net.minecraft.world.level.block.state.properties.RailShape.EAST_WEST), 3);
+            for (int side : new int[]{-3, 3})
+                world.setBlock(new BlockPos(x + dx, y + 1, cz + side), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+            if (dx % 6 == 2) {
+                for (int dz : new int[]{-4, 4}) {
+                    for (int dy = 1; dy <= 4; dy++)
+                        world.setBlock(new BlockPos(x + dx, y + dy, cz + dz), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+                }
+                for (int dz = -4; dz <= 4; dz++)
+                    world.setBlock(new BlockPos(x + dx, y + 4, cz + dz), Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+            }
+        }
+        world.setBlock(new BlockPos(x + 3, y + 1, cz + 4), Blocks.CHEST.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + width - 4, y + 1, cz - 4), Blocks.COBWEB.defaultBlockState(), 3);
+    }
+
+    private static void buildCavernRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+        int width = room.max.getX() - x + 1, length = room.max.getZ() - z + 1;
+        // Rough cave outcrops and irregular ore-bearing walls, leaving a broad central floor.
+        for (int dx = 1; dx < width - 1; dx++) for (int dz = 1; dz < length - 1; dz++) {
+            int edge = Math.min(Math.min(dx, width - 1 - dx), Math.min(dz, length - 1 - dz));
+            if (edge <= 2 && ((dx * 7 + dz * 11) % 5 != 0)) {
+                world.setBlock(new BlockPos(x + dx, y + 1, z + dz), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+                if ((dx + dz) % 3 == 0)
+                    world.setBlock(new BlockPos(x + dx, y + 2, z + dz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+            }
+        }
+        for (int[] vein : new int[][]{{2,2},{3,2},{2,3},{width-4,length-4},{width-3,length-4},{width-4,length-3},
+                {2,length-4},{3,length-4},{width-4,2},{width-3,2}}) {
+            int vx = vein[0], vz = vein[1];
+            if (vx > 0 && vx < width - 1 && vz > 0 && vz < length - 1)
+                world.setBlock(new BlockPos(x + vx, y + 1, z + vz), MiModMod.MINE_ORE_MARKER.defaultBlockState(), 3);
+        }
+        for (int dx = 4; dx < width - 4; dx += 5) {
+            world.setBlock(new BlockPos(x + dx, y + 1, z + 4), Blocks.MOSS_BLOCK.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(x + dx, y + 1, z + length - 5), Blocks.MOSS_BLOCK.defaultBlockState(), 3);
+        }
+        world.setBlock(new BlockPos(x + width / 2, y + 1, z + length / 2), Blocks.AMETHYST_BLOCK.defaultBlockState(), 3);
+    }
+
+    private static void buildSmelteryRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+        int width = room.max.getX() - x + 1, length = room.max.getZ() - z + 1;
+        int cx = x + width / 2, cz = z + length / 2;
+        // A neglected processing line: blast furnaces, anvils and cooled slag channels.
+        for (int dx : new int[]{3, width - 4}) {
+            world.setBlock(new BlockPos(x + dx, y + 1, cz), Blocks.BLAST_FURNACE.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(x + dx, y + 2, cz), Blocks.CAMPFIRE.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(x + dx, y + 1, cz - 2), Blocks.ANVIL.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(x + dx, y + 1, cz + 2), Blocks.BARREL.defaultBlockState(), 3);
+        }
+        for (int dx = 4; dx < width - 4; dx++)
+            world.setBlock(new BlockPos(x + dx, y + 1, cz), dx % 2 == 0
+                    ? Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState()
+                    : Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+        for (int dz = 3; dz < length - 3; dz += 4) {
+            world.setBlock(new BlockPos(cx, y + 1, z + dz), Blocks.COPPER_BLOCK.defaultBlockState(), 3);
+        }
+        world.setBlock(new BlockPos(cx, y + 1, cz), MiModMod.MINE_ORE_MARKER.defaultBlockState(), 3);
+    }
+
+    private static void buildFloodedRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+        int width = room.max.getX() - x + 1, length = room.max.getZ() - z + 1;
+        // A shallow flooded working gallery with a raised dry route along its center.
+        for (int dx = 2; dx < width - 2; dx++) for (int dz = 2; dz < length - 2; dz++) {
+            if ((dx + dz) % 7 != 0)
+                world.setBlock(new BlockPos(x + dx, y + 1, z + dz), Blocks.WATER.defaultBlockState(), 3);
+        }
+        int cx = x + width / 2;
+        for (int dz = 2; dz < length - 2; dz++) {
+            world.setBlock(new BlockPos(cx, y + 1, z + dz), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+            if (dz % 5 == 0) {
+                world.setBlock(new BlockPos(cx - 2, y + 2, z + dz), Blocks.LANTERN.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(cx + 2, y + 2, z + dz), Blocks.LANTERN.defaultBlockState(), 3);
+            }
+        }
+        world.setBlock(new BlockPos(x + 3, y + 1, z + 3), Blocks.BARREL.defaultBlockState(), 3);
+        world.setBlock(new BlockPos(x + width - 4, y + 1, z + length - 4), Blocks.COBWEB.defaultBlockState(), 3);
+    }
+
     private static void buildParkourRoom(ServerLevel world, Room room) {
         int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
 
@@ -1652,7 +1912,19 @@ public final class DungeonManager {
         BEND2("bend2", "Curva de 2 salidas", new BlockPos(192,64,0), new BlockPos(206,70,14),
                 Set.of(RoomSide.NORTH, RoomSide.EAST)),
         DEAD_END1("deadend1", "Fondo de 1 salida", new BlockPos(224,64,0), new BlockPos(238,70,14),
-                Set.of(RoomSide.NORTH));
+                Set.of(RoomSide.NORTH)),
+        STOCKPILE("stockpile", "Almacén minero", new BlockPos(272,64,0), new BlockPos(294,72,16),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        SHAFT("shaft", "Pozo de extracción", new BlockPos(304,64,0), new BlockPos(318,76,14),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        RAIL_TUNNEL("rail_tunnel", "Galería ferroviaria", new BlockPos(336,64,0), new BlockPos(366,71,12),
+                Set.of(RoomSide.EAST, RoomSide.WEST)),
+        CAVERN("cavern", "Caverna de mena", new BlockPos(384,64,0), new BlockPos(410,73,26),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        SMELTERY("smeltery", "Fundición abandonada", new BlockPos(432,64,0), new BlockPos(452,72,16),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        FLOODED("flooded", "Galería inundada", new BlockPos(480,64,0), new BlockPos(496,72,22),
+                Set.of(RoomSide.NORTH, RoomSide.SOUTH));
         final String id, display;
         final BlockPos min, max;
         final Set<RoomSide> openings;
@@ -1943,6 +2215,12 @@ public final class DungeonManager {
             case CROSSROADS, BRANCH3 -> "crossroads";
             case CORRIDOR, BEND2 -> "corridor";
             case PARKOUR, DEAD_END1 -> "parkour";
+            case STOCKPILE -> "storage";
+            case SHAFT -> "shaft";
+            case RAIL_TUNNEL -> "corridor";
+            case CAVERN -> "ore";
+            case SMELTERY -> "smeltery";
+            case FLOODED -> "flooded";
             case ORE -> "ore";
         };
     }
@@ -1952,6 +2230,7 @@ public final class DungeonManager {
             case "enemy" -> 6.0;
             case "crossroads" -> 4.5;
             case "corridor" -> 3.0;
+            case "storage", "shaft", "smeltery", "flooded" -> 1.5;
             case "parkour", "ore" -> 0.8;
             default -> 1.0;
         };
@@ -2469,9 +2748,10 @@ public final class DungeonManager {
         boolean spansX;
     }
     private record ExitGate(BlockPos base, boolean spansX) {}
-    private record RoomEdge(int first, int second) {
+    private record RoomEdge(int first, int second, RoomSide firstSide) {
         boolean contains(int index) { return first == index || second == index; }
         int other(int index) { return first == index ? second : first; }
+        RoomSide sideFrom(int index) { return first == index ? firstSide : firstSide.opposite(); }
     }
     private enum RoomSide {
         NORTH, EAST, SOUTH, WEST;

@@ -208,6 +208,55 @@ public final class MobMechanics {
         return mob != null && mob.getTags().contains(PASSIVE_TAG);
     }
 
+    /** Gradual exponential multiplier: value 1 preserves vanilla power, value 50 reaches the x256 cap. */
+    public static double explosionPowerScale(double value) {
+        if (!Double.isFinite(value) || value <= 0.0) return 0.0;
+        return Math.min(256.0, Math.pow(1.12, Math.max(0.0, value - 1.0)));
+    }
+
+    /** Gradual exponential knockback multiplier: value 1 is vanilla, value 100 is about x78. */
+    public static double explosionKnockbackScale(double value) {
+        if (!Double.isFinite(value) || value <= 0.0) return 0.0;
+        return Math.min(128.0, Math.pow(1.045, Math.max(0.0, value - 1.0)));
+    }
+
+    /** Removes a deleted variation tag from already loaded instances and restores its base name/attributes. */
+    public static int removeVariationFromLoaded(MinecraftServer server, String variationId,
+                                                 String displayName, String baseId) {
+        String tag = variationTag(variationId);
+        int changed = 0;
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (!(entity instanceof Mob mob) || !mob.removeTag(tag)) continue;
+                if (mob.getCustomName() != null && displayName != null
+                        && mob.getCustomName().getString().equals(displayName)) {
+                    mob.setCustomName(null);
+                    mob.setCustomNameVisible(false);
+                }
+                Entity sampleEntity = mob.getType().create(level);
+                if (sampleEntity instanceof Mob sample) {
+                    for (ResourceLocation attributeId : BuiltInRegistries.ATTRIBUTE.keySet()) {
+                        var holder = BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
+                        if (holder == null) continue;
+                        AttributeInstance defaults = sample.getAttribute(holder);
+                        AttributeInstance current = mob.getAttribute(holder);
+                        if (defaults != null && current != null) current.setBaseValue(defaults.getBaseValue());
+                    }
+                    sample.discard();
+                }
+                if (level.dimension().equals(DungeonManager.DUNGEONS)) {
+                    if (DungeonMineMobManager.isAllowedDungeonMob(mob)) DungeonMineMobManager.apply(mob);
+                } else {
+                    applyConfiguredAttributes(mob);
+                    applyConfiguredEffects(mob);
+                    applyConfiguredAggression(mob);
+                }
+                changed++;
+            }
+        }
+        return changed;
+    }
+
     private static final class ConfiguredMeleeAttackGoal extends MeleeAttackGoal {
         private ConfiguredMeleeAttackGoal(PathfinderMob mob) { super(mob, 1.0, true); }
     }

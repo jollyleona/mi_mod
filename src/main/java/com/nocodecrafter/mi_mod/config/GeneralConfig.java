@@ -214,6 +214,8 @@ public class GeneralConfig {
         public String id = "";
         public String baseMob = "minecraft:zombie";
         public String name = "";
+        /** Short command alias, e.g. creeper_infernal. */
+        public String shortcut = "";
         /** Percentage of the base mob's spawns assigned to this variant. All variants for a base mob total at most 100. */
         public double chancePercent = 0.0;
         public MobVariationEntry() {}

@@ -162,6 +162,7 @@ public final class DifficultyCommand {
                 .executes(ctx -> {
                     ok(ctx, "Usa /dm meteorite spawn [height <n> distance <n> speed <n> radius <n> power <n> block_damage <true|false> entity_damage <true|false> knockback <n> fire <true|false>].");
                     ok(ctx, "Valores base: height 28, distance 8, speed 0.15, radius 3, power 1, block_damage true, entity_damage true, knockback 1, fire false.");
+                    ok(ctx, "Power 0–50 y knockback 0–100 usan curvas exponenciales suaves; el factor efectivo aparece en la información del mob.");
                     return 1;
                 })
                 .then(Commands.literal("spawn")
@@ -257,7 +258,7 @@ public final class DifficultyCommand {
                     }
                     case "power", "knockback" -> {
                         double parsed = Double.parseDouble(value);
-                        if (!Double.isFinite(parsed) || parsed < 0 || parsed > (key.equals("power") ? 50 : 10)) throw new IllegalArgumentException();
+                        if (!Double.isFinite(parsed) || parsed < 0 || parsed > (key.equals("power") ? 50 : 100)) throw new IllegalArgumentException();
                         if (key.equals("power")) power = parsed; else knockback = parsed;
                     }
                     case "block_damage", "entity_damage", "fire" -> {
@@ -271,7 +272,7 @@ public final class DifficultyCommand {
                 }
             }
         } catch (RuntimeException ex) {
-            ctx.getSource().sendFailure(Component.literal("Parámetros válidos: height 5–128, distance 1–64, speed 0.05–3, radius 0–64, power 0–50, knockback 0–10; block_damage, entity_damage y fire: true/false."));
+            ctx.getSource().sendFailure(Component.literal("Parámetros válidos: height 5–128, distance 1–64, speed 0.05–3, radius 0–64, power 0–50, knockback 0–100; block_damage, entity_damage y fire: true/false."));
             return 0;
         }
 
@@ -303,7 +304,10 @@ public final class DifficultyCommand {
         falling.setDeltaMovement(0.0, -speed, 0.0);
         ok(ctx, "Meteorite Block convocado. Altura " + height + ", distancia " + distance
                 + ", velocidad " + formatNumber(speed) + ", radio " + radius
-                + ", potencia x" + formatNumber(power) + ".");
+                + ", power " + formatNumber(power) + " (factor x"
+                + formatNumber(MobMechanics.explosionPowerScale(power)) + "), knockback "
+                + formatNumber(knockback) + " (factor x"
+                + formatNumber(MobMechanics.explosionKnockbackScale(knockback)) + ").");
         return 1;
     }
 
@@ -352,6 +356,10 @@ public final class DifficultyCommand {
         var baseMobSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
                 (ctx, builder) -> suggestMobIds(builder, false);
         return Commands.literal("mob")
+                .then(Commands.literal("remove")
+                        .then(Commands.argument("variation", StringArgumentType.string())
+                                .suggests(DifficultyCommand::suggestMobVariationShortcuts)
+                                .executes(DifficultyCommand::removeMobVariation)))
                 .then(Commands.literal("variation")
                         .then(Commands.argument("base_mob", StringArgumentType.word())
                                 .suggests(baseMobSuggestions)
@@ -367,6 +375,7 @@ public final class DifficultyCommand {
                 .then(Commands.argument("mob", StringArgumentType.word())
                         .suggests(mobSuggestions)
                         .then(Commands.literal("info").executes(DifficultyCommand::mobInfo))
+                        .then(Commands.literal("spawn").executes(DifficultyCommand::spawnMob))
                         .then(Commands.literal("explode")
                                 .executes(DifficultyCommand::showMobExplosion)
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
@@ -484,9 +493,21 @@ public final class DifficultyCommand {
             if (entry == null || entry.id == null) continue;
             ResourceLocation key = ResourceLocation.tryParse(entry.id);
             if (entry.id.equalsIgnoreCase(raw) || (key != null && key.getPath().equalsIgnoreCase(raw))
+                    || mobVariationShortcut(entry).equalsIgnoreCase(raw)
                     || (entry.name != null && entry.name.equalsIgnoreCase(raw))) return entry;
         }
         return null;
+    }
+
+    private static String mobVariationShortcut(GeneralConfig.MobVariationEntry entry) {
+        if (entry == null) return "";
+        if (entry.shortcut != null && !entry.shortcut.isBlank()) return entry.shortcut;
+        ResourceLocation base = ResourceLocation.tryParse(entry.baseMob);
+        String basePath = base == null ? "mob" : base.getPath();
+        String slug = entry.name == null ? "variant" : entry.name.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
+        if (slug.isBlank()) slug = "variant";
+        return basePath + "_" + slug;
     }
 
     private static String normalizeEntityId(String raw) {
@@ -502,13 +523,18 @@ public final class DifficultyCommand {
     }
 
     private static net.minecraft.world.entity.Mob createMob(CommandContext<CommandSourceStack> ctx, String id) {
+        return createMob(ctx, id, ctx.getSource().getServer().overworld());
+    }
+
+    private static net.minecraft.world.entity.Mob createMob(CommandContext<CommandSourceStack> ctx, String id,
+                                                             net.minecraft.server.level.ServerLevel level) {
         GeneralConfig.MobVariationEntry variation = findMobVariation(id);
         String baseId = variation == null ? id : variation.baseMob;
         ResourceLocation key = ResourceLocation.tryParse(baseId);
         if (key == null) return null;
         var type = BuiltInRegistries.ENTITY_TYPE.getOptional(key).orElse(null);
         if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) return null;
-        net.minecraft.world.entity.Entity entity = type.create(ctx.getSource().getServer().overworld());
+        net.minecraft.world.entity.Entity entity = type.create(level);
         if (!(entity instanceof net.minecraft.world.entity.Mob mob)) return null;
         if (variation != null) {
             mob.addTag(MobMechanics.variationTag(variation.id));
@@ -535,8 +561,11 @@ public final class DifficultyCommand {
             List<GeneralConfig.MobVariationEntry> variations = ConfigManager.general().mobVariations;
             if (variations != null) for (GeneralConfig.MobVariationEntry variation : variations) {
                 if (variation == null || variation.id == null) continue;
+                String shortcut = mobVariationShortcut(variation);
+                if (shortcut.toLowerCase(Locale.ROOT).startsWith(prefix))
+                    builder.suggest(shortcut, Component.literal(variation.name + " · atajo de " + variation.baseMob));
                 if (variation.id.toLowerCase(Locale.ROOT).startsWith(prefix))
-                    builder.suggest(variation.id, Component.literal(variation.name + " · variación de " + variation.baseMob));
+                    builder.suggest(variation.id, Component.literal(variation.name + " · ID completo"));
             }
         }
         return builder.buildFuture();
@@ -582,10 +611,117 @@ public final class DifficultyCommand {
             ctx.getSource().sendFailure(Component.literal("El identificador de esta variación ya existe; usa otro nombre."));
             return 0;
         }
-        config.mobVariations.add(new GeneralConfig.MobVariationEntry(variationId, baseId, name, chance));
+        String shortcut = baseKey.getPath() + "_" + slug;
+        if (config.mobVariations.stream().anyMatch(existing -> existing != null
+                && mobVariationShortcut(existing).equalsIgnoreCase(shortcut))) {
+            ctx.getSource().sendFailure(Component.literal("Ese atajo ya está en uso. Cambia el nombre de la variante."));
+            return 0;
+        }
+        GeneralConfig.MobVariationEntry entry = new GeneralConfig.MobVariationEntry(variationId, baseId, name, chance);
+        entry.shortcut = shortcut;
+        config.mobVariations.add(entry);
         ConfigManager.saveGeneral();
         ok(ctx, "Variación " + name + " creada para " + baseId + ": " + formatNumber(chance)
-                + "% de sus apariciones. Se edita como /dm mob " + variationId + ".");
+                + "% de sus apariciones. Atajo: /dm mob " + shortcut + ". ID completo: " + variationId + ".");
+        return 1;
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestMobVariationShortcuts(
+            CommandContext<CommandSourceStack> ctx, com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        String prefix = builder.getRemainingLowerCase();
+        List<GeneralConfig.MobVariationEntry> variations = ConfigManager.general().mobVariations;
+        if (variations != null) for (GeneralConfig.MobVariationEntry variation : variations) {
+            if (variation == null || variation.id == null) continue;
+            String shortcut = mobVariationShortcut(variation);
+            if (shortcut.toLowerCase(Locale.ROOT).startsWith(prefix))
+                builder.suggest(shortcut, Component.literal(variation.name + " · " + variation.baseMob));
+            if (variation.name != null && variation.name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                builder.suggest("\"" + variation.name + "\"", Component.literal("Nombre de la variante"));
+        }
+        return builder.buildFuture();
+    }
+
+    private static int removeMobVariation(CommandContext<CommandSourceStack> ctx) {
+        String raw = StringArgumentType.getString(ctx, "variation");
+        GeneralConfig.MobVariationEntry variation = findMobVariation(raw);
+        if (variation == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe esa variante. Usa su atajo o nombre."));
+            return 0;
+        }
+        String id = variation.id;
+        String baseId = variation.baseMob;
+        GeneralConfig general = ConfigManager.general();
+        if (general.mobVariations != null) general.mobVariations.remove(variation);
+        general.mobAttributeOverrides.remove(id);
+        general.mobEffectOverrides.remove(id);
+        general.mobExplosionOverrides.remove(id);
+        general.mobAggressionOverrides.remove(id);
+        if (general.scheduledMobModifiers != null) {
+            for (var event : general.scheduledMobModifiers) {
+                if (event != null && event.mobs != null) event.mobs.removeIf(mob -> id.equalsIgnoreCase(mob));
+            }
+        }
+        for (LevelConfig level : ConfigManager.levels()) {
+            if (level.mobOverrides != null) level.mobOverrides.remove(id);
+        }
+        MobLootManager.reset(id);
+        ConfigManager.saveGeneral();
+        ConfigManager.saveLevels();
+        int updated = MobMechanics.removeVariationFromLoaded(ctx.getSource().getServer(),
+                id, variation.name, baseId);
+        int baseUpdated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), baseId);
+        ok(ctx, "Variante " + variation.name + " eliminada (" + id + "). "
+                + updated + " ejemplares existentes convertidos a " + baseId
+                + "; " + baseUpdated + " mobs base actualizados.");
+        return 1;
+    }
+
+    private static int spawnMob(CommandContext<CommandSourceStack> ctx) {
+        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (id == null || player == null) {
+            ctx.getSource().sendFailure(Component.literal("Usa este comando desde un jugador y selecciona un mob válido."));
+            return 0;
+        }
+        net.minecraft.server.level.ServerLevel world = player.serverLevel();
+        net.minecraft.world.entity.Mob mob = createMob(ctx, id, world);
+        if (mob == null) {
+            ctx.getSource().sendFailure(Component.literal("No existe un mob editable con el ID " + id + "."));
+            return 0;
+        }
+        if (world.dimension().equals(com.nocodecrafter.mi_mod.dungeon.DungeonManager.DUNGEONS)
+                && !com.nocodecrafter.mi_mod.dungeon.DungeonMineMobManager.isAllowedDungeonMob(mob)) {
+            ctx.getSource().sendFailure(Component.literal("Ese mob no está permitido en la dimensión Mines."));
+            return 0;
+        }
+        float yaw = player.getYRot();
+        double radians = Math.toRadians(yaw);
+        boolean positioned = false;
+        net.minecraft.core.BlockPos spawnPos = player.blockPosition();
+        for (double distance : new double[]{2.0, 3.0, 1.0, 4.0}) {
+            double x = player.getX() - Math.sin(radians) * distance;
+            double z = player.getZ() + Math.cos(radians) * distance;
+            net.minecraft.core.BlockPos candidate = net.minecraft.core.BlockPos.containing(x, player.getY(), z);
+            mob.moveTo(x, candidate.getY(), z, yaw, 0.0F);
+            if (world.getWorldBorder().isWithinBounds(candidate) && world.noCollision(mob)) {
+                spawnPos = candidate;
+                positioned = true;
+                break;
+            }
+        }
+        if (!positioned) {
+            mob.discard();
+            ctx.getSource().sendFailure(Component.literal("No hay espacio libre delante de ti para aparecer ese mob."));
+            return 0;
+        }
+        mob.finalizeSpawn(world, world.getCurrentDifficultyAt(spawnPos),
+                net.minecraft.world.entity.MobSpawnType.COMMAND, null);
+        if (!world.addFreshEntity(mob)) {
+            mob.discard();
+            ctx.getSource().sendFailure(Component.literal("Minecraft no ha podido añadir el mob al mundo."));
+            return 0;
+        }
+        ok(ctx, "Apareció " + id + " delante de ti. Ha recibido los atributos, efectos y escalado actuales; si es un Creeper, usará sus ajustes de explode.");
         return 1;
     }
 
@@ -654,8 +790,8 @@ public final class DifficultyCommand {
         ctx.getSource().sendSuccess(() -> Component.literal("aggression · " + aggression
                 + " (neutral / aggressive / passive)").withStyle(ChatFormatting.GRAY), false);
         ctx.getSource().sendSuccess(() -> Component.literal(
-                "Edita con /dm mob " + id + " edit <atributo> <valor>. Después usa /dm mob reload " + id
-                        + " para actualizar los mobs cargados; los nuevos recibirán el valor al aparecer."), false);
+                "Edita con /dm mob " + id + " edit <atributo> <valor>; crea uno con /dm mob " + id
+                        + " spawn. Los nuevos recibirán los atributos actuales al aparecer."), false);
         return count;
     }
 
@@ -755,10 +891,12 @@ public final class DifficultyCommand {
         GeneralConfig.MobExplosionSettings s = mobExplosionSettings(mobId);
         ctx.getSource().sendSuccess(() -> Component.literal("Ajustes de explosión para " + mobId + ":").withStyle(ChatFormatting.GOLD), false);
         ctx.getSource().sendSuccess(() -> Component.literal("radius " + s.radius + " · power " + formatNumber(s.power)
+                + " (factor x" + formatNumber(MobMechanics.explosionPowerScale(s.power)) + ")"
                 + " · fuse " + s.fuse + " · block_damage " + s.blockDamage
                 + " · entity_damage " + s.entityDamage + " · knockback " + formatNumber(s.knockback)
+                + " (factor x" + formatNumber(MobMechanics.explosionKnockbackScale(s.knockback)) + ")"
                 + " · fire " + s.fire).withStyle(ChatFormatting.GRAY), false);
-        ctx.getSource().sendSuccess(() -> Component.literal("Predeterminados: radius 3, power 1, fuse 30, block_damage true, entity_damage true, knockback 1, fire false."), false);
+        ctx.getSource().sendSuccess(() -> Component.literal("Predeterminados: radius 3, power 1, fuse 30, block_damage true, entity_damage true, knockback 1, fire false. La potencia y el empuje crecen exponencialmente de forma gradual."), false);
         return 1;
     }
 
@@ -844,7 +982,7 @@ public final class DifficultyCommand {
                     }
                     case "power", "knockback" -> {
                         double v = Double.parseDouble(raw);
-                        if (!Double.isFinite(v) || v < 0 || v > (key.equals("power") ? 50 : 10)) throw new IllegalArgumentException();
+                        if (!Double.isFinite(v) || v < 0 || v > (key.equals("power") ? 50 : 100)) throw new IllegalArgumentException();
                         values.put(key, v);
                     }
                     case "block_damage", "entity_damage", "fire" -> {
@@ -854,7 +992,7 @@ public final class DifficultyCommand {
                 }
             }
         } catch (RuntimeException ex) {
-            ctx.getSource().sendFailure(Component.literal("Valor no válido. radius: 0–64, fuse: 1–120, power: 0–50, knockback: 0–10 y los demás: true/false."));
+            ctx.getSource().sendFailure(Component.literal("Valor no válido. radius: 0–64, fuse: 1–120, power: 0–50, knockback: 0–100 y los demás: true/false."));
             return 0;
         }
         GeneralConfig.MobExplosionSettings s = mobExplosionSettings(mobId);

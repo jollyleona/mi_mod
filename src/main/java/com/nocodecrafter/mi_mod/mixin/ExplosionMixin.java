@@ -83,6 +83,7 @@ public abstract class ExplosionMixin {
     private float mi_mod$knockbackMultiplier(ExplosionDamageCalculator calculator, Entity entity) {
         float vanilla = calculator.getKnockbackMultiplier(entity);
         GeneralConfig.MobExplosionSettings settings = mi_mod$settings();
-        return settings == null ? vanilla : vanilla * (float) settings.knockback;
+        return settings == null ? vanilla
+                : vanilla * (float) MobMechanics.explosionKnockbackScale(settings.knockback);
     }
 }
