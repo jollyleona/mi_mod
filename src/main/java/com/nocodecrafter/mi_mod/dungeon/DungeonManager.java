@@ -155,11 +155,7 @@ public final class DungeonManager {
     }
 
     public static boolean isSupportedDungeon(String id) {
-        if (id == null) return false;
-        return switch (id.toLowerCase(Locale.ROOT)) {
-            case "mines", "mine", "minas", "mina" -> true;
-            default -> false;
-        };
+        return id != null && id.equalsIgnoreCase("mines");
     }
 
     /** Creates a new entrance two blocks in front of the administrator. */
