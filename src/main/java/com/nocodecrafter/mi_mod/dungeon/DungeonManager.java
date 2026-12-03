@@ -2897,7 +2897,7 @@ public final class DungeonManager {
     public static String describeCurrentMirrorRoomEdit(ServerPlayer player) {
         GeneralConfig.DungeonRoomPoolEntry entry = currentMirrorRoomEntry(player);
         if (entry == null) return "ERROR: Colócate dentro de una sala registrada del Mirror.";
-        return "Sala seleccionada: " + entry.id + ". Opciones: /dm dungeon mines mirror room edit rename <nuevo_nombre>"
+        return "OK: Sala seleccionada: " + entry.id + ". Opciones: /dm dungeon mines mirror room edit rename <nuevo_nombre>"
                 + " o /dm dungeon mines mirror room edit chance <peso>.";
     }
 
@@ -2906,9 +2906,18 @@ public final class DungeonManager {
                 .filter(candidate -> candidate != null && candidate.id.equalsIgnoreCase(roomId))
                 .findFirst().orElse(null);
         if (entry == null) return "ERROR: No existe una sala llamada " + roomId + ".";
-        return "Sala seleccionada: " + entry.id + ". Opciones: /dm dungeon mines mirror room edit "
+        return "OK: Sala seleccionada: " + entry.id + ". Opciones: /dm dungeon mines mirror room edit "
                 + entry.id + " rename <nuevo_nombre> o /dm dungeon mines mirror room edit "
                 + entry.id + " chance <peso>.";
+    }
+
+    private static boolean roomIdInUse(List<GeneralConfig.DungeonRoomPoolEntry> pool,
+                                        String requestedId,
+                                        GeneralConfig.DungeonRoomPoolEntry excluded) {
+        for (GeneralConfig.DungeonRoomPoolEntry entry : pool) {
+            if (entry != null && entry != excluded && entry.id.equalsIgnoreCase(requestedId)) return true;
+        }
+        return false;
     }
 
     public static String renameCurrentMirrorRoom(ServerPlayer player, String requestedName) {
@@ -2931,13 +2940,11 @@ public final class DungeonManager {
         List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
         String base = requestedName.toLowerCase(Locale.ROOT);
         String unique = base;
-        if (pool.stream().anyMatch(entry -> entry != null && entry != target
-                && entry.id.equalsIgnoreCase(unique))) {
+        if (roomIdInUse(pool, unique, target)) {
             int suffix = 1;
             do {
                 unique = base + suffix++;
-            } while (pool.stream().anyMatch(entry -> entry != null && entry != target
-                    && entry.id.equalsIgnoreCase(unique)));
+            } while (roomIdInUse(pool, unique, target));
         }
         String previous = target.id;
         target.id = unique;
