@@ -5,7 +5,9 @@ import com.nocodecrafter.mi_mod.config.GeneralConfig;
 import com.nocodecrafter.mi_mod.dungeon.DungeonManager;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.Explosion;
+import net.minecraft.world.level.ExplosionDamageCalculator;
 import net.minecraft.world.level.Level;
 import net.minecraft.core.registries.BuiltInRegistries;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,7 +15,6 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
@@ -29,7 +30,7 @@ public abstract class ExplosionMixin {
             String id = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
             return ConfigManager.general().mobExplosionOverrides.get(id);
         }
-        if (source instanceof net.minecraft.world.entity.item.FallingBlockEntity falling
+        if (source instanceof FallingBlockEntity falling
                 && falling.getBlockState().is(com.nocodecrafter.mi_mod.MiModMod.METEORITE_BLOCK)
                 && falling.blockData != null) {
             var data = falling.blockData;
@@ -54,10 +55,18 @@ public abstract class ExplosionMixin {
                 || (settings != null && !settings.blockDamage)) clearToBlow();
     }
 
-    @Inject(method = "hurtEntities", at = @At("HEAD"), cancellable = true)
-    private void mi_mod$configureEntityDamage(CallbackInfo ci) {
+    /**
+     * Minecraft 1.21.1 checks entity damage through ExplosionDamageCalculator;
+     * cancelling Explosion.explode() itself would also stop block destruction.
+     */
+    @Redirect(method = "explode",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/world/level/ExplosionDamageCalculator;shouldDamageEntity(Lnet/minecraft/world/level/Explosion;Lnet/minecraft/world/entity/Entity;)Z"))
+    private boolean mi_mod$configuredEntityDamage(ExplosionDamageCalculator calculator,
+                                                    Explosion explosion, Entity entity) {
         GeneralConfig.MobExplosionSettings settings = mi_mod$settings();
-        if (settings != null && !settings.entityDamage) ci.cancel();
+        return (settings == null || settings.entityDamage)
+                && calculator.shouldDamageEntity(explosion, entity);
     }
 
     @Redirect(method = "finalizeExplosion",
@@ -67,24 +76,12 @@ public abstract class ExplosionMixin {
         return settings == null ? fire : settings.fire;
     }
 
-    @ModifyArg(method = "hurtEntities",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;push(DDD)V"), index = 0)
-    private double mi_mod$knockbackX(double value) {
+    @Redirect(method = "explode",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/world/level/ExplosionDamageCalculator;getKnockbackMultiplier(Lnet/minecraft/world/entity/Entity;)F"))
+    private float mi_mod$knockbackMultiplier(ExplosionDamageCalculator calculator, Entity entity) {
+        float vanilla = calculator.getKnockbackMultiplier(entity);
         GeneralConfig.MobExplosionSettings settings = mi_mod$settings();
-        return settings == null ? value : value * settings.knockback;
-    }
-
-    @ModifyArg(method = "hurtEntities",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;push(DDD)V"), index = 1)
-    private double mi_mod$knockbackY(double value) {
-        GeneralConfig.MobExplosionSettings settings = mi_mod$settings();
-        return settings == null ? value : value * settings.knockback;
-    }
-
-    @ModifyArg(method = "hurtEntities",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;push(DDD)V"), index = 2)
-    private double mi_mod$knockbackZ(double value) {
-        GeneralConfig.MobExplosionSettings settings = mi_mod$settings();
-        return settings == null ? value : value * settings.knockback;
+        return settings == null ? vanilla : vanilla * (float) settings.knockback;
     }
 }

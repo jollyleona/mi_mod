@@ -9,15 +9,21 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.player.Player;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Applies the dedicated Mine dungeon balance.
@@ -25,6 +31,8 @@ import java.util.Map;
  */
 public final class DungeonMineMobManager {
     private static final String APPLIED_TAG = "mi_mod_mine_dungeon_profile";
+    /** Runtime-only identity set: a reloaded entity object needs its AI goal reattached. */
+    private static final Set<Mob> AGGRESSIVE_SPIDERS = Collections.newSetFromMap(new WeakHashMap<>());
 
     private static final List<MineDrop> MINE_DROPS = List.of(
             new MineDrop(Items.RAW_IRON, 1, 2, 25.0),
@@ -43,6 +51,13 @@ public final class DungeonMineMobManager {
     );
 
     private DungeonMineMobManager() {}
+
+    public static void init() {
+        // Entity goals are rebuilt when chunks load, so reattach the custom goal on every load.
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+            if (entity instanceof Mob mob && isMineDungeonMob(mob)) ensureSpiderHostility(mob);
+        });
+    }
 
     /**
      * Replaces the vanilla loot table for the configured Mine mobs, but only in the
@@ -75,6 +90,7 @@ public final class DungeonMineMobManager {
      */
     public static void apply(Mob mob) {
         if (!mob.level().dimension().equals(DungeonManager.DUNGEONS)) return;
+        ensureSpiderHostility(mob);
         var config = com.nocodecrafter.mi_mod.config.ConfigManager.general();
         double speedMultiplier = Math.max(0.1, config.dungeonMineSpeedMultiplier);
         AttributeInstance speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
@@ -102,6 +118,13 @@ public final class DungeonMineMobManager {
         }
         if (mob.getType() == EntityType.ZOMBIE || mob.getType() == EntityType.SKELETON) applyArmor(mob);
         else if (mob.getType() == EntityType.SPIDER) applySpiderEffects(mob);
+    }
+
+    private static void ensureSpiderHostility(Mob mob) {
+        if (mob.getType() != EntityType.SPIDER && mob.getType() != EntityType.CAVE_SPIDER) return;
+        if (!AGGRESSIVE_SPIDERS.add(mob)) return;
+        // Priority 0 overrides the vanilla spider daylight check and acquires players at any light level.
+        mob.targetSelector.addGoal(0, new NearestAttackableTargetGoal<>(mob, Player.class, false));
     }
 
     private static double mineMovementSpeed(Mob mob) {

@@ -197,11 +197,12 @@ public final class DifficultyCommand {
                 case "fire" -> "false";
                 default -> "";
             };
-            if (!base.isEmpty() && base.startsWith(active))
-                tokenBuilder.suggest(base, Component.literal("Valor base"));
             if (key.equals("block_damage") || key.equals("entity_damage") || key.equals("fire")) {
+                // Boolean fields are choices, not a default value plus duplicate suggestions.
                 if ("true".startsWith(active)) tokenBuilder.suggest("true");
                 if ("false".startsWith(active)) tokenBuilder.suggest("false");
+            } else if (!base.isEmpty() && base.startsWith(active)) {
+                tokenBuilder.suggest(base, Component.literal("Valor base"));
             }
         }
         return tokenBuilder.buildFuture();

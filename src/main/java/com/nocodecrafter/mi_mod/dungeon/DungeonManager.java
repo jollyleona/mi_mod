@@ -69,8 +69,10 @@ public final class DungeonManager {
         persistencePath = server.getWorldPath(LevelResource.ROOT).resolve("mi_mod/dungeons.json");
         restoreInstances(server);
         ServerLevel mirror = server.getLevel(MIRROR_MINES);
-        if (mirror != null) buildMirrorTemplatesIfMissing(mirror);
-        else MiModMod.LOGGER.error("[mi_mod] missing dimension mi_mod:mirror_mines");
+        if (mirror != null) {
+            buildMirrorTemplatesIfMissing(mirror);
+            migrateMirrorTemplateMarkers(mirror);
+        } else MiModMod.LOGGER.error("[mi_mod] missing dimension mi_mod:mirror_mines");
     }
 
     private static void tick(MinecraftServer server) {
@@ -584,6 +586,9 @@ public final class DungeonManager {
             placeExitGate(target, in.id, gate);
         }
 
+        // A single luminous roof covers rooms, corridors and the gaps between them.
+        placeDungeonRoof(target, gridStartX, gridStartZ, totalWidth, totalLength);
+
         spawnMineEnemies(target, in, enemyRooms, allRooms);
         long enemyRoomCount = chosenRooms.values().stream()
                 .filter(room -> "enemy".equalsIgnoreCase(room.category)).count();
@@ -871,9 +876,9 @@ public final class DungeonManager {
                     // The dungeon is dark by default, even when a template has decorative light sources.
                     if (state.getLightEmission() > 0) {
                         state = Blocks.AIR.defaultBlockState();
-                    } else if (state.is(Blocks.GOLD_BLOCK)) {
+                    } else if (state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.GOLD_BLOCK)) {
                         state = Blocks.DEEPSLATE_TILES.defaultBlockState();
-                    } else if (state.is(Blocks.DIAMOND_BLOCK)) {
+                    } else if (state.is(Blocks.REDSTONE_BLOCK) || state.is(Blocks.DIAMOND_BLOCK)) {
                         state = Blocks.POLISHED_DEEPSLATE.defaultBlockState();
                     } else if (state.is(MiModMod.MINE_ORE_MARKER)) {
                         state = chooseDungeonMineOre();
@@ -1135,6 +1140,27 @@ public final class DungeonManager {
         world.addFreshEntity(label);
     }
 
+    /**
+     * Converts the old gold/diamond corner markers on the five built-in mirror templates.
+     * Player-made legacy templates are converted when they are next selected from the Mirror.
+     */
+    private static void migrateMirrorTemplateMarkers(ServerLevel world) {
+        int converted = 0;
+        for (Room room : Room.values()) {
+            if (world.getBlockState(room.min).is(Blocks.GOLD_BLOCK)) {
+                world.setBlock(room.min, Blocks.EMERALD_BLOCK.defaultBlockState(), 3);
+                converted++;
+            }
+            if (world.getBlockState(room.max).is(Blocks.DIAMOND_BLOCK)) {
+                world.setBlock(room.max, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+                converted++;
+            }
+        }
+        if (converted > 0) {
+            MiModMod.LOGGER.info("[mi_mod] migrated {} Mirror room-boundary markers to emerald/redstone", converted);
+        }
+    }
+
     /** Creates a sealed 15×7×15 chamber with four wide, matching exits. */
     private static void buildTemplateShell(ServerLevel world, Room room) {
         int minX = room.min.getX(), minY = room.min.getY(), minZ = room.min.getZ();
@@ -1212,8 +1238,8 @@ public final class DungeonManager {
         }
 
         // Corner markers keep the exact copy origin and opposite corner obvious.
-        world.setBlock(room.min, Blocks.GOLD_BLOCK.defaultBlockState(), 3);
-        world.setBlock(room.max, Blocks.DIAMOND_BLOCK.defaultBlockState(), 3);
+        world.setBlock(room.min, Blocks.EMERALD_BLOCK.defaultBlockState(), 3);
+        world.setBlock(room.max, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
     }
 
     private static void buildOreRoom(ServerLevel world, Room room) {
@@ -1399,7 +1425,7 @@ public final class DungeonManager {
         if (mirror == null) { player.displayClientMessage(Component.literal("No se ha encontrado la dimensión espejo de Minas."), false); return; }
         MIRROR_RETURNS.put(player.getUUID(), new ReturnPoint(player.serverLevel().dimension(), player.blockPosition(), player.getYRot(), player.getXRot()));
         player.teleportTo(mirror, 7.5, 65.0, 7.5, Set.of(), player.getYRot(), player.getXRot());
-        player.displayClientMessage(Component.literal("Dimensión espejo: Minas. Oro = inicio de sala; diamante = final de sala.")
+        player.displayClientMessage(Component.literal("Dimensión espejo: Minas. Esmeralda = esquina inicial; redstone = esquina opuesta. Colócate dentro de la sala y usa /dm dungeon mines mirror room add <id> <peso>.")
                 .withStyle(ChatFormatting.GOLD), false);
     }
 
@@ -1509,7 +1535,7 @@ public final class DungeonManager {
         String id = requestedId.toLowerCase(Locale.ROOT);
         RoomBounds bounds = findCurrentMarkedRoom(player);
         if (bounds == null)
-            return "ERROR: Colócate dentro de una sala delimitada por oro y diamante. Tamaño válido: ancho/largo 11–31 y altura 7–16 bloques.";
+            return "ERROR: Colócate dentro de una sala delimitada por esmeralda y redstone. Tamaño válido: ancho/largo 11–31 y altura 7–16 bloques.";
 
         List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
         if (pool.stream().anyMatch(entry -> entry != null && entry.id.equalsIgnoreCase(id)))
@@ -1536,7 +1562,7 @@ public final class DungeonManager {
     public static String removeCurrentMirrorRoom(ServerPlayer player) {
         RoomBounds bounds = findCurrentMarkedRoom(player);
         if (bounds == null)
-            return "ERROR: Colócate dentro de una sala delimitada por oro y diamante.";
+            return "ERROR: Colócate dentro de una sala delimitada por esmeralda y redstone.";
         GeneralConfig.DungeonRoomPoolEntry target = getDungeonRoomPool().stream()
                 .filter(entry -> entry != null && sameBounds(entry, bounds))
                 .findFirst().orElse(null);
@@ -1585,18 +1611,25 @@ public final class DungeonManager {
         ServerLevel world = player.serverLevel();
         BlockPos scanMin = playerPos.offset(-32, -16, -32);
         BlockPos scanMax = playerPos.offset(32, 16, 32);
-        List<BlockPos> goldCorners = new ArrayList<>();
-        List<BlockPos> diamondCorners = new ArrayList<>();
+        List<BlockPos> startCorners = new ArrayList<>();
+        List<BlockPos> endCorners = new ArrayList<>();
         for (BlockPos cursor : BlockPos.betweenClosed(scanMin, scanMax)) {
-            if (world.getBlockState(cursor).is(Blocks.GOLD_BLOCK)) goldCorners.add(cursor.immutable());
-            else if (world.getBlockState(cursor).is(Blocks.DIAMOND_BLOCK)) diamondCorners.add(cursor.immutable());
+            var state = world.getBlockState(cursor);
+            if (state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.GOLD_BLOCK))
+                startCorners.add(cursor.immutable());
+            else if (state.is(Blocks.REDSTONE_BLOCK) || state.is(Blocks.DIAMOND_BLOCK))
+                endCorners.add(cursor.immutable());
         }
         RoomBounds best = null;
         long bestVolume = Long.MAX_VALUE;
-        for (BlockPos min : goldCorners) {
+        for (BlockPos min : startCorners) {
+            boolean legacyMin = world.getBlockState(min).is(Blocks.GOLD_BLOCK);
             if (playerPos.getX() < min.getX() || playerPos.getY() < min.getY()
                     || playerPos.getZ() < min.getZ()) continue;
-            for (BlockPos max : diamondCorners) {
+            for (BlockPos max : endCorners) {
+                boolean legacyMax = world.getBlockState(max).is(Blocks.DIAMOND_BLOCK);
+                // Do not mix a legacy marker with a new marker from a neighbouring template.
+                if (legacyMin != legacyMax) continue;
                 int width = max.getX() - min.getX() + 1;
                 int height = max.getY() - min.getY() + 1;
                 int length = max.getZ() - min.getZ() + 1;
@@ -1610,6 +1643,13 @@ public final class DungeonManager {
                     bestVolume = volume;
                 }
             }
+        }
+        if (best != null) {
+            // Migrate old player-created templates lazily without discarding their builds.
+            if (world.getBlockState(best.min()).is(Blocks.GOLD_BLOCK))
+                world.setBlock(best.min(), Blocks.EMERALD_BLOCK.defaultBlockState(), 3);
+            if (world.getBlockState(best.max()).is(Blocks.DIAMOND_BLOCK))
+                world.setBlock(best.max(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
         }
         return best;
     }
@@ -1745,6 +1785,69 @@ public final class DungeonManager {
                 world.setBlock(room.origin().offset(x, room.height(), z), light, 3);
     }
 
+    /**
+     * Finds the highest motion-blocking block in the generated footprint and places a
+     * continuous glowstone ceiling one block above it. This includes corridors and empty
+     * gaps between the selected room templates.
+     */
+    private static void placeDungeonRoof(ServerLevel world, int minX, int minZ, int width, int length) {
+        int maxX = minX + width - 1;
+        int maxZ = minZ + length - 1;
+        int roofY = world.getMinBuildHeight();
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                int surfaceY = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                if (surfaceY > world.getMinBuildHeight() + 1) roofY = Math.max(roofY, surfaceY);
+            }
+        }
+        if (roofY <= world.getMinBuildHeight() + 1 || roofY >= world.getMaxBuildHeight()) {
+            MiModMod.LOGGER.warn("[mi_mod] skipped Mines roof: no safe ceiling height in {}..{}",
+                    world.getMinBuildHeight(), world.getMaxBuildHeight());
+            return;
+        }
+
+        // If a mostly complete glowstone roof already exists, repair holes at the same Y
+        // instead of stacking another roof above it every time a saved dungeon is restored.
+        long area = (long) width * length;
+        long existingGlowstone = 0L;
+        for (int x = minX; x <= maxX; x++)
+            for (int z = minZ; z <= maxZ; z++)
+                if (world.getBlockState(new BlockPos(x, roofY - 1, z)).is(Blocks.GLOWSTONE))
+                    existingGlowstone++;
+        if (existingGlowstone * 4L >= area * 3L) roofY--;
+
+        BlockState roof = Blocks.GLOWSTONE.defaultBlockState();
+        for (int x = minX; x <= maxX; x++)
+            for (int z = minZ; z <= maxZ; z++)
+                world.setBlock(new BlockPos(x, roofY, z), roof, 3);
+        MiModMod.LOGGER.info("[mi_mod] placed Mines glowstone roof at Y={} across X={}..{}, Z={}..{}",
+                roofY, minX, maxX, minZ, maxZ);
+    }
+
+    /** Repairs the roof of a dungeon saved by an older mod version. */
+    private static void repairExistingDungeonRoof(ServerLevel world, Instance instance) {
+        int searchMinX = instance.x - 90;
+        int searchMaxX = instance.x + 90;
+        int searchMinZ = instance.z - 110;
+        int searchMaxZ = instance.z + 110;
+        int minX = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        for (int x = searchMinX; x <= searchMaxX; x++) {
+            for (int z = searchMinZ; z <= searchMaxZ; z++) {
+                int surfaceY = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                if (surfaceY <= 60) continue;
+                minX = Math.min(minX, x);
+                maxX = Math.max(maxX, x);
+                minZ = Math.min(minZ, z);
+                maxZ = Math.max(maxZ, z);
+            }
+        }
+        if (minX != Integer.MAX_VALUE)
+            placeDungeonRoof(world, minX, minZ, maxX - minX + 1, maxZ - minZ + 1);
+    }
+
     private static void clearArea(ServerLevel world, Instance in) {
         // Covers the largest supported 4x5 layout (31-block rooms + 16-block corridors).
         for (int x = in.x - 90; x <= in.x + 90; x++)
@@ -1836,6 +1939,7 @@ public final class DungeonManager {
                             i.exitGates.add(legacyExit);
                             placeExitGate(dungeon, i.id, legacyExit);
                         }
+                        repairExistingDungeonRoof(dungeon, i);
                     }
                 }
                 nextSlot=Math.max(nextSlot, s.slotX/112+1);

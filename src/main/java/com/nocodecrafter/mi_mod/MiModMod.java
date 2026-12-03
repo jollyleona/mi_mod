@@ -6,6 +6,7 @@ import com.nocodecrafter.mi_mod.entity.DragonCrabEntity;
 import com.nocodecrafter.mi_mod.dungeon.DungeonGateBlock;
 import com.nocodecrafter.mi_mod.dungeon.MeteoriteBlock;
 import com.nocodecrafter.mi_mod.dungeon.DungeonManager;
+import com.nocodecrafter.mi_mod.dungeon.DungeonMineMobManager;
 import com.nocodecrafter.mi_mod.dungeon.MineOreMarkerBlock;
 import com.nocodecrafter.mi_mod.dungeon.DungeonCommand;
 import com.nocodecrafter.mi_mod.dungeon.DungeonSigilItem;
@@ -95,6 +96,7 @@ public class MiModMod implements ModInitializer {
         SpawnControlManager.init();
         DragonCrabManager.init();
         DungeonManager.init();
+        DungeonMineMobManager.init();
         ProgressionManager.init();
         MobMechanics.init();
         MobLootManager.init();
