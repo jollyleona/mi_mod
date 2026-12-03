@@ -1146,39 +1146,63 @@ public final class DungeonManager {
         return true;
     }
 
-    public static String addCurrentMirrorRoom(ServerPlayer player) {
+    public static String addCurrentMirrorRoom(ServerPlayer player, String requestedId, double weight) {
+        if (requestedId == null || !requestedId.matches("[A-Za-z0-9_-]{1,48}"))
+            return "ERROR: El nombre debe tener entre 1 y 48 caracteres y solo puede contener letras, números, guion o guion bajo.";
+        if (!Double.isFinite(weight) || weight < 0.0 || weight > 1000.0)
+            return "ERROR: El peso debe estar entre 0 y 1000.";
+
+        String id = requestedId.toLowerCase(Locale.ROOT);
         RoomBounds bounds = findCurrentMarkedRoom(player);
         if (bounds == null)
             return "ERROR: Colócate dentro de una sala delimitada por oro (esquina inicial) y diamante (esquina opuesta), de 15×7×15 bloques.";
+
         List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
-        if (pool.stream().anyMatch(entry -> sameBounds(entry, bounds)))
-            return "ERROR: Esa sala ya está incluida en la pool.";
+        if (pool.stream().anyMatch(entry -> entry != null && entry.id.equalsIgnoreCase(id)))
+            return "ERROR: Ya existe una sala con el nombre " + id + ".";
+        if (pool.stream().anyMatch(entry -> entry != null && sameBounds(entry, bounds)))
+            return "ERROR: Esa construcción ya está incluida en la pool con otro nombre.";
+
         String label = findRoomLabel(player.serverLevel(), bounds);
         String category = inferRoomCategory(label);
-        String id = builtinRoomId(bounds);
-        if (id == null) id = "room_" + bounds.min().getX() + "_" + bounds.min().getY() + "_" + bounds.min().getZ();
         String display = label == null || label.isBlank()
-                ? "Sala personalizada " + bounds.min().getX() + "," + bounds.min().getZ()
+                ? id.replace('_', ' ')
                 : label;
         GeneralConfig.DungeonRoomPoolEntry entry = new GeneralConfig.DungeonRoomPoolEntry(
                 id, display, category,
                 bounds.min().getX(), bounds.min().getY(), bounds.min().getZ(),
                 bounds.max().getX(), bounds.max().getY(), bounds.max().getZ(),
-                defaultRoomWeight(category));
+                weight);
         pool.add(entry);
         ConfigManager.saveGeneral();
-        return "OK: Sala " + id + " añadida a la pool con peso " + entry.weight + ".";
+        return "OK: Sala " + id + " añadida a la pool con peso " + weight + ".";
     }
 
+    /** Removes the room containing the player from the pool without deleting its Mirror blocks. */
     public static String removeCurrentMirrorRoom(ServerPlayer player) {
         RoomBounds bounds = findCurrentMarkedRoom(player);
         if (bounds == null)
             return "ERROR: Colócate dentro de una sala delimitada por oro y diamante.";
-        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
-        GeneralConfig.DungeonRoomPoolEntry target = pool.stream()
+        GeneralConfig.DungeonRoomPoolEntry target = getDungeonRoomPool().stream()
                 .filter(entry -> entry != null && sameBounds(entry, bounds))
                 .findFirst().orElse(null);
         if (target == null) return "ERROR: Esa sala no está actualmente en la pool.";
+        return removeRoomPoolEntry(target);
+    }
+
+    /** Removes a named room from the pool, regardless of the player's current position. */
+    public static String removeMirrorRoom(String requestedId) {
+        if (requestedId == null || requestedId.isBlank())
+            return "ERROR: Indica el nombre de la sala.";
+        GeneralConfig.DungeonRoomPoolEntry target = getDungeonRoomPool().stream()
+                .filter(entry -> entry != null && entry.id.equalsIgnoreCase(requestedId))
+                .findFirst().orElse(null);
+        if (target == null) return "ERROR: No existe una sala llamada " + requestedId + " en la pool.";
+        return removeRoomPoolEntry(target);
+    }
+
+    private static String removeRoomPoolEntry(GeneralConfig.DungeonRoomPoolEntry target) {
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
         double otherPositive = pool.stream().filter(entry -> entry != target && entry.weight > 0)
                 .mapToDouble(entry -> entry.weight).sum();
         if (target.weight > 0 && otherPositive <= 0)
