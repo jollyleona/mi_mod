@@ -72,6 +72,7 @@ public final class DungeonManager {
         ServerLevel mirror = server.getLevel(MIRROR_MINES);
         if (mirror != null) {
             buildMirrorTemplatesIfMissing(mirror);
+            buildAdditionalMirrorTemplatesIfMissing(mirror);
             migrateMirrorTemplateMarkers(mirror);
         } else MiModMod.LOGGER.error("[mi_mod] missing dimension mi_mod:mirror_mines");
     }
@@ -108,8 +109,8 @@ public final class DungeonManager {
 
             ServerLevel dungeonWorld = server.getLevel(DUNGEONS);
             if (dungeonWorld == null) continue;
-            AABB area = new AABB(instance.x - 90, 0, instance.z - 110,
-                    instance.x + 90, 320, instance.z + 110);
+            AABB area = new AABB(instance.x - 105, 0, instance.z - 132,
+                    instance.x + 105, 320, instance.z + 132);
             boolean occupied = dungeonWorld.players().stream().anyMatch(p -> area.contains(p.position()));
             long gameTime = dungeonWorld.getGameTime();
             if (occupied) {
@@ -435,15 +436,29 @@ public final class DungeonManager {
         return true;
     }
 
+    private static void migrateCorridorDefaults() {
+        GeneralConfig config = ConfigManager.general();
+        if (config.dungeonCorridorLengthMin == null) config.dungeonCorridorLengthMin = new LinkedHashMap<>();
+        if (config.dungeonCorridorLengthMax == null) config.dungeonCorridorLengthMax = new LinkedHashMap<>();
+        int oldMin = configRangeValue(config.dungeonCorridorLengthMin, "mines", 3);
+        int oldMax = configRangeValue(config.dungeonCorridorLengthMax, "mines", 7);
+        if (oldMin == 3 && oldMax == 7) {
+            config.dungeonCorridorLengthMin.put("mines", 7);
+            config.dungeonCorridorLengthMax.put("mines", 22);
+            ConfigManager.saveGeneral();
+        }
+    }
+
     public static String corridorGenerationSettings(String dungeonId) {
         if (!isSupportedDungeon(dungeonId)) return "ERROR: Dungeon desconocida.";
+        migrateCorridorDefaults();
         GeneralConfig config = ConfigManager.general();
-        return "Longitud de pasillos: " + configRangeValue(config.dungeonCorridorLengthMin, dungeonId, 3)
-                + "–" + configRangeValue(config.dungeonCorridorLengthMax, dungeonId, 7) + " bloques.";
+        return "Longitud de pasillos: " + configRangeValue(config.dungeonCorridorLengthMin, dungeonId, 7)
+                + "–" + configRangeValue(config.dungeonCorridorLengthMax, dungeonId, 22) + " bloques.";
     }
 
     public static boolean setCorridorLengthRange(String dungeonId, int min, int max) {
-        if (!isSupportedDungeon(dungeonId) || min < 2 || max > 16 || min > max) return false;
+        if (!isSupportedDungeon(dungeonId) || min < 7 || max > 22 || min > max) return false;
         GeneralConfig config = ConfigManager.general();
         if (config.dungeonCorridorLengthMin == null) config.dungeonCorridorLengthMin = new LinkedHashMap<>();
         if (config.dungeonCorridorLengthMax == null) config.dungeonCorridorLengthMax = new LinkedHashMap<>();
@@ -484,21 +499,27 @@ public final class DungeonManager {
         int roomsMin = Math.max(3, configRangeValue(config.dungeonRoomCountMin, "mines", 12));
         int roomsMax = Math.min(GRID_WIDTH * GRID_HEIGHT, configRangeValue(config.dungeonRoomCountMax, "mines", 20));
         if (roomsMin > roomsMax) { roomsMin = 12; roomsMax = 20; }
-        int corridorMin = Math.max(2, configRangeValue(config.dungeonCorridorLengthMin, "mines", 3));
-        int corridorMax = Math.min(16, configRangeValue(config.dungeonCorridorLengthMax, "mines", 7));
-        if (corridorMin > corridorMax) { corridorMin = 3; corridorMax = 7; }
+        migrateCorridorDefaults();
+        int corridorMin = Math.max(7, configRangeValue(config.dungeonCorridorLengthMin, "mines", 7));
+        int corridorMax = Math.min(22, configRangeValue(config.dungeonCorridorLengthMax, "mines", 22));
+        if (corridorMin > corridorMax) { corridorMin = 7; corridorMax = 22; }
 
         int roomCount = randomBetween(roomsMin, roomsMax);
-        List<Integer> roomCells = generateRoomCells(roomCount);
-        int startCell = roomCells.get(0);
-        List<RoomEdge> connections = generateRoomConnections(roomCells);
+        RoomLayout layout = generateRoomLayout(roomCount, selectable, mirror);
+        List<Integer> roomCells = layout.cells();
+        int startCell = layout.startCell();
+        List<RoomEdge> connections = layout.connections();
+        Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosenRooms = layout.templates();
+        Map<Integer, Set<RoomSide>> templateOpenings = layout.openings();
+        if (roomCells.size() < roomCount) {
+            MiModMod.LOGGER.warn("[mi_mod] Mines only placed {} of {} requested rooms: no further facing doorway pairs were available",
+                    roomCells.size(), roomCount);
+        }
 
-        Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosenRooms = new HashMap<>();
         int[] columnWidths = new int[GRID_WIDTH];
         int[] rowLengths = new int[GRID_HEIGHT];
         for (int cell : roomCells) {
-            GeneralConfig.DungeonRoomPoolEntry template = chooseRoomTemplate(selectable);
-            chosenRooms.put(cell, template);
+            GeneralConfig.DungeonRoomPoolEntry template = chosenRooms.get(cell);
             int col = cell % GRID_WIDTH;
             int row = cell / GRID_WIDTH;
             columnWidths[col] = Math.max(columnWidths[col], template.maxX - template.minX + 1);
@@ -543,22 +564,20 @@ public final class DungeonManager {
 
         in.spawnPoint = findSafeSpawn(target, placements.get(startCell));
 
-        List<Integer> deadEnds = new ArrayList<>();
+        List<Map.Entry<Integer, RoomSide>> exitCandidates = new ArrayList<>();
         for (int cell : roomCells) {
-            if (cell != startCell && roomDegree(connections, cell) == 1) deadEnds.add(cell);
-        }
-        Collections.shuffle(deadEnds, RANDOM);
-        int exitCount = Math.min(deadEnds.size(), 2 + RANDOM.nextInt(2));
-        Map<Integer, RoomSide> exitSides = new HashMap<>();
-        for (int i = 0; i < exitCount; i++) {
-            int terminal = deadEnds.get(i);
-            for (RoomEdge edge : connections) {
-                if (edge.contains(terminal)) {
-                    exitSides.put(terminal, directionBetween(terminal, edge.other(terminal)).opposite());
-                    break;
-                }
+            if (roomDegree(connections, cell) != 1) continue;
+            for (RoomSide side : templateOpenings.getOrDefault(cell, Set.of())) {
+                boolean alreadyConnected = connections.stream().anyMatch(edge ->
+                        edge.contains(cell) && directionBetween(cell, edge.other(cell)) == side);
+                if (!alreadyConnected) exitCandidates.add(Map.entry(cell, side));
             }
         }
+        Collections.shuffle(exitCandidates, RANDOM);
+        int exitCount = Math.min(exitCandidates.size(), 2 + RANDOM.nextInt(2));
+        Map<Integer, RoomSide> exitSides = new HashMap<>();
+        for (int i = 0; i < exitCount; i++)
+            exitSides.put(exitCandidates.get(i).getKey(), exitCandidates.get(i).getValue());
 
         for (int cell : roomCells) {
             RoomPlacement room = placements.get(cell);
@@ -652,96 +671,157 @@ public final class DungeonManager {
         return pool.get(pool.size() - 1);
     }
 
-    private static List<Integer> generateRoomCells(int roomCount) {
-        List<Integer> centralCells = List.of(5, 6, 9, 10);
-        int start = centralCells.get(RANDOM.nextInt(centralCells.size()));
-        List<Integer> cells = new ArrayList<>();
-        Set<Integer> selected = new HashSet<>();
-        cells.add(start);
-        selected.add(start);
+    private record RoomTemplateInfo(GeneralConfig.DungeonRoomPoolEntry entry, Set<RoomSide> openings) {}
+    private record RoomExpansion(int parent, int child, RoomSide side, List<RoomTemplateInfo> childTemplates) {}
+    private record RoomLayout(List<Integer> cells, int startCell,
+                              Map<Integer, GeneralConfig.DungeonRoomPoolEntry> templates,
+                              Map<Integer, Set<RoomSide>> openings, List<RoomEdge> connections) {}
 
-        // Reserve two adjacent rooms for the entrance hub so the start is never a leaf.
-        List<Integer> initialNeighbours = gridNeighbours(start);
-        Collections.shuffle(initialNeighbours, RANDOM);
-        for (int i = 0; i < Math.min(2, initialNeighbours.size()); i++) {
-            int neighbour = initialNeighbours.get(i);
-            cells.add(neighbour);
-            selected.add(neighbour);
-        }
-
-        while (cells.size() < roomCount) {
-            List<Integer> frontier = new ArrayList<>();
-            Set<Integer> seen = new HashSet<>();
-            for (int cell : cells) {
-                for (int neighbour : gridNeighbours(cell)) {
-                    if (!selected.contains(neighbour) && seen.add(neighbour)) frontier.add(neighbour);
-                }
-            }
-            if (frontier.isEmpty()) throw new IllegalStateException("Could not grow a connected Mine room layout");
-            int next = frontier.get(RANDOM.nextInt(frontier.size()));
-            cells.add(next);
-            selected.add(next);
-        }
-        return cells;
-    }
-
-    /** Make a random spanning tree, then add a small number of loops without erasing leaves. */
-    private static List<RoomEdge> generateRoomConnections(List<Integer> roomCells) {
-        List<RoomEdge> connections = new ArrayList<>();
-        Set<Integer> selected = new HashSet<>(roomCells);
-        Set<Integer> visited = new HashSet<>();
-        int root = roomCells.get(0);
-        visited.add(root);
-
-        List<Integer> rootNeighbours = gridNeighbours(root).stream()
-                .filter(selected::contains).collect(java.util.stream.Collectors.toCollection(ArrayList::new));
-        Collections.shuffle(rootNeighbours, RANDOM);
-        for (int i = 0; i < Math.min(2, rootNeighbours.size()); i++) {
-            int neighbour = rootNeighbours.get(i);
-            connections.add(new RoomEdge(Math.min(root, neighbour), Math.max(root, neighbour)));
-            visited.add(neighbour);
-        }
-
-        while (visited.size() < roomCells.size()) {
-            List<RoomEdge> frontier = new ArrayList<>();
-            for (int from : visited) {
-                for (int to : gridNeighbours(from)) {
-                    if (selected.contains(to) && !visited.contains(to)) {
-                        frontier.add(new RoomEdge(Math.min(from, to), Math.max(from, to)));
+    /** Detects real doorways in the Mirror template; no connection is inferred from grid adjacency alone. */
+    private static Set<RoomSide> detectTemplateOpenings(ServerLevel mirror, GeneralConfig.DungeonRoomPoolEntry entry) {
+        EnumSet<RoomSide> openings = EnumSet.noneOf(RoomSide.class);
+        int centerX = (entry.minX + entry.maxX) / 2;
+        int centerZ = (entry.minZ + entry.maxZ) / 2;
+        for (RoomSide side : RoomSide.values()) {
+            boolean open = true;
+            for (int offset = -3; offset <= 3 && open; offset++) {
+                for (int dy = 1; dy <= 4; dy++) {
+                    BlockPos pos = switch (side) {
+                        case NORTH -> new BlockPos(centerX + offset, entry.minY + dy, entry.minZ);
+                        case SOUTH -> new BlockPos(centerX + offset, entry.minY + dy, entry.maxZ);
+                        case WEST -> new BlockPos(entry.minX, entry.minY + dy, centerZ + offset);
+                        case EAST -> new BlockPos(entry.maxX, entry.minY + dy, centerZ + offset);
+                    };
+                    if (!mirror.getBlockState(pos).getCollisionShape(mirror, pos).isEmpty()) {
+                        open = false;
+                        break;
                     }
                 }
             }
-            if (frontier.isEmpty()) throw new IllegalStateException("Generated Mine rooms are disconnected");
-            RoomEdge chosen = frontier.get(RANDOM.nextInt(frontier.size()));
-            connections.add(chosen);
-            visited.add(visited.contains(chosen.first()) ? chosen.second() : chosen.first());
+            if (open) openings.add(side);
+        }
+        return Set.copyOf(openings);
+    }
+
+    private static int neighborForSide(int index, RoomSide side) {
+        int row = index / GRID_WIDTH;
+        int col = index % GRID_WIDTH;
+        return switch (side) {
+            case NORTH -> row > 0 ? index - GRID_WIDTH : -1;
+            case SOUTH -> row < GRID_HEIGHT - 1 ? index + GRID_WIDTH : -1;
+            case WEST -> col > 0 ? index - 1 : -1;
+            case EAST -> col < GRID_WIDTH - 1 ? index + 1 : -1;
+        };
+    }
+
+    private static boolean hasUnoccupiedExit(RoomTemplateInfo template, int cell,
+                                              int parent, Set<Integer> selected) {
+        for (RoomSide side : template.openings()) {
+            int next = neighborForSide(cell, side);
+            if (next >= 0 && next != parent && !selected.contains(next)) return true;
+        }
+        return false;
+    }
+
+    private static RoomTemplateInfo chooseWeightedRoomTemplate(List<RoomTemplateInfo> pool) {
+        double total = pool.stream().mapToDouble(info -> Math.max(0.0, info.entry().weight)).sum();
+        if (total <= 0.0) return pool.get(RANDOM.nextInt(pool.size()));
+        double roll = RANDOM.nextDouble() * total;
+        for (RoomTemplateInfo info : pool) {
+            roll -= Math.max(0.0, info.entry().weight);
+            if (roll < 0.0) return info;
+        }
+        return pool.get(pool.size() - 1);
+    }
+
+    /**
+     * Grow a random connected footprint. A new room is eligible only when its own Mirror
+     * doorway faces the parent. Until the last room, it must also retain an outward opening.
+     */
+    private static RoomLayout generateRoomLayout(int desiredCount,
+            List<GeneralConfig.DungeonRoomPoolEntry> pool, ServerLevel mirror) {
+        List<RoomTemplateInfo> templates = pool.stream()
+                .filter(entry -> entry != null && entry.weight > 0.0)
+                .map(entry -> new RoomTemplateInfo(entry, detectTemplateOpenings(mirror, entry)))
+                .filter(info -> !info.openings().isEmpty())
+                .toList();
+        if (templates.isEmpty()) throw new IllegalStateException("No enabled Mine room template has an open doorway");
+
+        List<Integer> centralCells = new ArrayList<>(List.of(5, 6, 9, 10));
+        Collections.shuffle(centralCells, RANDOM);
+        int startCell = centralCells.get(0);
+        List<RoomTemplateInfo> roots = templates.stream()
+                .filter(info -> info.openings().stream().filter(side -> neighborForSide(startCell, side) >= 0).count() >= 2)
+                .toList();
+        if (roots.isEmpty()) roots = templates.stream()
+                .filter(info -> info.openings().stream().anyMatch(side -> neighborForSide(startCell, side) >= 0))
+                .toList();
+        if (roots.isEmpty()) throw new IllegalStateException("No Mine room has an opening facing an available grid cell");
+
+        List<Integer> cells = new ArrayList<>();
+        Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosen = new HashMap<>();
+        Map<Integer, Set<RoomSide>> openings = new HashMap<>();
+        List<RoomEdge> connections = new ArrayList<>();
+        Set<Integer> selected = new HashSet<>();
+        RoomTemplateInfo root = chooseWeightedRoomTemplate(roots);
+        cells.add(startCell);
+        selected.add(startCell);
+        chosen.put(startCell, root.entry());
+        openings.put(startCell, root.openings());
+
+        while (cells.size() < desiredCount) {
+            List<RoomExpansion> frontier = new ArrayList<>();
+            for (int parent : cells) {
+                Set<RoomSide> parentOpenings = openings.getOrDefault(parent, Set.of());
+                for (RoomSide side : parentOpenings) {
+                    int child = neighborForSide(parent, side);
+                    if (child < 0 || selected.contains(child)) continue;
+                    List<RoomTemplateInfo> compatible = templates.stream()
+                            .filter(info -> info.openings().contains(side.opposite()))
+                            .filter(info -> cells.size() + 1 >= desiredCount
+                                    || hasUnoccupiedExit(info, child, parent, selected))
+                            .toList();
+                    if (!compatible.isEmpty())
+                        frontier.add(new RoomExpansion(parent, child, side, compatible));
+                }
+            }
+            if (frontier.isEmpty()) break;
+
+            RoomExpansion next = frontier.get(RANDOM.nextInt(frontier.size()));
+            RoomTemplateInfo template = chooseWeightedRoomTemplate(next.childTemplates());
+            cells.add(next.child());
+            selected.add(next.child());
+            chosen.put(next.child(), template.entry());
+            openings.put(next.child(), template.openings());
+            connections.add(new RoomEdge(Math.min(next.parent(), next.child()),
+                    Math.max(next.parent(), next.child())));
         }
 
         List<RoomEdge> possibleLoops = new ArrayList<>();
-        for (int cell : roomCells) {
-            for (int neighbour : gridNeighbours(cell)) {
-                if (cell < neighbour && selected.contains(neighbour)
-                        && !hasRoomConnection(connections, cell, neighbour)
-                        && roomDegree(connections, cell) >= 2
-                        && roomDegree(connections, neighbour) >= 2) {
+        for (int cell : cells) {
+            for (RoomSide side : openings.getOrDefault(cell, Set.of())) {
+                int neighbour = neighborForSide(cell, side);
+                if (neighbour <= cell || !selected.contains(neighbour)
+                        || !openings.getOrDefault(neighbour, Set.of()).contains(side.opposite())
+                        || hasRoomConnection(connections, cell, neighbour)) continue;
+                if (roomDegree(connections, cell) < openings.get(cell).size()
+                        && roomDegree(connections, neighbour) < openings.get(neighbour).size())
                     possibleLoops.add(new RoomEdge(cell, neighbour));
-                }
             }
         }
         Collections.shuffle(possibleLoops, RANDOM);
-        int loopCount = possibleLoops.isEmpty() ? 0 : 1 + RANDOM.nextInt(Math.min(3, possibleLoops.size()));
+        int loopCount = possibleLoops.isEmpty() ? 0
+                : RANDOM.nextInt(Math.min(3, possibleLoops.size()) + 1);
         for (int i = 0; i < loopCount; i++) connections.add(possibleLoops.get(i));
-        return connections;
+        return new RoomLayout(cells, startCell, chosen, openings, connections);
     }
 
     private static List<Integer> gridNeighbours(int index) {
-        int row = index / GRID_WIDTH;
-        int col = index % GRID_WIDTH;
         List<Integer> neighbours = new ArrayList<>(4);
-        if (row > 0) neighbours.add(index - GRID_WIDTH);
-        if (row < GRID_HEIGHT - 1) neighbours.add(index + GRID_WIDTH);
-        if (col > 0) neighbours.add(index - 1);
-        if (col < GRID_WIDTH - 1) neighbours.add(index + 1);
+        for (RoomSide side : RoomSide.values()) {
+            int next = neighborForSide(index, side);
+            if (next >= 0) neighbours.add(next);
+        }
         return neighbours;
     }
 
@@ -1108,6 +1188,23 @@ public final class DungeonManager {
         }
     }
 
+    private static void buildAdditionalMirrorTemplatesIfMissing(ServerLevel world) {
+        Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("mi_mod/mirror_mines_branch_templates.version");
+        if (Files.exists(versionFile)) return;
+        for (Room room : List.of(Room.BRANCH3, Room.BEND2, Room.DEAD_END1)) {
+            boolean hasMarkers = world.getBlockState(room.min).is(Blocks.EMERALD_BLOCK)
+                    && world.getBlockState(room.max).is(Blocks.REDSTONE_BLOCK);
+            if (!hasMarkers) buildRoom(world, room);
+        }
+        try {
+            Files.createDirectories(versionFile.getParent());
+            Files.writeString(versionFile, "1");
+        } catch (Exception exception) {
+            MiModMod.LOGGER.error("[mi_mod] could not save additional Mirror template version", exception);
+        }
+    }
+
     private static void buildRoom(ServerLevel world, Room room) {
         int minX = room.min.getX(), minY = room.min.getY(), minZ = room.min.getZ();
         int maxX = room.max.getX(), maxY = room.max.getY(), maxZ = room.max.getZ();
@@ -1127,7 +1224,9 @@ public final class DungeonManager {
             case ENEMY -> buildEnemyRoom(world, room);
             case PARKOUR -> buildParkourRoom(world, room);
             case CORRIDOR -> buildCorridorRoom(world, room);
-            case CROSSROADS -> buildCrossroadsRoom(world, room);
+            case CROSSROADS, BRANCH3 -> buildCrossroadsRoom(world, room);
+            case BEND2 -> buildOreRoom(world, room);
+            case DEAD_END1 -> buildParkourRoom(world, room);
         }
 
         markTemplateBounds(world, room);
@@ -1162,11 +1261,10 @@ public final class DungeonManager {
         }
     }
 
-    /** Creates a sealed 15×7×15 chamber with four wide, matching exits. */
+    /** Creates a chamber with only the doorways listed by its Mirror template. */
     private static void buildTemplateShell(ServerLevel world, Room room) {
         int minX = room.min.getX(), minY = room.min.getY(), minZ = room.min.getZ();
         int maxX = room.max.getX(), maxY = room.max.getY(), maxZ = room.max.getZ();
-
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int y = minY; y <= maxY; y++)
@@ -1175,7 +1273,6 @@ public final class DungeonManager {
                 world.setBlock(new BlockPos(x, maxY, z), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
             }
         }
-
         for (int y = minY + 1; y < maxY; y++) {
             for (int x = minX; x <= maxX; x++) {
                 world.setBlock(new BlockPos(x, y, minZ), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
@@ -1186,41 +1283,35 @@ public final class DungeonManager {
                 world.setBlock(new BlockPos(maxX, y, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
             }
         }
-
-        // All four sides have a 7-block-wide, 4-block-high doorway for the branching layout.
-        int centerX = minX + 7, centerZ = minZ + 7;
-        for (int offset = -3; offset <= 3; offset++) {
-            for (int y = minY + 1; y <= minY + 4; y++) {
-                world.setBlock(new BlockPos(centerX + offset, y, minZ), Blocks.AIR.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(centerX + offset, y, maxZ), Blocks.AIR.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(minX, y, centerZ + offset), Blocks.AIR.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(maxX, y, centerZ + offset), Blocks.AIR.defaultBlockState(), 3);
-            }
+        for (RoomSide side : room.openings) {
+            for (int offset = -3; offset <= 3; offset++)
+                for (int dy = 1; dy <= 4; dy++)
+                    world.setBlock(doorwayPosition(room, side, offset, dy), Blocks.AIR.defaultBlockState(), 3);
+            for (int sideOffset : new int[]{-4, 4})
+                for (int dy = 1; dy <= 4; dy++)
+                    world.setBlock(doorwayPosition(room, side, sideOffset, dy),
+                            Blocks.POLISHED_BASALT.defaultBlockState(), 3);
+            for (int offset = -3; offset <= 3; offset++)
+                world.setBlock(doorwayPosition(room, side, offset, 5),
+                        Blocks.POLISHED_BASALT.defaultBlockState(), 3);
         }
-
-        // Thick arches make each route legible without narrowing the opening.
-        for (int side : new int[]{-4, 4}) {
-            for (int y = minY + 1; y <= minY + 4; y++) {
-                world.setBlock(new BlockPos(centerX + side, y, minZ), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(centerX + side, y, maxZ), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(minX, y, centerZ + side), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(maxX, y, centerZ + side), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-            }
-            for (int offset = -3; offset <= 3; offset++) {
-                world.setBlock(new BlockPos(centerX + offset, minY + 5, minZ), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(centerX + offset, minY + 5, maxZ), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(minX, minY + 5, centerZ + offset), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(maxX, minY + 5, centerZ + offset), Blocks.POLISHED_BASALT.defaultBlockState(), 3);
-            }
-        }
-
-        // Four reinforced corner supports.
         for (int x : new int[]{minX + 1, maxX - 1}) {
             for (int z : new int[]{minZ + 1, maxZ - 1}) {
                 for (int y = minY + 1; y <= maxY - 1; y++)
                     world.setBlock(new BlockPos(x, y, z), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
             }
         }
+    }
+
+    private static BlockPos doorwayPosition(Room room, RoomSide side, int offset, int yOffset) {
+        int centerX = (room.min.getX() + room.max.getX()) / 2;
+        int centerZ = (room.min.getZ() + room.max.getZ()) / 2;
+        return switch (side) {
+            case NORTH -> new BlockPos(centerX + offset, room.min.getY() + yOffset, room.min.getZ());
+            case SOUTH -> new BlockPos(centerX + offset, room.min.getY() + yOffset, room.max.getZ());
+            case WEST -> new BlockPos(room.min.getX(), room.min.getY() + yOffset, centerZ + offset);
+            case EAST -> new BlockPos(room.max.getX(), room.min.getY() + yOffset, centerZ + offset);
+        };
     }
 
     private static void markTemplateBounds(ServerLevel world, Room room) {
@@ -1410,14 +1501,28 @@ public final class DungeonManager {
     }
 
     private enum Room {
-        ORE("minerales", "Sala de minerales", new BlockPos(0,64,0), new BlockPos(14,70,14)),
-        ENEMY("enemigos", "Sala de enemigos", new BlockPos(32,64,0), new BlockPos(46,70,14)),
-        PARKOUR("parkour", "Sala de parkour", new BlockPos(64,64,0), new BlockPos(78,70,14)),
-        CORRIDOR("pasillo", "Pasillo", new BlockPos(96,64,0), new BlockPos(110,70,14)),
-        CROSSROADS("cruce", "Cruce", new BlockPos(128,64,0), new BlockPos(142,70,14));
+        ORE("minerales", "Sala de minerales", new BlockPos(0,64,0), new BlockPos(14,70,14),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        ENEMY("enemigos", "Sala de enemigos", new BlockPos(32,64,0), new BlockPos(46,70,14),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        PARKOUR("parkour", "Parkour", new BlockPos(64,64,0), new BlockPos(78,70,14),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        CORRIDOR("pasillo", "Pasillo", new BlockPos(96,64,0), new BlockPos(110,70,14),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        CROSSROADS("cruce", "Cruce", new BlockPos(128,64,0), new BlockPos(142,70,14),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
+        BRANCH3("branch3", "Ramificación de 3 salidas", new BlockPos(160,64,0), new BlockPos(174,70,14),
+                Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.WEST)),
+        BEND2("bend2", "Curva de 2 salidas", new BlockPos(192,64,0), new BlockPos(206,70,14),
+                Set.of(RoomSide.NORTH, RoomSide.EAST)),
+        DEAD_END1("deadend1", "Fondo de 1 salida", new BlockPos(224,64,0), new BlockPos(238,70,14),
+                Set.of(RoomSide.NORTH));
         final String id, display;
         final BlockPos min, max;
-        Room(String id, String display, BlockPos min, BlockPos max) { this.id=id; this.display=display; this.min=min; this.max=max; }
+        final Set<RoomSide> openings;
+        Room(String id, String display, BlockPos min, BlockPos max, Set<RoomSide> openings) {
+            this.id=id; this.display=display; this.min=min; this.max=max; this.openings=Set.copyOf(openings);
+        }
         static Room byId(String id) { for (Room r : values()) if (r.id.equalsIgnoreCase(id)) return r; return null; }
     }
 
@@ -1426,7 +1531,7 @@ public final class DungeonManager {
         if (mirror == null) { player.displayClientMessage(Component.literal("No se ha encontrado la dimensión espejo de Minas."), false); return; }
         MIRROR_RETURNS.put(player.getUUID(), new ReturnPoint(player.serverLevel().dimension(), player.blockPosition(), player.getYRot(), player.getXRot()));
         player.teleportTo(mirror, 7.5, 65.0, 7.5, Set.of(), player.getYRot(), player.getXRot());
-        player.displayClientMessage(Component.literal("Dimensión espejo: Minas. Esmeralda = esquina inicial; redstone = esquina opuesta. Colócate dentro de la sala y usa /dm dungeon mines mirror room add <id> <peso>.")
+        player.displayClientMessage(Component.literal("Dimensión espejo: esmeralda y redstone delimitan las salas. Nuevas salas con 3, 2 y 1 salidas; solo se conectan por aberturas enfrentadas.")
                 .withStyle(ChatFormatting.GOLD), false);
     }
 
@@ -1440,33 +1545,35 @@ public final class DungeonManager {
 
     private static List<GeneralConfig.DungeonRoomPoolEntry> getDungeonRoomPool() {
         GeneralConfig general = ConfigManager.general();
-        if (general.dungeonRoomPools == null)
-            general.dungeonRoomPools = new LinkedHashMap<>();
-        if (!general.dungeonRoomPools.containsKey("mines")) {
-            List<GeneralConfig.DungeonRoomPoolEntry> defaults = new ArrayList<>();
-            for (Room room : Room.values()) {
+        if (general.dungeonRoomPools == null) general.dungeonRoomPools = new LinkedHashMap<>();
+        if (!general.dungeonRoomPools.containsKey("mines"))
+            general.dungeonRoomPools.put("mines", new ArrayList<>());
+        if (general.dungeonRoomPools.get("mines") == null)
+            general.dungeonRoomPools.put("mines", new ArrayList<>());
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = general.dungeonRoomPools.get("mines");
+        boolean changed = false;
+        for (Room room : Room.values()) {
+            boolean exists = pool.stream().anyMatch(entry -> entry != null && room.id.equalsIgnoreCase(entry.id));
+            if (!exists) {
                 String category = roomCategory(room);
-                defaults.add(new GeneralConfig.DungeonRoomPoolEntry(
+                pool.add(new GeneralConfig.DungeonRoomPoolEntry(
                         room.id, room.display, category,
                         room.min.getX(), room.min.getY(), room.min.getZ(),
                         room.max.getX(), room.max.getY(), room.max.getZ(),
                         defaultRoomWeight(category)));
+                changed = true;
             }
-            general.dungeonRoomPools.put("mines", defaults);
-            ConfigManager.saveGeneral();
-        } else if (general.dungeonRoomPools.get("mines") == null) {
-            general.dungeonRoomPools.put("mines", new ArrayList<>());
-            ConfigManager.saveGeneral();
         }
-        return general.dungeonRoomPools.get("mines");
+        if (changed) ConfigManager.saveGeneral();
+        return pool;
     }
 
     private static String roomCategory(Room room) {
         return switch (room) {
             case ENEMY -> "enemy";
-            case CROSSROADS -> "crossroads";
-            case CORRIDOR -> "corridor";
-            case PARKOUR -> "parkour";
+            case CROSSROADS, BRANCH3 -> "crossroads";
+            case CORRIDOR, BEND2 -> "corridor";
+            case PARKOUR, DEAD_END1 -> "parkour";
             case ORE -> "ore";
         };
     }
@@ -1715,8 +1822,8 @@ public final class DungeonManager {
             if (dungeonId != null && !dungeonId.equalsIgnoreCase(instance.dungeonType)) continue;
 
             if (dungeon != null) {
-                AABB area = new AABB(instance.x - 90.0, dungeon.getMinBuildHeight(), instance.z - 110.0,
-                        instance.x + 91.0, dungeon.getMaxBuildHeight(), instance.z + 111.0);
+                AABB area = new AABB(instance.x - 105.0, dungeon.getMinBuildHeight(), instance.z - 132.0,
+                        instance.x + 106.0, dungeon.getMaxBuildHeight(), instance.z + 133.0);
                 for (ServerPlayer player : new ArrayList<>(dungeon.players())) {
                     if (!area.contains(player.position())) continue;
                     ServerLevel returnWorld = server.getLevel(instance.originDimension);
@@ -1827,10 +1934,10 @@ public final class DungeonManager {
 
     /** Repairs the roof of a dungeon saved by an older mod version. */
     private static void repairExistingDungeonRoof(ServerLevel world, Instance instance) {
-        int searchMinX = instance.x - 90;
-        int searchMaxX = instance.x + 90;
-        int searchMinZ = instance.z - 110;
-        int searchMaxZ = instance.z + 110;
+        int searchMinX = instance.x - 105;
+        int searchMaxX = instance.x + 105;
+        int searchMinZ = instance.z - 132;
+        int searchMaxZ = instance.z + 132;
         int minX = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE;
@@ -1850,9 +1957,9 @@ public final class DungeonManager {
     }
 
     private static void clearArea(ServerLevel world, Instance in) {
-        // Covers the largest supported 4x5 layout (31-block rooms + 16-block corridors).
-        for (int x = in.x - 90; x <= in.x + 90; x++)
-            for (int z = in.z - 110; z <= in.z + 110; z++)
+        // Covers the largest supported 4x5 layout (31-block rooms + 22-block corridors).
+        for (int x = in.x - 105; x <= in.x + 105; x++)
+            for (int z = in.z - 132; z <= in.z + 132; z++)
                 for (int y = 60; y <= 90; y++)
                     world.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
     }
