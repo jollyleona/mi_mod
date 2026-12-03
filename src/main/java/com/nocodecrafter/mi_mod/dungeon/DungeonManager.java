@@ -390,7 +390,8 @@ public final class DungeonManager {
                     BlockPos sourcePos = new BlockPos(instance.gateMinX + x,
                             instance.gateMinY + y, instance.gateMinZ + z);
                     BlockState state = mirror.getBlockState(sourcePos);
-                    if (state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.REDSTONE_BLOCK)
+                    if (state.is(MiModMod.MX_MARKER) || state.is(MiModMod.MN_MARKER)
+                            || state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.REDSTONE_BLOCK)
                             || state.is(Blocks.GOLD_BLOCK) || state.is(Blocks.DIAMOND_BLOCK))
                         state = Blocks.AIR.defaultBlockState();
                     BlockPos destination = base.offset(x, y, z);
@@ -1308,8 +1309,12 @@ public final class DungeonManager {
                 .resolve("mi_mod/mirror_mines_branch_templates.version");
         if (Files.exists(versionFile)) return;
         for (Room room : List.of(Room.BRANCH3, Room.BEND2, Room.DEAD_END1)) {
-            boolean hasMarkers = world.getBlockState(room.min).is(Blocks.EMERALD_BLOCK)
-                    && world.getBlockState(room.max).is(Blocks.REDSTONE_BLOCK);
+            boolean hasMarkers = (world.getBlockState(room.min).is(MiModMod.MX_MARKER)
+                    || world.getBlockState(room.min).is(Blocks.EMERALD_BLOCK)
+                    || world.getBlockState(room.min).is(Blocks.GOLD_BLOCK))
+                    && (world.getBlockState(room.max).is(MiModMod.MN_MARKER)
+                    || world.getBlockState(room.max).is(Blocks.REDSTONE_BLOCK)
+                    || world.getBlockState(room.max).is(Blocks.DIAMOND_BLOCK));
             if (!hasMarkers) buildRoom(world, room);
         }
         try {
@@ -1355,25 +1360,41 @@ public final class DungeonManager {
         world.addFreshEntity(label);
     }
 
-    /**
-     * Converts the old gold/diamond corner markers on the five built-in mirror templates.
-     * Player-made legacy templates are converted when they are next selected from the Mirror.
-     */
+    /** Migrates legacy emerald/redstone and gold/diamond corners to Mx/Mn. */
     private static void migrateMirrorTemplateMarkers(ServerLevel world) {
         int converted = 0;
         for (Room room : Room.values()) {
-            if (world.getBlockState(room.min).is(Blocks.GOLD_BLOCK)) {
-                world.setBlock(room.min, Blocks.EMERALD_BLOCK.defaultBlockState(), 3);
-                converted++;
-            }
-            if (world.getBlockState(room.max).is(Blocks.DIAMOND_BLOCK)) {
-                world.setBlock(room.max, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
-                converted++;
+            if (migrateMarker(world, room.min, true)) converted++;
+            if (migrateMarker(world, room.max, false)) converted++;
+        }
+        GeneralConfig config = ConfigManager.general();
+        if (config.dungeonRoomPools != null) {
+            List<GeneralConfig.DungeonRoomPoolEntry> rooms = config.dungeonRoomPools.get("mines");
+            if (rooms != null) for (GeneralConfig.DungeonRoomPoolEntry entry : rooms) {
+                if (entry == null) continue;
+                if (migrateMarker(world, new BlockPos(entry.minX, entry.minY, entry.minZ), true)) converted++;
+                if (migrateMarker(world, new BlockPos(entry.maxX, entry.maxY, entry.maxZ), false)) converted++;
             }
         }
-        if (converted > 0) {
-            MiModMod.LOGGER.info("[mi_mod] migrated {} Mirror room-boundary markers to emerald/redstone", converted);
+        if (config.dungeonGatePools != null) for (GeneralConfig.DungeonGatePoolEntry entry : config.dungeonGatePools) {
+            if (entry == null) continue;
+            if (migrateMarker(world, new BlockPos(entry.minX, entry.minY, entry.minZ), true)) converted++;
+            if (migrateMarker(world, new BlockPos(entry.maxX, entry.maxY, entry.maxZ), false)) converted++;
         }
+        if (converted > 0) MiModMod.LOGGER.info("[mi_mod] migrated {} Mirror template markers to Mx/Mn", converted);
+    }
+
+    private static boolean migrateMarker(ServerLevel world, BlockPos pos, boolean start) {
+        var state = world.getBlockState(pos);
+        if (start && (state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.GOLD_BLOCK))) {
+            world.setBlock(pos, MiModMod.MX_MARKER.defaultBlockState(), 3);
+            return true;
+        }
+        if (!start && (state.is(Blocks.REDSTONE_BLOCK) || state.is(Blocks.DIAMOND_BLOCK))) {
+            world.setBlock(pos, MiModMod.MN_MARKER.defaultBlockState(), 3);
+            return true;
+        }
+        return false;
     }
 
     /** Creates a chamber with only the doorways listed by its Mirror template. */
@@ -1445,8 +1466,8 @@ public final class DungeonManager {
         }
 
         // Corner markers keep the exact copy origin and opposite corner obvious.
-        world.setBlock(room.min, Blocks.EMERALD_BLOCK.defaultBlockState(), 3);
-        world.setBlock(room.max, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+        world.setBlock(room.min, MiModMod.MX_MARKER.defaultBlockState(), 3);
+        world.setBlock(room.max, MiModMod.MN_MARKER.defaultBlockState(), 3);
     }
 
     private static void buildOreRoom(ServerLevel world, Room room) {
@@ -1646,7 +1667,7 @@ public final class DungeonManager {
         if (mirror == null) { player.displayClientMessage(Component.literal("No se ha encontrado la dimensión espejo de Minas."), false); return; }
         MIRROR_RETURNS.put(player.getUUID(), new ReturnPoint(player.serverLevel().dimension(), player.blockPosition(), player.getYRot(), player.getXRot()));
         player.teleportTo(mirror, 7.5, 65.0, 7.5, Set.of(), player.getYRot(), player.getXRot());
-        player.displayClientMessage(Component.literal("Mirror: esmeralda y redstone delimitan salas. Para portales, marca una plantilla de 2×2×2 a 9×9×9, coloca dentro el bloque activador y usa /dm dungeon mines mirror gate add <id> <peso> <bloque>. Usa gate remove para retirarla.")
+        player.displayClientMessage(Component.literal("Mirror: Mx (azul) marca la esquina inicial y Mn (rojo) la opuesta. Salas y portales se delimitan con ellos. Para portales, usa /dm dungeon mines mirror gate add <id> <peso> <bloque>.")
                 .withStyle(ChatFormatting.GOLD), false);
     }
 
@@ -1702,13 +1723,14 @@ public final class DungeonManager {
         if (blockId == null || !BuiltInRegistries.BLOCK.containsKey(blockId))
             return "ERROR: No existe el bloque " + requestedBlock + ". Usa su identificador de registro.";
         Block trigger = BuiltInRegistries.BLOCK.get(blockId);
-        if (trigger == Blocks.AIR || trigger == Blocks.EMERALD_BLOCK || trigger == Blocks.REDSTONE_BLOCK
+        if (trigger == Blocks.AIR || trigger == MiModMod.MX_MARKER || trigger == MiModMod.MN_MARKER
+                || trigger == Blocks.EMERALD_BLOCK || trigger == Blocks.REDSTONE_BLOCK
                 || trigger == Blocks.GOLD_BLOCK || trigger == Blocks.DIAMOND_BLOCK)
             return "ERROR: El activador debe ser un bloque normal dentro de la plantilla, no un marcador.";
 
         GateBounds bounds = findCurrentMarkedGate(player);
         if (bounds == null)
-            return "ERROR: Colócate dentro de una plantilla delimitada por esmeralda y redstone. Cada dimensión debe medir entre 2 y 9 bloques.";
+            return "ERROR: Colócate dentro de una plantilla delimitada por Mx y Mn. Cada dimensión debe medir entre 2 y 9 bloques.";
         boolean hasTrigger = false;
         for (BlockPos pos : BlockPos.betweenClosed(bounds.min(), bounds.max())) {
             if (pos.equals(bounds.min()) || pos.equals(bounds.max())) continue;
@@ -1742,7 +1764,7 @@ public final class DungeonManager {
     public static String removeCurrentMirrorGate(ServerPlayer player) {
         GateBounds bounds = findCurrentMarkedGate(player);
         if (bounds == null)
-            return "ERROR: Colócate dentro de una plantilla de portal delimitada por esmeralda y redstone.";
+            return "ERROR: Colócate dentro de una plantilla de portal delimitada por Mx y Mn.";
         GeneralConfig.DungeonGatePoolEntry target = getDungeonGatePool().stream()
                 .filter(entry -> entry != null && sameBounds(entry, bounds))
                 .findFirst().orElse(null);
@@ -1772,8 +1794,10 @@ public final class DungeonManager {
         for (BlockPos pos : BlockPos.betweenClosed(playerPos.offset(-16, -12, -16),
                 playerPos.offset(16, 12, 16))) {
             var state = world.getBlockState(pos);
-            if (state.is(Blocks.EMERALD_BLOCK)) starts.add(pos.immutable());
-            else if (state.is(Blocks.REDSTONE_BLOCK)) ends.add(pos.immutable());
+            if (state.is(MiModMod.MX_MARKER) || state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.GOLD_BLOCK))
+                starts.add(pos.immutable());
+            else if (state.is(MiModMod.MN_MARKER) || state.is(Blocks.REDSTONE_BLOCK) || state.is(Blocks.DIAMOND_BLOCK))
+                ends.add(pos.immutable());
         }
         GateBounds best = null;
         int bestVolume = Integer.MAX_VALUE;
@@ -1794,6 +1818,10 @@ public final class DungeonManager {
                     bestVolume = volume;
                 }
             }
+        }
+        if (best != null) {
+            migrateMarker(world, best.min(), true);
+            migrateMarker(world, best.max(), false);
         }
         return best;
     }
@@ -1984,7 +2012,7 @@ public final class DungeonManager {
         String id = requestedId.toLowerCase(Locale.ROOT);
         RoomBounds bounds = findCurrentMarkedRoom(player);
         if (bounds == null)
-            return "ERROR: Colócate dentro de una sala delimitada por esmeralda y redstone. Tamaño válido: ancho/largo 11–31 y altura 7–16 bloques.";
+            return "ERROR: Colócate dentro de una sala delimitada por Mx y Mn. Tamaño válido: ancho/largo 11–31 y altura 7–16 bloques.";
 
         List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
         if (pool.stream().anyMatch(entry -> entry != null && entry.id.equalsIgnoreCase(id)))
@@ -2011,7 +2039,7 @@ public final class DungeonManager {
     public static String removeCurrentMirrorRoom(ServerPlayer player) {
         RoomBounds bounds = findCurrentMarkedRoom(player);
         if (bounds == null)
-            return "ERROR: Colócate dentro de una sala delimitada por esmeralda y redstone.";
+            return "ERROR: Colócate dentro de una sala delimitada por Mx y Mn.";
         GeneralConfig.DungeonRoomPoolEntry target = getDungeonRoomPool().stream()
                 .filter(entry -> entry != null && sameBounds(entry, bounds))
                 .findFirst().orElse(null);
@@ -2064,19 +2092,21 @@ public final class DungeonManager {
         List<BlockPos> endCorners = new ArrayList<>();
         for (BlockPos cursor : BlockPos.betweenClosed(scanMin, scanMax)) {
             var state = world.getBlockState(cursor);
-            if (state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.GOLD_BLOCK))
+            if (state.is(MiModMod.MX_MARKER) || state.is(Blocks.EMERALD_BLOCK) || state.is(Blocks.GOLD_BLOCK))
                 startCorners.add(cursor.immutable());
-            else if (state.is(Blocks.REDSTONE_BLOCK) || state.is(Blocks.DIAMOND_BLOCK))
+            else if (state.is(MiModMod.MN_MARKER) || state.is(Blocks.REDSTONE_BLOCK) || state.is(Blocks.DIAMOND_BLOCK))
                 endCorners.add(cursor.immutable());
         }
         RoomBounds best = null;
         long bestVolume = Long.MAX_VALUE;
         for (BlockPos min : startCorners) {
-            boolean legacyMin = world.getBlockState(min).is(Blocks.GOLD_BLOCK);
+            boolean legacyMin = world.getBlockState(min).is(Blocks.GOLD_BLOCK)
+                    || world.getBlockState(min).is(Blocks.EMERALD_BLOCK);
             if (playerPos.getX() < min.getX() || playerPos.getY() < min.getY()
                     || playerPos.getZ() < min.getZ()) continue;
             for (BlockPos max : endCorners) {
-                boolean legacyMax = world.getBlockState(max).is(Blocks.DIAMOND_BLOCK);
+                boolean legacyMax = world.getBlockState(max).is(Blocks.DIAMOND_BLOCK)
+                        || world.getBlockState(max).is(Blocks.REDSTONE_BLOCK);
                 // Do not mix a legacy marker with a new marker from a neighbouring template.
                 if (legacyMin != legacyMax) continue;
                 int width = max.getX() - min.getX() + 1;
@@ -2095,10 +2125,8 @@ public final class DungeonManager {
         }
         if (best != null) {
             // Migrate old player-created templates lazily without discarding their builds.
-            if (world.getBlockState(best.min()).is(Blocks.GOLD_BLOCK))
-                world.setBlock(best.min(), Blocks.EMERALD_BLOCK.defaultBlockState(), 3);
-            if (world.getBlockState(best.max()).is(Blocks.DIAMOND_BLOCK))
-                world.setBlock(best.max(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            migrateMarker(world, best.min(), true);
+            migrateMarker(world, best.max(), false);
         }
         return best;
     }
