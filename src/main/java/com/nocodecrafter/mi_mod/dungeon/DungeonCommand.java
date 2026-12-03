@@ -113,16 +113,34 @@ public final class DungeonCommand {
                 })
                 .then(Commands.literal("add")
                         .then(Commands.argument("room_name", StringArgumentType.word())
-                                .then(Commands.argument("chance_percent", DoubleArgumentType.doubleArg(0, 100))
+                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1_000_000_000))
                                         .executes(ctx -> {
                                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                                             String result = DungeonManager.addCurrentMirrorRoom(player,
                                                     StringArgumentType.getString(ctx, "room_name"),
-                                                    DoubleArgumentType.getDouble(ctx, "chance_percent"));
+                                                    DoubleArgumentType.getDouble(ctx, "weight"));
                                             boolean ok = result.startsWith("OK:");
                                             sendResult(ctx.getSource(), result, ok);
                                             return ok ? 1 : 0;
                                         }))))
+                .then(Commands.literal("create")
+                        .then(Commands.argument("room_name", StringArgumentType.word())
+                                .then(Commands.argument("size_x", IntegerArgumentType.integer(11, 31))
+                                        .then(Commands.argument("size_y", IntegerArgumentType.integer(7, 32))
+                                                .then(Commands.argument("size_z", IntegerArgumentType.integer(11, 31))
+                                                        .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1_000_000_000))
+                                                                .executes(ctx -> {
+                                                                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                                                    String result = DungeonManager.createCurrentMirrorRoom(player,
+                                                                            StringArgumentType.getString(ctx, "room_name"),
+                                                                            IntegerArgumentType.getInteger(ctx, "size_x"),
+                                                                            IntegerArgumentType.getInteger(ctx, "size_y"),
+                                                                            IntegerArgumentType.getInteger(ctx, "size_z"),
+                                                                            DoubleArgumentType.getDouble(ctx, "weight"));
+                                                                    boolean ok = result.startsWith("OK:");
+                                                                    sendResult(ctx.getSource(), result, ok);
+                                                                    return ok ? 1 : 0;
+                                                                })))))))
                 .then(Commands.literal("reload")
                         .executes(ctx -> {
                             String result = DungeonManager.reloadCurrentMirrorRoom(
@@ -136,13 +154,16 @@ public final class DungeonCommand {
                             boolean ok = result.startsWith("OK:");
                             sendResult(ctx.getSource(), result, ok);
                             return ok ? 1 : 0;
-                        })))
-                .then(Commands.literal("all").then(Commands.literal("reload").executes(ctx -> {
-                    String result = DungeonManager.reloadAllMirrorRooms();
-                    boolean ok = result.startsWith("OK:");
-                    sendResult(ctx.getSource(), result, ok);
-                    return ok ? 1 : 0;
-                })))
+                        }))
+                        .then(Commands.argument("room_name", StringArgumentType.word())
+                                .suggests((ctx, builder) -> suggestRoomIds(builder.getRemainingLowerCase(), builder))
+                                .executes(ctx -> {
+                                    String result = DungeonManager.reloadMirrorRoom(
+                                            StringArgumentType.getString(ctx, "room_name"));
+                                    boolean ok = result.startsWith("OK:");
+                                    sendResult(ctx.getSource(), result, ok);
+                                    return ok ? 1 : 0;
+                                })))
                 .then(Commands.literal("remove")
                         .executes(ctx -> {
                             String result = DungeonManager.removeCurrentMirrorRoom(
@@ -160,32 +181,62 @@ public final class DungeonCommand {
                                     sendResult(ctx.getSource(), result, ok);
                                     return ok ? 1 : 0;
                                 })))
-                .then(Commands.argument("room_name", StringArgumentType.word())
-                        .suggests((ctx, builder) -> suggestRoomIds(builder.getRemainingLowerCase(), builder))
-                        .then(Commands.literal("edit")
-                                .then(Commands.argument("chance_percent", DoubleArgumentType.doubleArg(0, 100))
+                .then(Commands.literal("edit")
+                        .executes(ctx -> {
+                            String result = DungeonManager.describeCurrentMirrorRoomEdit(
+                                    ctx.getSource().getPlayerOrException());
+                            sendResult(ctx.getSource(), result, result.startsWith("OK:"));
+                            return result.startsWith("ERROR:") ? 0 : 1;
+                        })
+                        .then(Commands.literal("rename")
+                                .then(Commands.argument("new_name", StringArgumentType.word())
                                         .executes(ctx -> {
-                                            String roomName = StringArgumentType.getString(ctx, "room_name");
-                                            double chancePercentValue = DoubleArgumentType.getDouble(ctx, "chance_percent");
-                                            boolean updated = DungeonManager.setRoomChancePercent(roomName, chancePercentValue);
-                                            if (updated) {
-                                                ctx.getSource().sendSuccess(() -> Component.literal(
-                                                        "Probabilidad de " + roomName + " actualizada a " + chancePercentValue + "%.")
-                                                        .withStyle(ChatFormatting.GREEN), false);
-                                                return 1;
-                                            }
-                                            ctx.getSource().sendFailure(Component.literal(
-                                                    "Sala desconocida o el total de probabilidades superaría el 100%."));
-                                            return 0;
+                                            String result = DungeonManager.renameCurrentMirrorRoom(
+                                                    ctx.getSource().getPlayerOrException(),
+                                                    StringArgumentType.getString(ctx, "new_name"));
+                                            boolean ok = result.startsWith("OK:");
+                                            sendResult(ctx.getSource(), result, ok);
+                                            return ok ? 1 : 0;
                                         })))
-                        .then(Commands.literal("reload").executes(ctx -> {
-                            String result = DungeonManager.reloadMirrorRoom(
-                                    StringArgumentType.getString(ctx, "room_name"));
-                            boolean ok = result.startsWith("OK:");
-                            sendResult(ctx.getSource(), result, ok);
-                            return ok ? 1 : 0;
-                        })));
-
+                        .then(Commands.literal("chance")
+                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1_000_000_000))
+                                        .executes(ctx -> {
+                                            String result = DungeonManager.setCurrentMirrorRoomWeight(
+                                                    ctx.getSource().getPlayerOrException(),
+                                                    DoubleArgumentType.getDouble(ctx, "weight"));
+                                            boolean ok = result.startsWith("OK:");
+                                            sendResult(ctx.getSource(), result, ok);
+                                            return ok ? 1 : 0;
+                                        })))
+                        .then(Commands.argument("room_name", StringArgumentType.word())
+                                .suggests((ctx, builder) -> suggestRoomIds(builder.getRemainingLowerCase(), builder))
+                                .executes(ctx -> {
+                                    String result = DungeonManager.describeMirrorRoomEdit(
+                                            StringArgumentType.getString(ctx, "room_name"));
+                                    sendResult(ctx.getSource(), result, result.startsWith("OK:"));
+                                    return result.startsWith("ERROR:") ? 0 : 1;
+                                })
+                                .then(Commands.literal("rename")
+                                        .then(Commands.argument("new_name", StringArgumentType.word())
+                                                .executes(ctx -> {
+                                                    String result = DungeonManager.renameMirrorRoom(
+                                                            StringArgumentType.getString(ctx, "room_name"),
+                                                            StringArgumentType.getString(ctx, "new_name"));
+                                                    boolean ok = result.startsWith("OK:");
+                                                    sendResult(ctx.getSource(), result, ok);
+                                                    return ok ? 1 : 0;
+                                                })))
+                                .then(Commands.literal("chance")
+                                        .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1_000_000_000))
+                                                .executes(ctx -> {
+                                                    String result = DungeonManager.setMirrorRoomWeight(
+                                                            StringArgumentType.getString(ctx, "room_name"),
+                                                            DoubleArgumentType.getDouble(ctx, "weight"));
+                                                    boolean ok = result.startsWith("OK:");
+                                                    sendResult(ctx.getSource(), result, ok);
+                                                    return ok ? 1 : 0;
+                                                })))));
+        
         var gatePool = Commands.literal("gate")
                 .executes(ctx -> {
                     ctx.getSource().sendSuccess(() -> Component.literal(DungeonManager.gatePoolList())

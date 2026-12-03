@@ -136,10 +136,10 @@ public class GeneralConfig {
         /** enemy, crossroads, corridor, parkour, ore or custom. */
         public String category = "custom";
         public int minX, minY, minZ, maxX, maxY, maxZ;
-        /** Absolute selection probability for this template, from 0 to 100. */
-        public double chancePercent = -1.0;
-        /** Legacy relative weight retained only to migrate existing config files. */
-        @Deprecated public double weight = -1.0;
+        /** Relative selection weight; 0 disables this room. Higher values are selected more often. */
+        public double weight = -1.0;
+        /** Legacy JSON alias retained so existing world configs migrate without losing their values. */
+        @Deprecated public double chancePercent = -1.0;
 
         public DungeonRoomPoolEntry() {}
         public DungeonRoomPoolEntry(String id, String displayName, String category,
@@ -148,7 +148,7 @@ public class GeneralConfig {
             this.id=id; this.displayName=displayName; this.category=category;
             this.minX=minX; this.minY=minY; this.minZ=minZ;
             this.maxX=maxX; this.maxY=maxY; this.maxZ=maxZ;
-            this.chancePercent=weight; this.weight=weight;
+            this.weight=weight; this.chancePercent=weight;
         }
     }
 

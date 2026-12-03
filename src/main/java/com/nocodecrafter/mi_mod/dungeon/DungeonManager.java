@@ -753,7 +753,7 @@ public final class DungeonManager {
         in.exitGates.clear();
 
         List<GeneralConfig.DungeonRoomPoolEntry> selectable = getDungeonRoomPool().stream()
-                .filter(entry -> entry != null && (entry.chancePercent > 0.0 || isSpawnTemplate(entry))
+                .filter(entry -> entry != null && (entry.weight > 0.0 || isSpawnTemplate(entry))
                         && isValidRoomTemplate(entry))
                 .toList();
         if (selectable.isEmpty()) {
@@ -914,16 +914,15 @@ public final class DungeonManager {
 
     private static GeneralConfig.DungeonRoomPoolEntry chooseRoomTemplate(
             List<GeneralConfig.DungeonRoomPoolEntry> pool) {
-        double roll = RANDOM.nextDouble() * 100.0;
+        double totalWeight = pool.stream().mapToDouble(entry -> Math.max(0.0, entry.weight)).sum();
+        if (totalWeight <= 0.0)
+            return pool.stream().max(Comparator.comparingDouble(entry -> entry.weight)).orElse(pool.get(0));
+        double roll = RANDOM.nextDouble() * totalWeight;
         for (GeneralConfig.DungeonRoomPoolEntry entry : pool) {
-            roll -= Math.max(0.0, entry.chancePercent);
+            roll -= Math.max(0.0, entry.weight);
             if (roll < 0.0) return entry;
         }
-        return pool.stream().filter(entry -> "corridor".equalsIgnoreCase(entry.category))
-                .max(Comparator.comparingDouble(entry -> entry.chancePercent))
-                .orElseGet(() -> pool.stream()
-                        .max(Comparator.comparingDouble(entry -> entry.chancePercent))
-                        .orElse(pool.get(0)));
+        return pool.get(pool.size() - 1);
     }
 
     private record RoomTemplateInfo(GeneralConfig.DungeonRoomPoolEntry entry,
@@ -1045,18 +1044,18 @@ public final class DungeonManager {
     }
 
     private static RoomTemplateInfo chooseRoomByChance(List<RoomTemplateInfo> pool) {
-        double roll = RANDOM.nextDouble() * 100.0;
+        double totalWeight = pool.stream()
+                .mapToDouble(info -> Math.max(0.0, info.entry().weight)).sum();
+        if (totalWeight <= 0.0)
+            return pool.stream()
+                    .max(Comparator.comparingDouble(info -> info.entry().weight))
+                    .orElse(pool.get(0));
+        double roll = RANDOM.nextDouble() * totalWeight;
         for (RoomTemplateInfo info : pool) {
-            roll -= Math.max(0.0, info.entry().chancePercent);
+            roll -= Math.max(0.0, info.entry().weight);
             if (roll < 0.0) return info;
         }
-        // If no compatible template passed its own percentage roll, use a corridor if possible.
-        return pool.stream()
-                .filter(info -> "corridor".equalsIgnoreCase(info.entry().category))
-                .max(Comparator.comparingDouble(info -> info.entry().chancePercent))
-                .orElseGet(() -> pool.stream()
-                        .max(Comparator.comparingDouble(info -> info.entry().chancePercent))
-                        .orElse(pool.get(0)));
+        return pool.get(pool.size() - 1);
     }
 
     /**
@@ -1071,7 +1070,7 @@ public final class DungeonManager {
     private static RoomLayout generateRoomLayout(int desiredCount,
             List<GeneralConfig.DungeonRoomPoolEntry> pool, ServerLevel mirror) {
         List<RoomTemplateInfo> detected = pool.stream()
-                .filter(entry -> entry != null && (entry.chancePercent > 0.0 || isSpawnTemplate(entry)))
+                .filter(entry -> entry != null && (entry.weight > 0.0 || isSpawnTemplate(entry)))
                 .map(entry -> detectTemplateInfo(mirror, entry))
                 .toList();
         RoomTemplateInfo spawnTemplate = detected.stream()
@@ -1091,7 +1090,7 @@ public final class DungeonManager {
         int startCell = centralCells.get(0);
         List<RoomTemplateInfo> roots;
         if (spawnTemplate != null) {
-            // SPAWN is the sole entrance room in this expedition, regardless of its chancePercent.
+            // SPAWN is the sole entrance room in this expedition, regardless of its weight.
             roots = List.of(spawnTemplate);
         } else {
             roots = templates.stream()
@@ -2676,6 +2675,7 @@ public final class DungeonManager {
             general.dungeonRoomPools.put("mines", new ArrayList<>());
         List<GeneralConfig.DungeonRoomPoolEntry> pool = general.dungeonRoomPools.get("mines");
         boolean changed = false;
+
         for (Room room : Room.values()) {
             boolean exists = pool.stream().anyMatch(entry -> entry != null && room.id.equalsIgnoreCase(entry.id));
             if (!exists) {
@@ -2687,42 +2687,23 @@ public final class DungeonManager {
                 changed = true;
             }
         }
-        // Migrate old relative weights to percentages, preserving their ratios and the room
-        // left by any new templates which already carry explicit percentages.
-        List<GeneralConfig.DungeonRoomPoolEntry> legacy = pool.stream()
-                .filter(entry -> entry != null && (!Double.isFinite(entry.chancePercent) || entry.chancePercent < 0.0))
-                .toList();
-        if (!legacy.isEmpty()) {
-            List<GeneralConfig.DungeonRoomPoolEntry> legacyBuiltins = legacy.stream()
-                    .filter(entry -> Room.byId(entry.id) != null).toList();
-            List<GeneralConfig.DungeonRoomPoolEntry> legacyCustom = legacy.stream()
-                    .filter(entry -> Room.byId(entry.id) == null).toList();
-            double explicitTotal = pool.stream()
-                    .filter(entry -> entry != null && Double.isFinite(entry.chancePercent) && entry.chancePercent >= 0.0)
-                    .mapToDouble(entry -> entry.chancePercent).sum();
-            double remaining = Math.max(0.0, 100.0 - explicitTotal);
-            double customBudget = legacyCustom.isEmpty() ? 0.0 : Math.min(20.0, remaining);
-            double builtinBudget = remaining - customBudget;
-            double builtinDefaults = legacyBuiltins.stream()
-                    .mapToDouble(entry -> defaultRoomChance(Room.byId(entry.id))).sum();
-            double customWeightTotal = legacyCustom.stream()
-                    .mapToDouble(entry -> Math.max(0.0, entry.weight)).sum();
-            for (GeneralConfig.DungeonRoomPoolEntry entry : legacyBuiltins) {
-                double base = defaultRoomChance(Room.byId(entry.id));
-                entry.chancePercent = builtinDefaults <= 0.0 ? 0.0 : base / builtinDefaults * builtinBudget;
-                entry.weight = entry.chancePercent;
-            }
-            for (GeneralConfig.DungeonRoomPoolEntry entry : legacyCustom) {
-                entry.chancePercent = customWeightTotal <= 0.0 ? 0.0
-                        : Math.max(0.0, entry.weight) / customWeightTotal * customBudget;
-                entry.weight = entry.chancePercent;
-            }
-            changed = true;
-        }
+
+        // Older configs stored the same value as chancePercent. Treat it as a relative
+        // weight instead of normalizing it to 100; this preserves every room's old ratio.
         for (GeneralConfig.DungeonRoomPoolEntry entry : pool) {
-            if (entry == null || !Double.isFinite(entry.chancePercent)) continue;
-            if (entry.weight != entry.chancePercent) {
-                entry.weight = entry.chancePercent;
+            if (entry == null) continue;
+            if (!Double.isFinite(entry.weight) || entry.weight < 0.0) {
+                if (Double.isFinite(entry.chancePercent) && entry.chancePercent >= 0.0) {
+                    entry.weight = entry.chancePercent;
+                } else {
+                    Room builtin = Room.byId(entry.id);
+                    entry.weight = builtin == null ? 0.0 : defaultRoomChance(builtin);
+                }
+                changed = true;
+            }
+            if (!Double.isFinite(entry.chancePercent) || entry.chancePercent != entry.weight) {
+                // Keep the old JSON field synchronized for backwards compatibility.
+                entry.chancePercent = entry.weight;
                 changed = true;
             }
         }
@@ -2744,7 +2725,7 @@ public final class DungeonManager {
         };
     }
 
-    /** Default Mines template probabilities; together they add up to exactly 100%. */
+    /** Default relative weights for built-in Mines room templates. */
     private static double defaultRoomChance(Room room) {
         return switch (room) {
             case ORE -> 12.0;
@@ -2775,87 +2756,217 @@ public final class DungeonManager {
 
     public static String roomPoolList() {
         List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
-        StringBuilder out = new StringBuilder("Probabilidad de aparición de salas en Mines:");
-        if (pool.isEmpty()) return out.append("\n(vacío: añade una sala desde el Mirror)").toString();
-        double total = pool.stream().filter(entry -> entry != null && entry.chancePercent > 0.0)
-                .mapToDouble(entry -> entry.chancePercent).sum();
+        StringBuilder out = new StringBuilder(
+                "Pesos de selección de salas en Mines (a mayor peso, más posibilidades):");
+        if (pool.isEmpty()) return out.append("\n(vacío: añade o crea una sala desde el Mirror)").toString();
         for (GeneralConfig.DungeonRoomPoolEntry entry : pool) {
             out.append("\n").append(entry.id)
                     .append(" · ").append(entry.displayName)
                     .append(" · tipo ").append(entry.category)
-                    .append(" · probabilidad ").append(String.format(Locale.ROOT, "%.1f%%", entry.chancePercent))
+                    .append(" · peso ").append(String.format(Locale.ROOT, "%.2f", entry.weight))
                     .append(" · tamaño ").append(entry.maxX - entry.minX + 1).append("×")
                     .append(entry.maxY - entry.minY + 1).append("×")
                     .append(entry.maxZ - entry.minZ + 1)
                     .append(" · ").append(new BlockPos(entry.minX, entry.minY, entry.minZ).toShortString());
         }
-        out.append("\nTotal configurado: ").append(String.format(Locale.ROOT, "%.1f%%", total))
-                .append(". El porcentaje restante usa una sala de pasillo compatible; 0 desactiva una plantilla.");
+        out.append("\nEl peso 0 desactiva una plantilla. Los demás pesos se comparan entre sí; no tienen que sumar 100.");
+        out.append("\nComandos: add, create, reload [sala|all], remove [sala], edit [sala] rename|chance.");
         return out.toString();
     }
 
-    public static boolean setRoomChancePercent(String roomId, double chancePercent) {
-        if (!Double.isFinite(chancePercent) || chancePercent < 0.0 || chancePercent > 100.0) return false;
+    public static boolean setRoomWeight(String roomId, double weight) {
+        if (!Double.isFinite(weight) || weight < 0.0 || weight > 1_000_000_000.0) return false;
         List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
         GeneralConfig.DungeonRoomPoolEntry target = pool.stream()
                 .filter(entry -> entry != null && entry.id.equalsIgnoreCase(roomId))
                 .findFirst().orElse(null);
         if (target == null) return false;
-        double otherTotal = pool.stream().filter(entry -> entry != null && entry != target)
-                .mapToDouble(entry -> Math.max(0.0, entry.chancePercent)).sum();
-        if (otherTotal + chancePercent > 100.0001) return false;
-        if (chancePercent == 0.0 && otherTotal <= 0.0) return false;
-        target.chancePercent = chancePercent;
-        target.weight = chancePercent;
+        double otherPositive = pool.stream().filter(entry -> entry != null && entry != target)
+                .mapToDouble(entry -> Math.max(0.0, entry.weight)).sum();
+        if (weight == 0.0 && otherPositive <= 0.0) return false;
+        target.weight = weight;
+        target.chancePercent = weight;
         ConfigManager.saveGeneral();
         return true;
     }
 
-    public static String addCurrentMirrorRoom(ServerPlayer player, String requestedId, double chancePercent) {
+    public static String addCurrentMirrorRoom(ServerPlayer player, String requestedId, double weight) {
         if (requestedId == null || !requestedId.matches("[A-Za-z0-9_-]{1,48}"))
             return "ERROR: El nombre debe tener entre 1 y 48 caracteres y solo puede contener letras, números, guion o guion bajo.";
-        if (!Double.isFinite(chancePercent) || chancePercent < 0.0 || chancePercent > 100.0)
-            return "ERROR: La probabilidad debe estar entre 0 y 100%.";
+        if (!validRoomWeight(weight))
+            return "ERROR: El peso debe ser un número entre 0 y 1.000.000.000.";
 
         String id = requestedId.toLowerCase(Locale.ROOT);
+        if (player == null || !player.serverLevel().dimension().equals(MIRROR_MINES))
+            return "ERROR: Debes estar en el Mirror, dentro de la sala que quieres añadir.";
         RoomBounds bounds = findCurrentMarkedRoom(player);
         if (bounds == null)
-            return "ERROR: Colócate dentro de una sala delimitada por Mx y Mn. Tamaño válido: ancho/largo 11–31 y altura 7–32 bloques.";
+            return "ERROR: Colócate dentro de una sala delimitada por Mx y Mn. Tamaño válido: X/Z 11–31 y Y 7–32.";
 
         List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
         if (pool.stream().anyMatch(entry -> entry != null && entry.id.equalsIgnoreCase(id)))
             return "ERROR: Ya existe una sala con el nombre " + id + ".";
         if (pool.stream().anyMatch(entry -> entry != null && sameBounds(entry, bounds)))
             return "ERROR: Esa construcción ya está incluida en la pool con otro nombre.";
-        double currentTotal = pool.stream().filter(entry -> entry != null)
-                .mapToDouble(entry -> Math.max(0.0, entry.chancePercent)).sum();
-        if (currentTotal + chancePercent > 100.0001)
-            return "ERROR: La suma de porcentajes de las salas no puede superar el 100%.";
 
         String label = findRoomLabel(player.serverLevel(), bounds);
         String category = inferRoomCategory(label);
-        String display = label == null || label.isBlank()
-                ? id.replace('_', ' ')
-                : label;
+        String display = label == null || label.isBlank() ? id.replace('_', ' ') : label;
         GeneralConfig.DungeonRoomPoolEntry entry = new GeneralConfig.DungeonRoomPoolEntry(
                 id, display, category,
                 bounds.min().getX(), bounds.min().getY(), bounds.min().getZ(),
                 bounds.max().getX(), bounds.max().getY(), bounds.max().getZ(),
-                chancePercent);
+                weight);
         pool.add(entry);
         ConfigManager.saveGeneral();
-        return "OK: Sala " + id + " añadida con una probabilidad del " + chancePercent + "%.";
+        return "OK: Sala " + id + " añadida con peso " + formatRoomWeight(weight) + ".";
+    }
+
+    /**
+     * Creates a new room entry around the player. The player stands near the centre of the
+     * floor; Mx and Mn are placed at opposite lower/upper corners automatically.
+     */
+    public static String createCurrentMirrorRoom(ServerPlayer player, String requestedId,
+                                                  int sizeX, int sizeY, int sizeZ, double weight) {
+        if (player == null || !player.serverLevel().dimension().equals(MIRROR_MINES))
+            return "ERROR: Debes estar en la dimensión Mirror para crear una sala.";
+        if (requestedId == null || !requestedId.matches("[A-Za-z0-9_-]{1,48}"))
+            return "ERROR: El nombre debe tener entre 1 y 48 caracteres y solo puede contener letras, números, guion o guion bajo.";
+        if (sizeX < 11 || sizeX > 31 || sizeY < 7 || sizeY > 32 || sizeZ < 11 || sizeZ > 31)
+            return "ERROR: Tamaños permitidos: X 11–31, Y 7–32 y Z 11–31 bloques.";
+        if (!validRoomWeight(weight))
+            return "ERROR: El peso debe ser un número entre 0 y 1.000.000.000.";
+
+        String id = requestedId.toLowerCase(Locale.ROOT);
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        if (pool.stream().anyMatch(entry -> entry != null && entry.id.equalsIgnoreCase(id)))
+            return "ERROR: Ya existe una sala con el nombre " + id + ". Usa otro nombre.";
+        
+        ServerLevel world = player.serverLevel();
+        BlockPos playerPos = player.blockPosition();
+        int minX = playerPos.getX() - sizeX / 2;
+        int minY = playerPos.getY() - 1;
+        int minZ = playerPos.getZ() - sizeZ / 2;
+        BlockPos min = new BlockPos(minX, minY, minZ);
+        BlockPos max = min.offset(sizeX - 1, sizeY - 1, sizeZ - 1);
+        if (min.getY() < world.getMinBuildHeight() || max.getY() >= world.getMaxBuildHeight())
+            return "ERROR: La altura de la sala queda fuera de los límites de construcción del mundo.";
+
+        for (GeneralConfig.DungeonRoomPoolEntry entry : pool) {
+            if (entry == null) continue;
+            boolean overlaps = min.getX() <= entry.maxX && max.getX() >= entry.minX
+                    && min.getY() <= entry.maxY && max.getY() >= entry.minY
+                    && min.getZ() <= entry.maxZ && max.getZ() >= entry.minZ;
+            if (overlaps)
+                return "ERROR: El volumen calculado se solapa con la sala registrada " + entry.id
+                        + ". Aléjate de las plantillas existentes y vuelve a intentarlo.";
+        }
+
+        world.setBlock(min, MiModMod.MX_MARKER.defaultBlockState(), 3);
+        world.setBlock(max, MiModMod.MN_MARKER.defaultBlockState(), 3);
+        GeneralConfig.DungeonRoomPoolEntry entry = new GeneralConfig.DungeonRoomPoolEntry(
+                id, id.replace('_', ' '), "custom",
+                min.getX(), min.getY(), min.getZ(),
+                max.getX(), max.getY(), max.getZ(), weight);
+        pool.add(entry);
+        ConfigManager.saveGeneral();
+        return "OK: Sala " + id + " creada y añadida a la pool. Límites Mx " + min.toShortString()
+                + " y Mn " + max.toShortString() + "; tamaño " + sizeX + "×" + sizeY + "×" + sizeZ
+                + "; peso " + formatRoomWeight(weight) + ".";
+    }
+
+    private static boolean validRoomWeight(double weight) {
+        return Double.isFinite(weight) && weight >= 0.0 && weight <= 1_000_000_000.0;
+    }
+
+    private static String formatRoomWeight(double weight) {
+        return String.format(Locale.ROOT, "%.2f", weight);
+    }
+
+    /** Resolves a registered room from the markers surrounding the player's current position. */
+    private static GeneralConfig.DungeonRoomPoolEntry currentMirrorRoomEntry(ServerPlayer player) {
+        if (player == null || !player.serverLevel().dimension().equals(MIRROR_MINES)) return null;
+        RoomBounds bounds = findCurrentMarkedRoom(player);
+        if (bounds == null) return null;
+        return getDungeonRoomPool().stream()
+                .filter(entry -> entry != null && sameBounds(entry, bounds))
+                .findFirst()
+                .orElseGet(() -> closestRoomEntry(bounds));
+    }
+
+    public static String describeCurrentMirrorRoomEdit(ServerPlayer player) {
+        GeneralConfig.DungeonRoomPoolEntry entry = currentMirrorRoomEntry(player);
+        if (entry == null) return "ERROR: Colócate dentro de una sala registrada del Mirror.";
+        return "Sala seleccionada: " + entry.id + ". Opciones: /dm dungeon mines mirror room edit rename <nuevo_nombre>"
+                + " o /dm dungeon mines mirror room edit chance <peso>.";
+    }
+
+    public static String describeMirrorRoomEdit(String roomId) {
+        GeneralConfig.DungeonRoomPoolEntry entry = getDungeonRoomPool().stream()
+                .filter(candidate -> candidate != null && candidate.id.equalsIgnoreCase(roomId))
+                .findFirst().orElse(null);
+        if (entry == null) return "ERROR: No existe una sala llamada " + roomId + ".";
+        return "Sala seleccionada: " + entry.id + ". Opciones: /dm dungeon mines mirror room edit "
+                + entry.id + " rename <nuevo_nombre> o /dm dungeon mines mirror room edit "
+                + entry.id + " chance <peso>.";
+    }
+
+    public static String renameCurrentMirrorRoom(ServerPlayer player, String requestedName) {
+        GeneralConfig.DungeonRoomPoolEntry entry = currentMirrorRoomEntry(player);
+        if (entry == null) return "ERROR: Colócate dentro de una sala registrada del Mirror.";
+        return renameRoomEntry(entry, requestedName);
+    }
+
+    public static String renameMirrorRoom(String roomId, String requestedName) {
+        GeneralConfig.DungeonRoomPoolEntry entry = getDungeonRoomPool().stream()
+                .filter(candidate -> candidate != null && candidate.id.equalsIgnoreCase(roomId))
+                .findFirst().orElse(null);
+        if (entry == null) return "ERROR: No existe una sala llamada " + roomId + ".";
+        return renameRoomEntry(entry, requestedName);
+    }
+
+    private static String renameRoomEntry(GeneralConfig.DungeonRoomPoolEntry target, String requestedName) {
+        if (requestedName == null || !requestedName.matches("[A-Za-z0-9_-]{1,48}"))
+            return "ERROR: El nombre debe tener entre 1 y 48 caracteres y solo puede contener letras, números, guion o guion bajo.";
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        String base = requestedName.toLowerCase(Locale.ROOT);
+        String unique = base;
+        if (pool.stream().anyMatch(entry -> entry != null && entry != target
+                && entry.id.equalsIgnoreCase(unique))) {
+            int suffix = 1;
+            do {
+                unique = base + suffix++;
+            } while (pool.stream().anyMatch(entry -> entry != null && entry != target
+                    && entry.id.equalsIgnoreCase(unique)));
+        }
+        String previous = target.id;
+        target.id = unique;
+        target.displayName = unique.replace('_', ' ');
+        ConfigManager.saveGeneral();
+        return unique.equals(base)
+                ? "OK: Sala " + previous + " renombrada a " + unique + "."
+                : "OK: El nombre ya existía; la sala " + previous + " se ha renombrado automáticamente a "
+                        + unique + ".";
+    }
+
+    public static String setCurrentMirrorRoomWeight(ServerPlayer player, double weight) {
+        GeneralConfig.DungeonRoomPoolEntry entry = currentMirrorRoomEntry(player);
+        if (entry == null) return "ERROR: Colócate dentro de una sala registrada del Mirror.";
+        return setMirrorRoomWeight(entry.id, weight)
+                ? "OK: Peso de " + entry.id + " actualizado a " + formatRoomWeight(weight) + "."
+                : "ERROR: Peso no válido o no puedes dejar todas las salas desactivadas.";
+    }
+
+    public static String setMirrorRoomWeight(String roomId, double weight) {
+        if (!setRoomWeight(roomId, weight))
+            return "ERROR: Sala desconocida, peso no válido o no puedes dejar todas las salas desactivadas.";
+        return "OK: Peso de " + roomId + " actualizado a " + formatRoomWeight(weight) + ".";
     }
 
     /** Removes the room containing the player from the pool without deleting its Mirror blocks. */
     public static String removeCurrentMirrorRoom(ServerPlayer player) {
-        RoomBounds bounds = findCurrentMarkedRoom(player);
-        if (bounds == null)
-            return "ERROR: Colócate dentro de una sala delimitada por Mx y Mn.";
-        GeneralConfig.DungeonRoomPoolEntry target = getDungeonRoomPool().stream()
-                .filter(entry -> entry != null && sameBounds(entry, bounds))
-                .findFirst().orElse(null);
-        if (target == null) return "ERROR: Esa sala no está actualmente en la pool.";
+        GeneralConfig.DungeonRoomPoolEntry target = currentMirrorRoomEntry(player);
+        if (target == null) return "ERROR: Colócate dentro de una sala registrada del Mirror.";
         return removeRoomPoolEntry(target);
     }
 
@@ -2872,9 +2983,9 @@ public final class DungeonManager {
 
     private static String removeRoomPoolEntry(GeneralConfig.DungeonRoomPoolEntry target) {
         List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
-        double otherPositive = pool.stream().filter(entry -> entry != target && entry.chancePercent > 0)
-                .mapToDouble(entry -> entry.chancePercent).sum();
-        if (target.chancePercent > 0 && otherPositive <= 0)
+        double otherPositive = pool.stream().filter(entry -> entry != target && entry.weight > 0)
+                .mapToDouble(entry -> entry.weight).sum();
+        if (target.weight > 0 && otherPositive <= 0)
             return "ERROR: No puedes quitar la última plantilla habilitada.";
         pool.remove(target);
         ConfigManager.saveGeneral();
