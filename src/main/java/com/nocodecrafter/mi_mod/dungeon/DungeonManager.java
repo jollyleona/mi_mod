@@ -2959,9 +2959,9 @@ public final class DungeonManager {
     public static String setCurrentMirrorRoomWeight(ServerPlayer player, double weight) {
         GeneralConfig.DungeonRoomPoolEntry entry = currentMirrorRoomEntry(player);
         if (entry == null) return "ERROR: Colócate dentro de una sala registrada del Mirror.";
-        return setMirrorRoomWeight(entry.id, weight)
-                ? "OK: Peso de " + entry.id + " actualizado a " + formatRoomWeight(weight) + "."
-                : "ERROR: Peso no válido o no puedes dejar todas las salas desactivadas.";
+        if (!setRoomWeight(entry.id, weight))
+            return "ERROR: Peso no válido o no puedes dejar todas las salas desactivadas.";
+        return "OK: Peso de " + entry.id + " actualizado a " + formatRoomWeight(weight) + ".";
     }
 
     public static String setMirrorRoomWeight(String roomId, double weight) {
