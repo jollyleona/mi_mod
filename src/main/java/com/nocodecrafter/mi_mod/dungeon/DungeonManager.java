@@ -28,6 +28,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1080,7 +1081,9 @@ public final class DungeonManager {
         // custom-template doorways so no side gaps remain beside the narrower 7-block tunnel.
         for (int along = 0; along < alongLength; along++) {
             int offset = along - alongLength / 2;
-            for (int dy = 1; dy <= room.height() - 2; dy++) {
+            // Include the top wall row: some room templates leave an air gap directly above
+            // their doorway lintel, which becomes visible when a corridor meets the frame.
+            for (int dy = 1; dy <= room.height() - 1; dy++) {
                 BlockPos pos = switch (side) {
                     case NORTH -> new BlockPos(origin.getX() + along, origin.getY() + dy, origin.getZ());
                     case SOUTH -> new BlockPos(origin.getX() + along, origin.getY() + dy, maxZ);
@@ -1094,8 +1097,9 @@ public final class DungeonManager {
                     continue;
                 }
 
-                // Preserve existing solid decoration, but close every empty/non-colliding block
-                // outside the actual passage and continue its ceiling at the same height as tunnels.
+                // Keep solid frame decorations, but fill every empty/non-colliding cell above
+                // the passage all the way to the room's upper wall edge. The tunnel builder
+                // subsequently lays its matching solid roof over the doorway itself.
                 if (world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) {
                     boolean tunnelCeiling = open && dy == TUNNEL_CLEAR_HEIGHT + 1
                             && Math.abs(offset) <= TUNNEL_HALF_WIDTH;
@@ -1156,13 +1160,12 @@ public final class DungeonManager {
                         world.setBlock(space, Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
                     else world.setBlock(space, Blocks.AIR.defaultBlockState(), 3);
                 }
-                // Continuous solid roof: the previous tunnel left y=73 open, allowing players
-                // to climb out of the underground route and onto the dungeon's upper surface.
+                // Two solid ceiling layers close the top of the corridor and the gaps
+                // that could remain directly above the room doorway frames.
                 world.setBlock(new BlockPos(px, 73, pz),
                         Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
                 world.setBlock(new BlockPos(px, 74, pz),
-                        Blocks.LIGHT.defaultBlockState()
-                                .setValue(net.minecraft.world.level.block.LightBlock.LEVEL, 15), 3);
+                        Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
             }
         }
     }
@@ -1179,6 +1182,8 @@ public final class DungeonManager {
                     world.setBlock(new BlockPos(px, y + h, pz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
             }
             world.setBlock(new BlockPos(px, y + 5, pz),
+                    Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(px, y + 6, pz),
                     Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
         }
     }
@@ -1336,6 +1341,31 @@ public final class DungeonManager {
         MiModMod.LOGGER.info("[mi_mod] Mine dungeon spawned {}/{} mobs inside room templates", spawned, total);
     }
 
+    /**
+     * Dungeon enemies may only spawn in dark spaces. The one-block safety margin
+     * prevents a mob from appearing immediately beside a torch or another light source.
+     */
+    private static boolean isDarkEnoughToSpawn(ServerLevel world, AABB mobBox) {
+        AABB lightCheck = mobBox.inflate(1.0);
+        int minX = (int) Math.floor(lightCheck.minX + 1.0E-4);
+        int maxX = (int) Math.floor(lightCheck.maxX - 1.0E-4);
+        int minY = (int) Math.floor(lightCheck.minY + 1.0E-4);
+        int maxY = (int) Math.floor(lightCheck.maxY - 1.0E-4);
+        int minZ = (int) Math.floor(lightCheck.minZ + 1.0E-4);
+        int maxZ = (int) Math.floor(lightCheck.maxZ - 1.0E-4);
+
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (world.getBrightness(LightLayer.BLOCK, new BlockPos(x, y, z)) > 0) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     /** Keeps the entire mob collision box inside the selected room's own width, height and length. */
     private static boolean moveMobToSafeRoomPosition(ServerLevel world, RoomPlacement room, Mob mob) {
         BlockPos origin = room.origin();
@@ -1379,7 +1409,7 @@ public final class DungeonManager {
                     }
                 }
             }
-            if (!clear || !world.noCollision(mob)) continue;
+            if (!clear || !world.noCollision(mob) || !isDarkEnoughToSpawn(world, box)) continue;
 
             boolean supported = true;
             int minX = (int) Math.floor(box.minX + 1.0E-4);
