@@ -54,6 +54,16 @@ public class MiModMod implements ModInitializer {
     public static final Item DRAGON_CRAB_SPAWN_EGG = Registry.register(
             BuiltInRegistries.ITEM, id("dragon_crab_spawn_egg"),
             new SpawnEggItem(DRAGON_CRAB, 0x1B4664, 0xC75F4E, new Item.Properties()));
+    /** Creative-only, unbreakable Mirror template markers; no recipes or natural generation. */
+    public static final Block MX_MARKER = Registry.register(BuiltInRegistries.BLOCK, id("mx"),
+            new Block(BlockBehaviour.Properties.of().strength(-1.0F).noLootTable()));
+    public static final Item MX_MARKER_ITEM = Registry.register(BuiltInRegistries.ITEM, id("mx"),
+            new BlockItem(MX_MARKER, new Item.Properties()));
+    public static final Block MN_MARKER = Registry.register(BuiltInRegistries.BLOCK, id("mn"),
+            new Block(BlockBehaviour.Properties.of().strength(-1.0F).noLootTable()));
+    public static final Item MN_MARKER_ITEM = Registry.register(BuiltInRegistries.ITEM, id("mn"),
+            new BlockItem(MN_MARKER, new Item.Properties()));
+
     public static final Block DUNGEON_FRAME = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame"),
             new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
     public static final Block DUNGEON_FRAME_CAP = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame_cap"),
@@ -91,6 +101,10 @@ public class MiModMod implements ModInitializer {
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.NATURAL_BLOCKS).register(entries -> {
             entries.accept(MINE_ORE_MARKER_ITEM);
             entries.accept(METEORITE_BLOCK_ITEM);
+        });
+        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.BUILDING_BLOCKS).register(entries -> {
+            entries.accept(MX_MARKER_ITEM);
+            entries.accept(MN_MARKER_ITEM);
         });
         ConfigManager.loadGlobal();
         SpawnControlManager.init();

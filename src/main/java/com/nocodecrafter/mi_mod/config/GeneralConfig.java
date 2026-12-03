@@ -21,6 +21,10 @@ public class GeneralConfig {
     public java.util.Map<String, List<MobEffectOverride>> mobEffectOverrides = new java.util.LinkedHashMap<>();
     /** Per-mob explosion behavior, applied when that mob creates a vanilla Explosion. */
     public java.util.Map<String, MobExplosionSettings> mobExplosionOverrides = new java.util.LinkedHashMap<>();
+    /** Per-mob AI stance: neutral (vanilla), aggressive (targets players) or passive (cannot attack). */
+    public java.util.Map<String, String> mobAggressionOverrides = new java.util.LinkedHashMap<>();
+    /** Named spawn variants, each replacing a percentage of the matching base mob's spawns. */
+    public List<MobVariationEntry> mobVariations = new ArrayList<>();
     /** Direct base-attribute values for players; keys are UUIDs or the global key "everyone". */
     public java.util.Map<String, java.util.Map<String, Double>> playerAttributeOverrides = new java.util.LinkedHashMap<>();
     public List<String> excludedMobs = new ArrayList<>(List.of(
@@ -202,6 +206,19 @@ public class GeneralConfig {
             this.effect = effect;
             this.amplifier = amplifier;
             this.chance = chance;
+        }
+    }
+
+    /** A named appearance/configuration of an existing mob type. */
+    public static class MobVariationEntry {
+        public String id = "";
+        public String baseMob = "minecraft:zombie";
+        public String name = "";
+        /** Percentage of the base mob's spawns assigned to this variant. All variants for a base mob total at most 100. */
+        public double chancePercent = 0.0;
+        public MobVariationEntry() {}
+        public MobVariationEntry(String id, String baseMob, String name, double chancePercent) {
+            this.id=id; this.baseMob=baseMob; this.name=name; this.chancePercent=chancePercent;
         }
     }
 
