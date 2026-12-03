@@ -982,42 +982,49 @@ public final class DifficultyCommand {
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> scheduleCommand() {
+        var addSpeed = Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
+                .executes(ctx -> addScheduledCompact(ctx, false, false));
+        var addDamage = Commands.argument("damage", DoubleArgumentType.doubleArg(0.1)).then(addSpeed);
+        var addHealth = Commands.argument("health", DoubleArgumentType.doubleArg(0.1)).then(addDamage);
+        var addMobs = Commands.argument("mobs", StringArgumentType.word()).then(addHealth);
+        var addDay = Commands.argument("day", LongArgumentType.longArg(0)).then(addMobs);
+        var add = Commands.literal("add")
+                .then(Commands.argument("id", StringArgumentType.word()).then(addDay));
+
+        var untilSpeed = Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
+                .executes(ctx -> addScheduledCompact(ctx, true, false));
+        var untilDamage = Commands.argument("damage", DoubleArgumentType.doubleArg(0.1)).then(untilSpeed);
+        var untilHealth = Commands.argument("health", DoubleArgumentType.doubleArg(0.1)).then(untilDamage);
+        var untilMobs = Commands.argument("mobs", StringArgumentType.word()).then(untilHealth);
+        var untilEnd = Commands.argument("end", LongArgumentType.longArg(0)).then(untilMobs);
+        var untilStart = Commands.argument("start", LongArgumentType.longArg(0)).then(untilEnd);
+        var until = Commands.literal("until")
+                .then(Commands.argument("id", StringArgumentType.word()).then(untilStart));
+
+        var effectLevel = Commands.argument("level", IntegerArgumentType.integer(1, 11))
+                .executes(ctx -> addScheduledCompact(ctx, false, true));
+        var effectName = Commands.argument("effect", StringArgumentType.word())
+                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                        BuiltInRegistries.MOB_EFFECT.keySet().stream().map(ResourceLocation::toString), builder))
+                .then(effectLevel);
+        var effectSpeed = Commands.argument("speed", DoubleArgumentType.doubleArg(0.1)).then(effectName);
+        var effectDamage = Commands.argument("damage", DoubleArgumentType.doubleArg(0.1)).then(effectSpeed);
+        var effectHealth = Commands.argument("health", DoubleArgumentType.doubleArg(0.1)).then(effectDamage);
+        var effectMobs = Commands.argument("mobs", StringArgumentType.word()).then(effectHealth);
+        var effectDay = Commands.argument("day", LongArgumentType.longArg(0)).then(effectMobs);
+        var effect = Commands.literal("effect")
+                .then(Commands.argument("id", StringArgumentType.word()).then(effectDay));
+
+        var remove = Commands.literal("remove")
+                .then(Commands.argument("id", StringArgumentType.word())
+                        .executes(DifficultyCommand::removeScheduledMobModifier));
         return Commands.literal("schedule")
                 .executes(DifficultyCommand::listSchedules)
                 .then(Commands.literal("list").executes(DifficultyCommand::listSchedules))
-                .then(Commands.literal("remove")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .executes(DifficultyCommand::removeScheduledMobModifier)))
-                .then(Commands.literal("add")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .then(Commands.argument("day", LongArgumentType.longArg(0))
-                                        .then(Commands.argument("mobs", StringArgumentType.word())
-                                                .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
-                                                        .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
-                                                                .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
-                                                                        .executes(ctx -> addScheduledCompact(ctx, false, false))))))))
-                .then(Commands.literal("until")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .then(Commands.argument("start", LongArgumentType.longArg(0))
-                                        .then(Commands.argument("end", LongArgumentType.longArg(0))
-                                                .then(Commands.argument("mobs", StringArgumentType.word())
-                                                        .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
-                                                                .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
-                                                                        .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
-                                                                                .executes(ctx -> addScheduledCompact(ctx, true, false)))))))))
-                .then(Commands.literal("effect")
-                        .then(Commands.argument("id", StringArgumentType.word())
-                                .then(Commands.argument("day", LongArgumentType.longArg(0))
-                                        .then(Commands.argument("mobs", StringArgumentType.word())
-                                                .then(Commands.argument("health", DoubleArgumentType.doubleArg(0.1))
-                                                        .then(Commands.argument("damage", DoubleArgumentType.doubleArg(0.1))
-                                                                .then(Commands.argument("speed", DoubleArgumentType.doubleArg(0.1))
-                                                                        .then(Commands.argument("effect", StringArgumentType.word())
-                                                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                                                                        BuiltInRegistries.MOB_EFFECT.keySet().stream()
-                                                                                                .map(ResourceLocation::toString), builder))
-                                                                                .then(Commands.argument("level", IntegerArgumentType.integer(1, 11))
-                                                                                        .executes(ctx -> addScheduledCompact(ctx, false, true))))))))));
+                .then(remove)
+                .then(add)
+                .then(until)
+                .then(effect);
     }
 
     private static int listSchedules(CommandContext<CommandSourceStack> ctx) {
