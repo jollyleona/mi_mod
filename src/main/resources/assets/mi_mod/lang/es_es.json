@@ -7,5 +7,6 @@
   "item.mi_mod.dragon_crab_spawn_egg": "Huevo de Cangrejo Dragón",
   "block.mi_mod.dungeon_gate": "Portal de mazmorra",
   "item.mi_mod.dungeon_sigil": "Sello de invocación de mazmorra",
-  "block.mi_mod.mine_ore_marker": "Mena X (Tier I)"
+  "block.mi_mod.mine_ore_marker": "Mena X (Tier I)",
+  "block.mi_mod.dungeon_frame": "Marco de la entrada de Minas"
 }

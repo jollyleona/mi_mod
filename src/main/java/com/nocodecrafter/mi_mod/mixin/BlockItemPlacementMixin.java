@@ -22,7 +22,7 @@ public abstract class BlockItemPlacementMixin {
                 || !level.dimension().equals(DungeonManager.DUNGEONS)
                 || !(context.getPlayer() instanceof ServerPlayer player)) return;
 
-        var placedPos = context.getClickedPos().immutable();
+        var placedPos = context.getPlacePos().immutable();
         if (!level.getBlockState(placedPos).isAir())
             DungeonProtectionManager.markPlayerPlaced(level, placedPos, player);
     }

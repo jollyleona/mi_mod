@@ -263,11 +263,12 @@ public final class DungeonManager {
     }
 
     private static boolean hasGateSpace(ServerLevel world, BlockPos base) {
-        for (int dx = 0; dx < 2; dx++) {
-            BlockPos floor = base.offset(dx, -1, 0);
-            if (!world.getBlockState(floor).isSolid()) return false;
-            for (int dy = 0; dy < 3; dy++)
+        // Four solid floor blocks support the arch; all of its 4x4 outline must be clear.
+        for (int dx = -1; dx <= 2; dx++) {
+            if (!world.getBlockState(base.offset(dx, -1, 0)).isSolid()) return false;
+            for (int dy = 0; dy <= 3; dy++) {
                 if (!world.getBlockState(base.offset(dx, dy, 0)).canBeReplaced()) return false;
+            }
         }
         return true;
     }
@@ -276,8 +277,7 @@ public final class DungeonManager {
                                       UUID ownerUuid, ServerPlayer notificationTarget, PortalSource source) {
         MinecraftServer server = world.getServer();
         if (!isSupportedDungeon(dungeonId) || server.getLevel(DUNGEONS) == null) return false;
-        for (int dx = 0; dx < 2; dx++) for (int dy = 0; dy < 3; dy++)
-            if (!world.getBlockState(base.offset(dx, dy, 0)).canBeReplaced()) return false;
+        if (!hasGateSpace(world, base)) return false;
 
         UUID id = UUID.randomUUID();
         Instance instance = new Instance(id, world.dimension(), base.immutable(), nextSlot++ * 112, 0,
@@ -289,7 +289,9 @@ public final class DungeonManager {
         INSTANCES.put(id, instance);
         placeGate(world, base, id);
         ArmorStand label = new ArmorStand(EntityType.ARMOR_STAND, world);
-        label.setPos(base.getX() + 0.5, base.getY() + 3.15, base.getZ() + 0.5);
+        // Center the name above the two-block-wide portal; a single block offset left it crooked.
+        label.setPos(base.getX() + 1.0, base.getY() + 3.55, base.getZ() + 0.5);
+        label.setRot(0.0F, 0.0F);
         label.setInvisible(true);
         label.setNoGravity(true);
         label.setCustomNameVisible(true);
@@ -314,6 +316,21 @@ public final class DungeonManager {
             BlockPos p = base.offset(dx, dy, 0);
             world.setBlock(p, MiModMod.DUNGEON_GATE.defaultBlockState(), 3);
             GATE_LINKS.put(key(world, p), id);
+        }
+        placeGateFrame(world, base);
+    }
+
+    /** Distinctive abandoned-mine arch around the glowing entrance. */
+    private static void placeGateFrame(ServerLevel world, BlockPos base) {
+        for (int dy = 0; dy < 3; dy++) {
+            Block frame = dy == 2 ? MiModMod.DUNGEON_FRAME_CAP : MiModMod.DUNGEON_FRAME;
+            world.setBlock(base.offset(-1, dy, 0), frame.defaultBlockState(), 3);
+            world.setBlock(base.offset(2, dy, 0), frame.defaultBlockState(), 3);
+        }
+        for (int dx = -1; dx <= 2; dx++) {
+            Block frame = (dx == -1 || dx == 2)
+                    ? MiModMod.DUNGEON_FRAME_CAP : MiModMod.DUNGEON_FRAME;
+            world.setBlock(base.offset(dx, 3, 0), frame.defaultBlockState(), 3);
         }
     }
 
@@ -1493,6 +1510,18 @@ public final class DungeonManager {
                 BlockPos p = in.origin.offset(dx, dy, 0);
                 origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
                 GATE_LINKS.remove(key(origin, p));
+            }
+            for (int dy = 0; dy < 3; dy++) for (int dx : new int[]{-1, 2}) {
+                BlockPos p = in.origin.offset(dx, dy, 0);
+                if (origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME)
+                        || origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME_CAP))
+                    origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+            }
+            for (int dx = -1; dx <= 2; dx++) {
+                BlockPos p = in.origin.offset(dx, 3, 0);
+                if (origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME)
+                        || origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME_CAP))
+                    origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
             }
             if (in.labelUuid != null) {
                 Entity label = origin.getEntity(in.labelUuid);

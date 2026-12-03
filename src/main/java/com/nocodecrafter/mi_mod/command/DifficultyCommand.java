@@ -156,10 +156,14 @@ public final class DifficultyCommand {
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> mobCommand() {
         var mobSuggestions = (com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack>)
                 (ctx, builder) -> {
+                    String prefix = builder.getRemainingLowerCase();
                     for (ResourceLocation id : BuiltInRegistries.ENTITY_TYPE.keySet()) {
                         var type = BuiltInRegistries.ENTITY_TYPE.get(id);
-                        String insertion = id.getNamespace().equals("minecraft") ? id.getPath() : id.toString();
-                        builder.suggest(insertion, Component.translatable(type.getDescriptionId()));
+                        if (type == null || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC) continue;
+                        String insertion = prefix.contains(":") ? id.toString()
+                                : (id.getNamespace().equals("minecraft") ? id.getPath() : id.toString());
+                        if (insertion.toLowerCase(Locale.ROOT).startsWith(prefix))
+                            builder.suggest(insertion, Component.translatable(type.getDescriptionId()));
                     }
                     return builder.buildFuture();
                 };
@@ -185,29 +189,36 @@ public final class DifficultyCommand {
                                             if (completed < 0) completed = 0;
                                             String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
                                             net.minecraft.world.entity.Mob sample = mobId == null ? null : createMob(ctx, mobId);
-                                            if (completed % 2 == 0) {
-                                                for (Map.Entry<String, String> entry : mobAttributeAliases().entrySet()) {
-                                                    ResourceLocation attributeId = ResourceLocation.tryParse(entry.getValue());
-                                                    var attribute = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getOptional(attributeId).orElse(null);
-                                                    if (attribute != null && sample != null) {
-                                                        var holder = BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
-                                                        if (holder != null && sample.getAttribute(holder) != null)
-                                                            builder.suggest(entry.getKey(), Component.translatable(attribute.getDescriptionId()));
-                                                    }
+                                            if (sample != null && mobId != null && completed % 2 == 0) {
+                                                String attributePrefix = trailingSpace || entered.isEmpty()
+                                                        ? "" : entered.get(entered.size() - 1).toLowerCase(Locale.ROOT);
+                                                for (Map.Entry<String, ResourceLocation> option : mobAttributeOptions(sample).entrySet()) {
+                                                    String candidate = option.getKey();
+                                                    if (!candidate.toLowerCase(Locale.ROOT).startsWith(attributePrefix)) continue;
+                                                    var attribute = BuiltInRegistries.ATTRIBUTE.getOptional(option.getValue()).orElse(null);
+                                                    if (attribute != null)
+                                                        builder.suggest(candidate, Component.translatable(attribute.getDescriptionId()));
                                                 }
-                                            } else if (sample != null && mobId != null) {
-                                                String attributeToken = entered.isEmpty() ? "" : entered.get(entered.size() - 1);
+                                            } else if (sample != null && mobId != null && completed % 2 == 1
+                                                    && completed > 0) {
+                                                String attributeToken = entered.get(completed - 1);
                                                 ResourceLocation attributeId = resolveMobAttribute(attributeToken);
                                                 var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
                                                 var instance = holder == null ? null : sample.getAttribute(holder);
                                                 if (instance != null) {
+                                                    String valuePrefix = trailingSpace || entered.isEmpty()
+                                                            ? "" : entered.get(entered.size() - 1);
                                                     double defaultValue = instance.getBaseValue();
                                                     double currentValue = ConfigManager.general().mobAttributeOverrides
                                                             .getOrDefault(mobId, java.util.Map.of())
                                                             .getOrDefault(attributeId.toString(), defaultValue);
-                                                    builder.suggest(formatNumber(defaultValue), Component.literal("Valor predeterminado"));
-                                                    if (Double.compare(currentValue, defaultValue) != 0)
-                                                        builder.suggest(formatNumber(currentValue), Component.literal("Valor actual configurado"));
+                                                    String defaultSuggestion = formatNumber(defaultValue);
+                                                    if (defaultSuggestion.startsWith(valuePrefix))
+                                                        builder.suggest(defaultSuggestion, Component.literal("Valor base"));
+                                                    String currentSuggestion = formatNumber(currentValue);
+                                                    if (Double.compare(currentValue, defaultValue) != 0
+                                                            && currentSuggestion.startsWith(valuePrefix))
+                                                        builder.suggest(currentSuggestion, Component.literal("Valor actual"));
                                                 }
                                             }
                                             return builder.buildFuture();
@@ -297,7 +308,7 @@ public final class DifficultyCommand {
 
     private static List<String> commandTokens(String raw) {
         List<String> tokens = new java.util.ArrayList<>();
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\\"([^\\\"]*)\\\"|(\\\\S+)").matcher(raw);
+                java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\"([^\"]*)\"|(\\S+)").matcher(raw);
         while (matcher.find()) tokens.add(matcher.group(1) != null ? matcher.group(1) : matcher.group(2));
         return tokens;
     }
@@ -324,6 +335,35 @@ public final class DifficultyCommand {
         return ResourceLocation.tryParse(aliased == null ? token : aliased);
     }
 
+    /** Returns only the attributes actually present on this mob, with short aliases first. */
+    private static Map<String, ResourceLocation> mobAttributeOptions(net.minecraft.world.entity.Mob mob) {
+        Map<String, ResourceLocation> options = new java.util.LinkedHashMap<>();
+        java.util.Set<ResourceLocation> included = new java.util.LinkedHashSet<>();
+        for (Map.Entry<String, String> alias : mobAttributeAliases().entrySet()) {
+            ResourceLocation id = ResourceLocation.tryParse(alias.getValue());
+            var holder = id == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(id).orElse(null);
+            if (holder != null && mob.getAttribute(holder) != null && included.add(id))
+                options.put(alias.getKey(), id);
+        }
+        List<ResourceLocation> registryIds = new java.util.ArrayList<>(BuiltInRegistries.ATTRIBUTE.keySet());
+        registryIds.sort(java.util.Comparator.comparing(ResourceLocation::toString));
+        for (ResourceLocation id : registryIds) {
+            var holder = BuiltInRegistries.ATTRIBUTE.getHolder(id).orElse(null);
+            if (holder != null && mob.getAttribute(holder) != null && included.add(id))
+                options.put(id.toString(), id);
+        }
+        return options;
+    }
+
+    private static java.util.Set<ResourceLocation> supportedMobAttributes(net.minecraft.world.entity.Mob mob) {
+        java.util.Set<ResourceLocation> supported = new java.util.LinkedHashSet<>();
+        for (ResourceLocation id : BuiltInRegistries.ATTRIBUTE.keySet()) {
+            var holder = BuiltInRegistries.ATTRIBUTE.getHolder(id).orElse(null);
+            if (holder != null && mob.getAttribute(holder) != null) supported.add(id);
+        }
+        return supported;
+    }
+
     private static int editMobAttributes(CommandContext<CommandSourceStack> ctx) {
         String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
         net.minecraft.world.entity.Mob mob = id == null ? null : createMob(ctx, id);
@@ -332,17 +372,30 @@ public final class DifficultyCommand {
             return 0;
         }
         List<String> tokens = commandTokens(StringArgumentType.getString(ctx, "changes"));
+        java.util.Set<ResourceLocation> supported = supportedMobAttributes(mob);
         if (tokens.isEmpty() || tokens.size() % 2 != 0) {
-            ctx.getSource().sendFailure(Component.literal("Indica pares atributo valor, repetidos en orden. Ejemplo: /dm mob " + id + " edit health 40 speed 0.35 damage 8. Usa health, damage, speed, armor, toughness, knockback, follow, attack_speed, luck, o el ID completo."));
+            ctx.getSource().sendFailure(Component.literal("Formato: atributo valor [atributo valor ...]. "
+                    + "Escribe /dm mob " + id + " edit y usa el autocompletado."));
+            return 0;
+        }
+        if (tokens.size() / 2 > supported.size()) {
+            ctx.getSource().sendFailure(Component.literal("Este mob admite " + supported.size()
+                    + " atributos; has indicado demasiados pares."));
             return 0;
         }
         Map<String, Double> validated = new java.util.LinkedHashMap<>();
+        java.util.Set<ResourceLocation> seen = new java.util.HashSet<>();
         try {
             for (int i = 0; i < tokens.size(); i += 2) {
                 ResourceLocation attributeId = resolveMobAttribute(tokens.get(i));
-                var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
-                if (holder == null || mob.getAttribute(holder) == null) {
-                    ctx.getSource().sendFailure(Component.literal("El atributo '" + tokens.get(i) + "' no existe o no es compatible con " + id + ". No se ha guardado ningún cambio."));
+                if (attributeId == null || !supported.contains(attributeId)) {
+                    ctx.getSource().sendFailure(Component.literal("Atributo no compatible con " + id
+                            + ": " + tokens.get(i) + ". Revisa las sugerencias."));
+                    return 0;
+                }
+                if (!seen.add(attributeId)) {
+                    ctx.getSource().sendFailure(Component.literal("No repitas el mismo atributo: "
+                            + tokens.get(i) + "."));
                     return 0;
                 }
                 double value = Double.parseDouble(tokens.get(i + 1));
@@ -350,7 +403,7 @@ public final class DifficultyCommand {
                 validated.put(attributeId.toString(), value);
             }
         } catch (NumberFormatException ex) {
-            ctx.getSource().sendFailure(Component.literal("Todos los valores de atributos deben ser números válidos."));
+            ctx.getSource().sendFailure(Component.literal("Valor no válido: usa números finitos."));
             return 0;
         }
         ConfigManager.general().mobAttributeOverrides
@@ -358,7 +411,8 @@ public final class DifficultyCommand {
                 .putAll(validated);
         ConfigManager.saveGeneral();
         int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
-        ok(ctx, "Guardados " + validated.size() + " atributo(s) para " + id + " y aplicados a " + updated + " mobs cargados. Formato usado: atributo valor, atributo valor.");
+        ok(ctx, "Actualizados " + validated.size() + "/" + supported.size()
+                + " atributos compatibles de " + id + ". Aplicados a " + updated + " mobs cargados.");
         return validated.size();
     }
 

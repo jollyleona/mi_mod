@@ -52,6 +52,10 @@ public class MiModMod implements ModInitializer {
     public static final Item DRAGON_CRAB_SPAWN_EGG = Registry.register(
             BuiltInRegistries.ITEM, id("dragon_crab_spawn_egg"),
             new SpawnEggItem(DRAGON_CRAB, 0x1B4664, 0xC75F4E, new Item.Properties()));
+    public static final Block DUNGEON_FRAME = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame"),
+            new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
+    public static final Block DUNGEON_FRAME_CAP = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame_cap"),
+            new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
     public static final DungeonGateBlock DUNGEON_GATE = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_gate"),
             new DungeonGateBlock(BlockBehaviour.Properties.of().strength(-1.0F).noCollission().noOcclusion().lightLevel(state -> 12)));
     /** Creative-only marker used in mirror mine templates; converted when rooms are copied. */

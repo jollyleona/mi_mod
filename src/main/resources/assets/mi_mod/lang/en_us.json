@@ -7,5 +7,6 @@
   "item.mi_mod.dragon_crab_spawn_egg": "Dragon Crab Spawn Egg",
   "block.mi_mod.dungeon_gate": "Dungeon Gate",
   "item.mi_mod.dungeon_sigil": "Dungeon Summoning Sigil",
-  "block.mi_mod.mine_ore_marker": "X Ore (Tier I)"
+  "block.mi_mod.mine_ore_marker": "X Ore (Tier I)",
+  "block.mi_mod.dungeon_frame": "Mines entrance frame"
 }
