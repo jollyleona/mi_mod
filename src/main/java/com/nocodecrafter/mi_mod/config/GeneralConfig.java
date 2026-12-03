@@ -1,7 +1,9 @@
 package com.nocodecrafter.mi_mod.config;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** general.json: server-wide rules. Field names are the keys of the JSON file. */
 public class GeneralConfig {
@@ -23,10 +25,14 @@ public class GeneralConfig {
             "minecraft:ender_dragon", "minecraft:wither", "minecraft:elder_guardian", "minecraft:warden"));
     public Mechanics mechanics = new Mechanics();
     public Permadeath permadeath = new Permadeath();
-    /** Random public dungeon-gate spawn roll, checked every 12000 server ticks. */
+    /** Master switch for automatic public dungeon entrances. */
     public boolean dungeonRandomSpawnEnabled = true;
-    public double dungeonRandomSpawnChancePercent = 5.0;
-    public int dungeonMaxActive = 3;
+    /** Per-player spawn chance, rolled independently for each eligible player and dungeon. */
+    public Map<String, Double> dungeonSpawnChancePercents = new LinkedHashMap<>(Map.of("mines", 25.0));
+    /** Server-time interval between spawn attempts for each dungeon, in minutes. */
+    public Map<String, Integer> dungeonSpawnRatesMinutes = new LinkedHashMap<>(Map.of("mines", 10));
+    /** Legacy config value retained for backwards compatibility; there is no longer a global instance cap. */
+    @Deprecated public int dungeonMaxActive = 3;
     /** If true, players are temporarily switched to Adventure inside dungeons. Default false preserves their entry game mode. */
     public boolean dungeonForceAdventureMode = false;
     /** Mine dungeon balance is independent of the overworld difficulty progression. */

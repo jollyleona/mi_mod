@@ -13,6 +13,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Loads config/mi_mod/general.json and levels.json (server config).
@@ -247,6 +250,29 @@ public final class ConfigManager {
     private static GeneralConfig sanitize(GeneralConfig g) {
         if (g.mechanics == null) g.mechanics = new GeneralConfig.Mechanics();
         if (g.permadeath == null) g.permadeath = new GeneralConfig.Permadeath();
+
+        Map<String, Double> spawnChances = new LinkedHashMap<>();
+        if (g.dungeonSpawnChancePercents != null) {
+            for (var entry : g.dungeonSpawnChancePercents.entrySet()) {
+                if (entry.getKey() == null || entry.getKey().isBlank() || entry.getValue() == null
+                        || !Double.isFinite(entry.getValue())) continue;
+                spawnChances.put(entry.getKey().toLowerCase(Locale.ROOT),
+                        Math.max(0.0, Math.min(100.0, entry.getValue())));
+            }
+        }
+        spawnChances.putIfAbsent("mines", 25.0);
+        g.dungeonSpawnChancePercents = spawnChances;
+
+        Map<String, Integer> spawnRates = new LinkedHashMap<>();
+        if (g.dungeonSpawnRatesMinutes != null) {
+            for (var entry : g.dungeonSpawnRatesMinutes.entrySet()) {
+                if (entry.getKey() == null || entry.getKey().isBlank() || entry.getValue() == null) continue;
+                spawnRates.put(entry.getKey().toLowerCase(Locale.ROOT),
+                        Math.max(1, Math.min(1440, entry.getValue())));
+            }
+        }
+        spawnRates.putIfAbsent("mines", 10);
+        g.dungeonSpawnRatesMinutes = spawnRates;
         if (g.excludedMobs == null) g.excludedMobs = new ArrayList<>();
         if (g.disabledMobSpawns == null) g.disabledMobSpawns = new ArrayList<>();
         if (g.scheduledMobModifiers == null) g.scheduledMobModifiers = new ArrayList<>();

@@ -22,10 +22,30 @@ public final class DungeonCommand {
         var chance = Commands.literal("chance")
                 .then(Commands.argument("percent", DoubleArgumentType.doubleArg(0, 100))
                         .executes(ctx -> {
+                            String dungeonId = StringArgumentType.getString(ctx, "dungeon");
                             double value = DoubleArgumentType.getDouble(ctx, "percent");
-                            DungeonManager.setSpawnChance(value);
+                            if (!DungeonManager.setSpawnChance(dungeonId, value)) {
+                                ctx.getSource().sendFailure(Component.literal("Dungeon desconocida o probabilidad no válida."));
+                                return 0;
+                            }
                             ctx.getSource().sendSuccess(() -> Component.literal(
-                                    "Probabilidad de aparición aleatoria: " + value + "% por intervalo de 10 minutos.")
+                                    "Probabilidad de " + dungeonId + ": " + value + "% por intento.")
+                                    .withStyle(ChatFormatting.GREEN), true);
+                            return 1;
+                        }));
+
+        var spawnrate = Commands.literal("spawnrate")
+                .then(Commands.argument("minutes", IntegerArgumentType.integer(1, 1440))
+                        .executes(ctx -> {
+                            String dungeonId = StringArgumentType.getString(ctx, "dungeon");
+                            int minutes = IntegerArgumentType.getInteger(ctx, "minutes");
+                            if (!DungeonManager.setSpawnRateMinutes(dungeonId, minutes)) {
+                                ctx.getSource().sendFailure(Component.literal("Dungeon desconocida o intervalo no válido."));
+                                return 0;
+                            }
+                            ctx.getSource().sendSuccess(() -> Component.literal(
+                                    dungeonId + " intentará aparecer cada " + minutes
+                                            + " minutos de tiempo real del servidor, con tiradas independientes por jugador.")
                                     .withStyle(ChatFormatting.GREEN), true);
                             return 1;
                         }));
@@ -37,7 +57,8 @@ public final class DungeonCommand {
                         return 0;
                     }
                     ServerPlayer player = ctx.getSource().getPlayerOrException();
-                    String result = DungeonManager.openDungeon(player, "mines");
+                    String dungeonId = StringArgumentType.getString(ctx, "dungeon");
+                    String result = DungeonManager.openDungeon(player, dungeonId);
                     boolean ok = result.startsWith("OK:");
                     if (ok) ctx.getSource().sendSuccess(() -> Component.literal(result.substring(3).trim())
                             .withStyle(ChatFormatting.GREEN), false);
@@ -48,10 +69,15 @@ public final class DungeonCommand {
         var adventure = Commands.literal("adventure")
                 .then(Commands.argument("enabled", BoolArgumentType.bool())
                         .executes(ctx -> {
+                            String dungeonId = StringArgumentType.getString(ctx, "dungeon");
+                            if (!DungeonManager.isSupportedDungeon(dungeonId)) {
+                                ctx.getSource().sendFailure(Component.literal("Dungeon desconocida."));
+                                return 0;
+                            }
                             boolean enabled = BoolArgumentType.getBool(ctx, "enabled");
                             DungeonManager.setAdventureMode(ctx.getSource().getServer(), enabled);
                             ctx.getSource().sendSuccess(() -> Component.literal(enabled
-                                    ? "Modo aventura activado para Minas."
+                                    ? "Modo aventura activado para " + dungeonId + "."
                                     : "Modo aventura desactivado; se conserva el modo de juego de entrada.")
                                     .withStyle(ChatFormatting.GREEN), true);
                             return 1;
@@ -59,13 +85,18 @@ public final class DungeonCommand {
 
         var mobGroups = Commands.argument("mob_groups", IntegerArgumentType.integer(1, 20))
                 .executes(ctx -> {
+                    String dungeonId = StringArgumentType.getString(ctx, "dungeon");
+                    if (!DungeonManager.isSupportedDungeon(dungeonId)) {
+                        ctx.getSource().sendFailure(Component.literal("Dungeon desconocida."));
+                        return 0;
+                    }
                     double health = DoubleArgumentType.getDouble(ctx, "health");
                     double damage = DoubleArgumentType.getDouble(ctx, "damage");
                     double speed = DoubleArgumentType.getDouble(ctx, "speed");
                     int groups = IntegerArgumentType.getInteger(ctx, "mob_groups");
                     DungeonManager.setMineDifficulty(health, damage, speed, groups);
                     ctx.getSource().sendSuccess(() -> Component.literal(
-                            "Dificultad de Minas actualizada: " + DungeonManager.mineDifficulty())
+                            "Dificultad de " + dungeonId + " actualizada: " + DungeonManager.mineDifficulty())
                             .withStyle(ChatFormatting.GREEN), true);
                     return 1;
                 });
@@ -134,6 +165,10 @@ public final class DungeonCommand {
                         ctx.getSource().sendFailure(Component.literal("Este comando requiere un jugador."));
                         return 0;
                     }
+                    if (!DungeonManager.isSupportedDungeon(StringArgumentType.getString(ctx, "dungeon"))) {
+                        ctx.getSource().sendFailure(Component.literal("Dungeon desconocida."));
+                        return 0;
+                    }
                     DungeonManager.teleportToMirror(ctx.getSource().getPlayerOrException());
                     return 1;
                 })
@@ -142,13 +177,19 @@ public final class DungeonCommand {
                         ctx.getSource().sendFailure(Component.literal("Este comando requiere un jugador."));
                         return 0;
                     }
+                    if (!DungeonManager.isSupportedDungeon(StringArgumentType.getString(ctx, "dungeon"))) {
+                        ctx.getSource().sendFailure(Component.literal("Dungeon desconocida."));
+                        return 0;
+                    }
                     DungeonManager.leaveMirror(ctx.getSource().getPlayerOrException());
                     return 1;
                 }))
                 .then(roomPool);
 
-        var mines = Commands.literal("mines")
+        var dungeonId = Commands.argument("dungeon", StringArgumentType.word())
+                .suggests((ctx, builder) -> suggestDungeonIds(builder.getRemainingLowerCase(), builder))
                 .then(chance)
+                .then(spawnrate)
                 .then(open)
                 .then(adventure)
                 .then(difficulty)
@@ -156,16 +197,26 @@ public final class DungeonCommand {
 
         var info = Commands.literal("info").executes(ctx -> {
             ctx.getSource().sendSuccess(() -> Component.literal("Mazmorras activas: " + DungeonManager.activeCount()
-                    + " · Probabilidad aleatoria: " + DungeonManager.spawnChance() + "% (tirada cada 10 minutos)"
+                    + " · Minas: " + DungeonManager.spawnChance("mines") + "% cada "
+                    + DungeonManager.spawnRateMinutes("mines") + " minutos, por jugador"
                     + " · Modo aventura: " + DungeonManager.adventureEnabled()
                     + "\n" + DungeonManager.mineDifficulty()).withStyle(ChatFormatting.AQUA), false);
             return 1;
         });
 
         var dungeon = Commands.literal("dungeon")
-                .then(mines)
+                .then(dungeonId)
                 .then(info);
         dispatcher.register(Commands.literal("dm").requires(source -> source.hasPermission(2)).then(dungeon));
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestDungeonIds(
+            String prefix, com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        List<String> matches = DungeonManager.supportedDungeonIds().stream()
+                .map(id -> id.toLowerCase(Locale.ROOT))
+                .filter(id -> id.startsWith(prefix))
+                .sorted().toList();
+        return SharedSuggestionProvider.suggest(matches, builder);
     }
 
     private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestRoomIds(

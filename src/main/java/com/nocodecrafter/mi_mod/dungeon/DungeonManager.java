@@ -5,7 +5,6 @@ import com.google.gson.GsonBuilder;
 import com.nocodecrafter.mi_mod.MiModMod;
 import com.nocodecrafter.mi_mod.config.ConfigManager;
 import com.nocodecrafter.mi_mod.config.GeneralConfig;
-import com.nocodecrafter.mi_mod.progression.ProgressionManager;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.ChatFormatting;
@@ -59,7 +58,10 @@ public final class DungeonManager {
         DungeonProtectionManager.init();
         ServerTickEvents.END_SERVER_TICK.register(DungeonManager::tick);
         ServerLifecycleEvents.SERVER_STARTED.register(DungeonManager::onServerStarted);
-        ServerLifecycleEvents.SERVER_STOPPING.register(DungeonManager::saveInstances);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) restorePlayerMode(player);
+            saveInstances(server);
+        });
         MiModMod.LOGGER.info("[mi_mod] dungeon and mine mirror systems initialized");
     }
 
@@ -77,14 +79,6 @@ public final class DungeonManager {
             ServerPlayer tracked = server.getPlayerList().getPlayer(id);
             if (tracked == null) PREVIOUS_MODES.remove(id);
             else if (!tracked.serverLevel().dimension().equals(DUNGEONS)) restorePlayerMode(tracked);
-        }
-
-        // A 5% roll is made every 12000 server ticks (about 10 real minutes at 20 TPS).
-        if (tickCounter % 12000L == 0L && ConfigManager.general().dungeonRandomSpawnEnabled
-                && RANDOM.nextDouble() * 100.0 < ConfigManager.general().dungeonRandomSpawnChancePercent
-                && INSTANCES.size() < Math.max(1, ConfigManager.general().dungeonMaxActive)) {
-            BlockPos origin = randomSurfacePosition(server.overworld());
-            if (origin != null) createGate(server.overworld(), origin, true);
         }
 
         Iterator<Instance> iterator = INSTANCES.values().iterator();
@@ -111,7 +105,6 @@ public final class DungeonManager {
 
             ServerLevel dungeonWorld = server.getLevel(DUNGEONS);
             if (dungeonWorld == null) continue;
-            // The current 4x5 room footprint spans more than the old 3x3 layout.
             AABB area = new AABB(instance.x - 42, 0, instance.z - 50,
                     instance.x + 42, 320, instance.z + 50);
             boolean occupied = dungeonWorld.players().stream().anyMatch(p -> area.contains(p.position()));
@@ -134,28 +127,99 @@ public final class DungeonManager {
             }
         }
         if (changed) saveInstances(server);
+
+        // Each configured interval is synchronized to server uptime. Every eligible player
+        // gets an independent roll; successful rolls are resolved to one (rarest) dungeon.
+        attemptRandomSpawns(server);
     }
 
-    private static BlockPos randomSurfacePosition(ServerLevel world) {
-        BlockPos spawn = world.getSharedSpawnPos();
-        for (int attempt = 0; attempt < 30; attempt++) {
-            int x = spawn.getX() + RANDOM.nextInt(2401) - 1200;
-            int z = spawn.getZ() + RANDOM.nextInt(2401) - 1200;
+    private static void attemptRandomSpawns(MinecraftServer server) {
+        if (!ConfigManager.general().dungeonRandomSpawnEnabled) return;
+
+        List<String> dueDungeons = supportedDungeonIds().stream()
+                .filter(id -> tickCounter % (spawnRateMinutes(id) * 1200L) == 0L)
+                .sorted()
+                .toList();
+        if (dueDungeons.isEmpty()) return;
+
+        ServerLevel overworld = server.overworld();
+        for (ServerPlayer player : new ArrayList<>(server.getPlayerList().getPlayers())) {
+            // Mines entrances are surface-only, so only Overworld players can trigger a roll.
+            // A player inside any dungeon or another dimension is not eligible.
+            if (!player.serverLevel().dimension().equals(Level.OVERWORLD)) continue;
+            if (hasOwnedActivePortal(player.getUUID())) continue;
+
+            String selectedDungeon = null;
+            double selectedChance = Double.POSITIVE_INFINITY;
+            for (String dungeonId : dueDungeons) {
+                double chance = spawnChance(dungeonId);
+                if (RANDOM.nextDouble() * 100.0 < chance && chance < selectedChance) {
+                    // The lowest configured chance is the rarest; ties use alphabetical order.
+                    selectedDungeon = dungeonId;
+                    selectedChance = chance;
+                }
+            }
+            if (selectedDungeon == null) continue;
+
+            BlockPos origin = randomSurfacePosition(overworld, player.blockPosition());
+            if (origin != null)
+                createGate(overworld, origin, selectedDungeon, player.getUUID(), player);
+        }
+    }
+
+    private static boolean hasOwnedActivePortal(UUID playerId) {
+        return INSTANCES.values().stream().anyMatch(instance -> playerId.equals(instance.ownerUuid));
+    }
+
+    /** Picks a safe surface position 50-500 horizontal blocks from this individual player. */
+    private static BlockPos randomSurfacePosition(ServerLevel world, BlockPos center) {
+        final double minDistanceSquared = 50.0 * 50.0;
+        final double maxDistanceSquared = 500.0 * 500.0;
+        for (int attempt = 0; attempt < 80; attempt++) {
+            double angle = RANDOM.nextDouble() * Math.PI * 2.0;
+            double distance = Math.sqrt(minDistanceSquared
+                    + RANDOM.nextDouble() * (maxDistanceSquared - minDistanceSquared));
+            int x = center.getX() + (int) Math.round(Math.cos(angle) * distance);
+            int z = center.getZ() + (int) Math.round(Math.sin(angle) * distance);
+            long dx = (long) x - center.getX();
+            long dz = (long) z - center.getZ();
+            long distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared < minDistanceSquared || distanceSquared > maxDistanceSquared) continue;
+
             int y = world.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            if (y > world.getMinBuildHeight() + 2 && world.getBlockState(new BlockPos(x, y - 1, z)).isSolid())
-                return new BlockPos(x, y, z);
+            BlockPos candidate = new BlockPos(x, y, z);
+            if (!world.getWorldBorder().isWithinBounds(candidate)) continue;
+            if (y <= world.getMinBuildHeight() + 2 || y >= world.getMaxBuildHeight() - 4) continue;
+            if (!hasGateSpace(world, candidate) || hasNearbyGate(world, candidate)) continue;
+            return candidate;
         }
         return null;
     }
 
-    public static boolean createSummonedGate(Level level, BlockPos pos) {
-        if (!(level instanceof ServerLevel world) || !world.dimension().equals(Level.OVERWORLD)) return false;
-        if (INSTANCES.size() >= Math.max(1, ConfigManager.general().dungeonMaxActive)) return false;
-        return createGate(world, pos, false);
+    private static boolean hasNearbyGate(ServerLevel world, BlockPos candidate) {
+        final long minimumDistanceSquared = 24L * 24L;
+        for (Instance instance : INSTANCES.values()) {
+            if (!instance.originDimension.equals(world.dimension())) continue;
+            long dx = (long) instance.origin.getX() - candidate.getX();
+            long dz = (long) instance.origin.getZ() - candidate.getZ();
+            if (dx * dx + dz * dz < minimumDistanceSquared) return true;
+        }
+        return false;
+    }
+
+    public static boolean createSummonedGate(ServerPlayer player, Level level, BlockPos pos) {
+        if (player == null || !(level instanceof ServerLevel world)
+                || !world.dimension().equals(Level.OVERWORLD)) return false;
+        if (hasOwnedActivePortal(player.getUUID())) return false;
+        return createGate(world, pos, "mines", player.getUUID(), null);
     }
 
     public static boolean isSupportedDungeon(String id) {
         return id != null && id.equalsIgnoreCase("mines");
+    }
+
+    public static List<String> supportedDungeonIds() {
+        return List.of("mines");
     }
 
     /** Creates a new entrance two blocks in front of the administrator. */
@@ -163,8 +227,8 @@ public final class DungeonManager {
         if (!isSupportedDungeon(dungeonId)) return "ERROR: Dungeon desconocida. Disponible: mines.";
         if (!player.serverLevel().dimension().equals(Level.OVERWORLD))
             return "ERROR: Abre la entrada desde el Overworld.";
-        if (INSTANCES.size() >= Math.max(1, ConfigManager.general().dungeonMaxActive))
-            return "ERROR: Ya se ha alcanzado el máximo de mazmorras activas.";
+        if (hasOwnedActivePortal(player.getUUID()))
+            return "ERROR: Ya tienes una entrada de mazmorra activa.";
 
         ServerLevel world = player.serverLevel();
         BlockPos playerPos = player.blockPosition();
@@ -174,7 +238,7 @@ public final class DungeonManager {
             if (hasGateSpace(world, candidate)) base = candidate;
         }
         if (base == null) return "ERROR: No hay espacio libre y suelo sólido delante de ti para colocar la entrada.";
-        return createGate(world, base, false)
+        return createGate(world, base, dungeonId, player.getUUID(), null)
                 ? "OK: Entrada a Minas abierta delante de ti. Tienes 3 días de Minecraft para que alguien entre."
                 : "ERROR: No se pudo crear la entrada.";
     }
@@ -189,16 +253,17 @@ public final class DungeonManager {
         return true;
     }
 
-    private static boolean createGate(ServerLevel world, BlockPos base, boolean random) {
+    private static boolean createGate(ServerLevel world, BlockPos base, String dungeonId,
+                                      UUID ownerUuid, ServerPlayer notificationTarget) {
         MinecraftServer server = world.getServer();
-        if (server.getLevel(DUNGEONS) == null) return false;
+        if (!isSupportedDungeon(dungeonId) || server.getLevel(DUNGEONS) == null) return false;
         for (int dx = 0; dx < 2; dx++) for (int dy = 0; dy < 3; dy++)
             if (!world.getBlockState(base.offset(dx, dy, 0)).canBeReplaced()) return false;
-        int stage = Math.max(0, ProgressionManager.currentIndex(server));
-        String stageName = ConfigManager.levels().get(Math.min(stage, ConfigManager.levels().size() - 1)).name;
+
         UUID id = UUID.randomUUID();
         Instance instance = new Instance(id, world.dimension(), base.immutable(), nextSlot++ * 112, 0,
-                "Mina Abandonada", "Minas");
+                "Mina Abandonada", "1");
+        instance.ownerUuid = ownerUuid;
         instance.createdAtGameTime = world.getGameTime();
         INSTANCES.put(id, instance);
         placeGate(world, base, id);
@@ -207,12 +272,13 @@ public final class DungeonManager {
         label.setInvisible(true);
         label.setNoGravity(true);
         label.setCustomNameVisible(true);
-        label.setCustomName(Component.literal("Mina Abandonada · " + instance.difficulty)
+        label.setCustomName(Component.literal("Mina Abandonada · Dificultad 1")
                 .withStyle(ChatFormatting.GOLD));
         world.addFreshEntity(label);
         instance.labelUuid = label.getUUID();
-        if (random) world.players().forEach(p -> p.displayClientMessage(
-                Component.literal("Ha aparecido una entrada a la Mina Abandonada.").withStyle(ChatFormatting.GOLD), true));
+        if (notificationTarget != null) notificationTarget.displayClientMessage(
+                Component.literal("Ha aparecido una entrada a la Mina Abandonada a entre 50 y 500 bloques de ti.")
+                        .withStyle(ChatFormatting.GOLD), true);
         saveInstances(server);
         return true;
     }
@@ -249,7 +315,7 @@ public final class DungeonManager {
         if (ConfigManager.general().dungeonForceAdventureMode) forceAdventure(player);
         player.teleportTo(dungeon, instance.spawnPoint.getX() + 0.5, instance.spawnPoint.getY(),
                 instance.spawnPoint.getZ() + 0.5, Set.of(), player.getYRot(), player.getXRot());
-        player.displayClientMessage(Component.literal("Expedición: Mina Abandonada · dificultad propia de Minas")
+        player.displayClientMessage(Component.literal("Expedición: Mina Abandonada · dificultad 1 · sin modificadores.")
                 .withStyle(ChatFormatting.GOLD), true);
     }
 
@@ -1320,7 +1386,6 @@ public final class DungeonManager {
     private static String key(ServerLevel world, BlockPos pos) { return world.dimension().location() + "|" + pos.asLong(); }
 
     private static void saveInstances(MinecraftServer server) {
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) restorePlayerMode(player);
         try {
             if (persistencePath == null) persistencePath = server.getWorldPath(LevelResource.ROOT).resolve("mi_mod/dungeons.json");
             Files.createDirectories(persistencePath.getParent());
@@ -1328,6 +1393,7 @@ public final class DungeonManager {
             for (Instance i : INSTANCES.values()) {
                 SavedInstance s = new SavedInstance();
                 s.id=i.id.toString(); s.dimension=i.originDimension.location().toString();
+                s.owner = i.ownerUuid == null ? "" : i.ownerUuid.toString();
                 s.x=i.origin.getX(); s.y=i.origin.getY(); s.z=i.origin.getZ();
                 s.slotX=i.x; s.slotZ=i.z; s.name=i.name; s.difficulty=i.difficulty;
                 s.label=i.labelUuid == null ? "" : i.labelUuid.toString(); s.started=i.started;
@@ -1363,6 +1429,7 @@ public final class DungeonManager {
                 Instance i = new Instance(UUID.fromString(s.id), dimension, new BlockPos(s.x,s.y,s.z),
                         s.slotX,s.slotZ,s.name,s.difficulty);
                 if (s.label != null && !s.label.isBlank()) i.labelUuid=UUID.fromString(s.label);
+                if (s.owner != null && !s.owner.isBlank()) i.ownerUuid=UUID.fromString(s.owner);
                 if (s.hasSpawnPoint) i.spawnPoint = new BlockPos(s.spawnX, s.spawnY, s.spawnZ);
                 i.emptySinceGameTime=s.emptySinceGameTime;
                 i.createdAtGameTime=s.createdAtGameTime;
@@ -1399,7 +1466,7 @@ public final class DungeonManager {
     }
 
     private static final class SavedInstance {
-        String id, dimension, name, difficulty, label;
+        String id, dimension, name, difficulty, label, owner;
         int x,y,z,slotX,slotZ;
         int spawnX, spawnY, spawnZ;
         boolean hasSpawnPoint;
@@ -1438,6 +1505,7 @@ public final class DungeonManager {
         final List<ExitGate> exitGates = new ArrayList<>();
         BlockPos spawnPoint;
         UUID labelUuid;
+        UUID ownerUuid;
         boolean started;
         long createdAtGameTime = -1L;
         long emptySinceGameTime = -1L;
@@ -1448,12 +1516,44 @@ public final class DungeonManager {
     }
 
     public static int activeCount() { return INSTANCES.size(); }
-    public static double spawnChance() { return ConfigManager.general().dungeonRandomSpawnChancePercent; }
-    public static boolean adventureEnabled() { return ConfigManager.general().dungeonForceAdventureMode; }
-    public static void setSpawnChance(double value) {
-        ConfigManager.general().dungeonRandomSpawnChancePercent=Math.max(0,Math.min(100,value));
-        ConfigManager.saveGeneral();
+
+    public static double spawnChance() {
+        return spawnChance("mines");
     }
+
+    public static double spawnChance(String dungeonId) {
+        String key = dungeonId == null ? "" : dungeonId.toLowerCase(Locale.ROOT);
+        return ConfigManager.general().dungeonSpawnChancePercents.getOrDefault(key, 25.0);
+    }
+
+    public static boolean setSpawnChance(String dungeonId, double value) {
+        if (!isSupportedDungeon(dungeonId) || !Double.isFinite(value) || value < 0.0 || value > 100.0)
+            return false;
+        ConfigManager.general().dungeonSpawnChancePercents.put(
+                dungeonId.toLowerCase(Locale.ROOT), value);
+        ConfigManager.saveGeneral();
+        return true;
+    }
+
+    public static void setSpawnChance(double value) {
+        setSpawnChance("mines", value);
+    }
+
+    public static int spawnRateMinutes(String dungeonId) {
+        String key = dungeonId == null ? "" : dungeonId.toLowerCase(Locale.ROOT);
+        return Math.max(1, Math.min(1440,
+                ConfigManager.general().dungeonSpawnRatesMinutes.getOrDefault(key, 10)));
+    }
+
+    public static boolean setSpawnRateMinutes(String dungeonId, int minutes) {
+        if (!isSupportedDungeon(dungeonId) || minutes < 1 || minutes > 1440) return false;
+        ConfigManager.general().dungeonSpawnRatesMinutes.put(
+                dungeonId.toLowerCase(Locale.ROOT), minutes);
+        ConfigManager.saveGeneral();
+        return true;
+    }
+
+    public static boolean adventureEnabled() { return ConfigManager.general().dungeonForceAdventureMode; }
     public static void setMineDifficulty(double health,double damage,double speed,int mobCount) {
         var g=ConfigManager.general();
         g.dungeonMineHealthMultiplier=health; g.dungeonMineDamageMultiplier=damage;
