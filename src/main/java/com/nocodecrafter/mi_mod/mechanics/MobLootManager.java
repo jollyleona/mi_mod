@@ -13,6 +13,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
@@ -73,6 +76,42 @@ public final class MobLootManager {
             }
             return replacement.build();
         });
+    }
+
+    /**
+     * Applies the same editor-defined loot directly to dungeon deaths.
+     * Loot-table replacement is also registered globally, but dungeon deaths are
+     * intercepted before their vanilla loot table is evaluated so the mine-specific
+     * dungeon handler cannot leave the original drop behind.
+     *
+     * @return true when this mob has an explicit custom table (an empty table also counts).
+     */
+    public static boolean replaceCustomDungeonLoot(Mob mob) {
+        if (!(mob.level() instanceof ServerLevel level)) return false;
+        String mobId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        List<Entry> entries = CUSTOM.get(mobId);
+        if (entries == null) return false;
+
+        for (Entry entry : entries) {
+            if (entry == null || entry.item == null || entry.count <= 0
+                    || !Double.isFinite(entry.chance) || entry.chance <= 0.0) continue;
+            if (mob.getRandom().nextDouble() * 100.0 >= Math.min(100.0, entry.chance)) continue;
+            ResourceLocation itemId = ResourceLocation.tryParse(entry.item);
+            if (itemId == null) continue;
+            var item = BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
+            if (item == null) continue;
+
+            int remaining = Math.min(100, entry.count);
+            while (remaining > 0) {
+                int count = Math.min(remaining, Math.max(1, item.getDefaultMaxStackSize()));
+                ItemEntity drop = new ItemEntity(level, mob.getX(), mob.getY(), mob.getZ(),
+                        new ItemStack(item, count));
+                drop.setDefaultPickUpDelay();
+                level.addFreshEntity(drop);
+                remaining -= count;
+            }
+        }
+        return true;
     }
 
     private static String findMobForLootTable(ResourceKey<LootTable> key) {
