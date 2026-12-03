@@ -10,7 +10,9 @@
     "CreeperExplosionMixin",
     "FireBlockMixin",
     "NaturalSpawnerMixin",
-    "MobTargetSelectorAccessor"
+    "MobTargetSelectorAccessor",
+    "MobAggressionMixin",
+    "MobSpawnVariationMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -22,7 +22,15 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.GoalSelector;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.monster.Enemy;
+import com.nocodecrafter.mi_mod.mixin.MobTargetSelectorAccessor;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -40,6 +48,8 @@ public final class MobMechanics {
     private static final List<Mob> PENDING_EXTRAS = new ArrayList<>();
     private static int scheduleTickCounter;
     private static final Set<String> KNOWN_SCHEDULE_IDS = new HashSet<>();
+    private static final String VARIATION_TAG_PREFIX = "mi_mod_variation_";
+    private static final String PASSIVE_TAG = "mi_mod_aggression_passive";
 
     private MobMechanics() {}
 
@@ -71,6 +81,7 @@ public final class MobMechanics {
         }
         applyConfiguredAttributes(mob);
         applyConfiguredEffects(mob);
+        applyConfiguredAggression(mob);
         applyScheduledModifiers(mob, com.nocodecrafter.mi_mod.progression.ProgressionManager.currentDay(level.getServer()));
         if (!(mob instanceof Enemy) || mob.getTags().contains(TAG_SCALED)) return;
         String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
@@ -114,9 +125,97 @@ public final class MobMechanics {
     
     }
 
+    /** Stable per-instance config key: a named variant has its own overrides, otherwise use its base entity ID. */
+    public static String configurationId(Mob mob) {
+        if (mob != null) {
+            for (String tag : mob.getTags()) {
+                if (!tag.startsWith(VARIATION_TAG_PREFIX)) continue;
+                try {
+                    String id = new String(Base64.getUrlDecoder().decode(tag.substring(VARIATION_TAG_PREFIX.length())),
+                            StandardCharsets.UTF_8);
+                    if (id.startsWith(MiModMod.MOD_ID + ":variant_")) return id;
+                } catch (IllegalArgumentException ignored) {
+                    // Ignore malformed variation tags.
+                }
+            }
+            return BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        }
+        return "";
+    }
+
+    public static String variationTag(String variationId) {
+        String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                variationId.getBytes(StandardCharsets.UTF_8));
+        return VARIATION_TAG_PREFIX + encoded;
+    }
+
+    public static boolean isVariation(Mob mob) {
+        return mob != null && !configurationId(mob).equals(
+                BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString());
+    }
+
+    /** Called only by Mob.finalizeSpawn, so loading a saved chunk never rolls a new variant. */
+    public static void applySpawnVariation(Mob mob) {
+        if (mob == null || isVariation(mob)) return;
+        List<GeneralConfig.MobVariationEntry> variations = ConfigManager.general().mobVariations;
+        if (variations == null || variations.isEmpty()) return;
+        String baseId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        double totalChance = variations.stream()
+                .filter(entry -> entry != null && baseId.equals(entry.baseMob))
+                .mapToDouble(entry -> Math.max(0.0, Math.min(100.0, entry.chancePercent))).sum();
+        if (totalChance <= 0.0) return;
+        double roll = mob.getRandom().nextDouble() * 100.0;
+        double cumulative = 0.0;
+        for (GeneralConfig.MobVariationEntry entry : variations) {
+            if (entry == null || !baseId.equals(entry.baseMob) || entry.id == null || entry.id.isBlank()) continue;
+            cumulative += Math.max(0.0, Math.min(100.0, entry.chancePercent));
+            if (roll >= cumulative) continue;
+            mob.addTag(variationTag(entry.id));
+            if (entry.name != null && !entry.name.isBlank()) {
+                mob.setCustomName(Component.literal(entry.name));
+                mob.setCustomNameVisible(true);
+            }
+            return;
+        }
+    }
+
+    /** Apply neutral/aggressive/passive without replacing the mob's vanilla AI permanently. */
+    public static void applyConfiguredAggression(Mob mob) {
+        if (mob == null) return;
+        String id = configurationId(mob);
+        String aggression = ConfigManager.general().mobAggressionOverrides.getOrDefault(id, "neutral")
+                .toLowerCase(java.util.Locale.ROOT);
+        MobTargetSelectorAccessor access = (MobTargetSelectorAccessor) (Object) mob;
+        GoalSelector targets = access.mi_mod$getTargetSelector();
+        GoalSelector goals = access.mi_mod$getGoalSelector();
+        targets.removeAllGoals(goal -> goal instanceof ConfiguredNearestPlayerGoal);
+        goals.removeAllGoals(goal -> goal instanceof ConfiguredMeleeAttackGoal);
+        mob.removeTag(PASSIVE_TAG);
+        switch (aggression) {
+            case "passive" -> mob.addTag(PASSIVE_TAG);
+            case "aggressive" -> {
+                targets.addGoal(2, new ConfiguredNearestPlayerGoal(mob));
+                goals.addGoal(2, new ConfiguredMeleeAttackGoal(mob));
+            }
+            default -> { /* Neutral retains the entity's vanilla target and attack goals. */ }
+        }
+    }
+
+    public static boolean isPassive(Mob mob) {
+        return mob != null && mob.getTags().contains(PASSIVE_TAG);
+    }
+
+    private static final class ConfiguredMeleeAttackGoal extends MeleeAttackGoal {
+        private ConfiguredMeleeAttackGoal(Mob mob) { super(mob, 1.0, true); }
+    }
+
+    private static final class ConfiguredNearestPlayerGoal extends NearestAttackableTargetGoal<Player> {
+        private ConfiguredNearestPlayerGoal(Mob mob) { super(mob, Player.class, true); }
+    }
+
     /** Applies administrator-configured base values to a mob as it loads/spawns. */
     public static void applyConfiguredAttributes(Mob mob) {
-        String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        String entityId = configurationId(mob);
         var overrides = ConfigManager.general().mobAttributeOverrides.get(entityId);
         if (overrides == null || overrides.isEmpty()) return;
 
@@ -160,7 +259,7 @@ public final class MobMechanics {
             mob.removeTag(tag);
         }
 
-        String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+        String entityId = configurationId(mob);
         List<GeneralConfig.MobEffectOverride> configured = ConfigManager.general().mobEffectOverrides.get(entityId);
         if (configured == null) return;
         for (GeneralConfig.MobEffectOverride entry : configured) {
@@ -192,10 +291,11 @@ public final class MobMechanics {
             if (level.dimension().equals(DungeonManager.DUNGEONS)) continue;
             for (Entity entity : level.getAllEntities()) {
                 if (!(entity instanceof Mob mob)) continue;
-                String currentId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+                String currentId = configurationId(mob);
                 if (entityId != null && !entityId.equals(currentId)) continue;
                 applyConfiguredAttributes(mob);
                 applyConfiguredEffects(mob);
+                applyConfiguredAggression(mob);
                 if (mob instanceof Enemy && mob.getTags().contains(TAG_SCALED)
                         && !ConfigManager.general().excludedMobs.contains(currentId)) {
                     applyScaling(mob, activeLevel, false);
