@@ -10,6 +10,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import com.nocodecrafter.mi_mod.mixin.MobTargetSelectorAccessor;
 import net.minecraft.world.entity.player.Player;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -124,7 +125,8 @@ public final class DungeonMineMobManager {
         if (mob.getType() != EntityType.SPIDER && mob.getType() != EntityType.CAVE_SPIDER) return;
         if (!AGGRESSIVE_SPIDERS.add(mob)) return;
         // Priority 0 overrides the vanilla spider daylight check and acquires players at any light level.
-        mob.targetSelector.addGoal(0, new NearestAttackableTargetGoal<>(mob, Player.class, false));
+        ((MobTargetSelectorAccessor) (Object) mob).mi_mod$getTargetSelector()
+                .addGoal(0, new NearestAttackableTargetGoal<>(mob, Player.class, false));
     }
 
     private static double mineMovementSpeed(Mob mob) {
