@@ -847,11 +847,38 @@ public final class DungeonManager {
             };
             if (!(entity instanceof Mob mob)) continue;
             BlockPos center = spawnPoints.get(RANDOM.nextInt(spawnPoints.size()));
-            mob.moveTo(center.getX() + RANDOM.nextInt(9) - 4, 69,
-                    center.getZ() + RANDOM.nextInt(9) - 4, RANDOM.nextFloat() * 360, 0);
+            if (!moveMobToSafeRoomPosition(world, center, mob)) {
+                MiModMod.LOGGER.warn("[mi_mod] skipped spawning {} because no safe position was found in the room",
+                        BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()));
+                continue;
+            }
             DungeonMineMobManager.apply(mob);
             world.addFreshEntity(mob);
         }
+    }
+
+    /**
+     * Searches only the interior of the selected room and rejects blocked, wet, unsupported,
+     * or colliding positions. A mob is never inserted into the world unless its full bounding
+     * box fits in the room without intersecting blocks or other entities.
+     */
+    private static boolean moveMobToSafeRoomPosition(ServerLevel world, BlockPos center, Mob mob) {
+        for (int attempt = 0; attempt < 160; attempt++) {
+            int dx = RANDOM.nextInt(13) - 6;
+            int dz = RANDOM.nextInt(13) - 6;
+            int dy = RANDOM.nextInt(3) - 1;
+            BlockPos feet = center.offset(dx, dy, dz);
+            BlockPos floor = feet.below();
+
+            if (!world.getBlockState(floor).isSolid()) continue;
+            if (!world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()) continue;
+            if (!world.getBlockState(feet).getFluidState().isEmpty()) continue;
+
+            mob.moveTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5,
+                    RANDOM.nextFloat() * 360.0F, 0.0F);
+            if (world.noCollision(mob)) return true;
+        }
+        return false;
     }
 
     /** Version of the starter blueprints written into the mirror dimension. */
