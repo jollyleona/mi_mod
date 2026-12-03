@@ -535,7 +535,7 @@ public final class DifficultyCommand {
         return ResourceLocation.tryParse(aliased == null ? token : aliased);
     }
 
-    /** Returns only the attributes actually present on this mob, with short aliases first. */
+    /** Only short aliases are shown in autocomplete; full registry IDs remain valid when typed manually. */
     private static Map<String, ResourceLocation> mobAttributeOptions(net.minecraft.world.entity.Mob mob) {
         Map<String, ResourceLocation> options = new java.util.LinkedHashMap<>();
         java.util.Set<ResourceLocation> included = new java.util.LinkedHashSet<>();
@@ -544,13 +544,6 @@ public final class DifficultyCommand {
             var holder = id == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(id).orElse(null);
             if (holder != null && mob.getAttribute(holder) != null && included.add(id))
                 options.put(alias.getKey(), id);
-        }
-        List<ResourceLocation> registryIds = new java.util.ArrayList<>(BuiltInRegistries.ATTRIBUTE.keySet());
-        registryIds.sort(java.util.Comparator.comparing(ResourceLocation::toString));
-        for (ResourceLocation id : registryIds) {
-            var holder = BuiltInRegistries.ATTRIBUTE.getHolder(id).orElse(null);
-            if (holder != null && mob.getAttribute(holder) != null && included.add(id))
-                options.put(id.toString(), id);
         }
         return options;
     }
