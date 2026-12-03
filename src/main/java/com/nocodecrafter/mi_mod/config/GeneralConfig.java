@@ -42,6 +42,12 @@ public class GeneralConfig {
     public double dungeonMineDamageMultiplier = 1.0;
     public double dungeonMineSpeedMultiplier = 1.0;
     public int dungeonMineMobCount = 1;
+    /** Per-dungeon generated room count range (inclusive). */
+    public Map<String, Integer> dungeonRoomCountMin = new LinkedHashMap<>(Map.of("mines", 12));
+    public Map<String, Integer> dungeonRoomCountMax = new LinkedHashMap<>(Map.of("mines", 20));
+    /** Per-dungeon open corridor length range between room walls (inclusive). */
+    public Map<String, Integer> dungeonCorridorLengthMin = new LinkedHashMap<>(Map.of("mines", 3));
+    public Map<String, Integer> dungeonCorridorLengthMax = new LinkedHashMap<>(Map.of("mines", 7));
     /** Weighted room-template pools, keyed by dungeon id (e.g. "mines"). */
     public java.util.Map<String, List<DungeonRoomPoolEntry>> dungeonRoomPools = new java.util.LinkedHashMap<>();
     /** Independent per-item chance tables for mine barrels and chests. */

@@ -186,8 +186,60 @@ public final class DungeonCommand {
                 }))
                 .then(roomPool);
 
+        var rooms = Commands.literal("rooms")
+                .executes(ctx -> {
+                    String dungeonName = StringArgumentType.getString(ctx, "dungeon");
+                    ctx.getSource().sendSuccess(() -> Component.literal(
+                            DungeonManager.roomGenerationSettings(dungeonName) + "\n"
+                                    + DungeonManager.roomPoolList()).withStyle(ChatFormatting.AQUA), false);
+                    return 1;
+                })
+                .then(Commands.argument("min", IntegerArgumentType.integer(3, 20))
+                        .then(Commands.argument("max", IntegerArgumentType.integer(3, 20))
+                                .executes(ctx -> {
+                                    String dungeonName = StringArgumentType.getString(ctx, "dungeon");
+                                    int min = IntegerArgumentType.getInteger(ctx, "min");
+                                    int max = IntegerArgumentType.getInteger(ctx, "max");
+                                    if (!DungeonManager.setRoomCountRange(dungeonName, min, max)) {
+                                        ctx.getSource().sendFailure(Component.literal(
+                                                "Rango inválido: mínimo 3, máximo 20 y min no puede superar max."));
+                                        return 0;
+                                    }
+                                    ctx.getSource().sendSuccess(() -> Component.literal(
+                                            "Número de salas de " + dungeonName + ": " + min + "–" + max + ".")
+                                            .withStyle(ChatFormatting.GREEN), true);
+                                    return 1;
+                                })));
+
+        var corridor = Commands.literal("corridor")
+                .executes(ctx -> {
+                    String dungeonName = StringArgumentType.getString(ctx, "dungeon");
+                    ctx.getSource().sendSuccess(() -> Component.literal(
+                            DungeonManager.corridorGenerationSettings(dungeonName))
+                            .withStyle(ChatFormatting.AQUA), false);
+                    return 1;
+                })
+                .then(Commands.argument("min", IntegerArgumentType.integer(2, 16))
+                        .then(Commands.argument("max", IntegerArgumentType.integer(2, 16))
+                                .executes(ctx -> {
+                                    String dungeonName = StringArgumentType.getString(ctx, "dungeon");
+                                    int min = IntegerArgumentType.getInteger(ctx, "min");
+                                    int max = IntegerArgumentType.getInteger(ctx, "max");
+                                    if (!DungeonManager.setCorridorLengthRange(dungeonName, min, max)) {
+                                        ctx.getSource().sendFailure(Component.literal(
+                                                "Rango inválido: entre 2 y 16 bloques y min no puede superar max."));
+                                        return 0;
+                                    }
+                                    ctx.getSource().sendSuccess(() -> Component.literal(
+                                            "Longitud de pasillos de " + dungeonName + ": " + min + "–" + max + " bloques.")
+                                            .withStyle(ChatFormatting.GREEN), true);
+                                    return 1;
+                                })));
+
         var dungeonId = Commands.argument("dungeon", StringArgumentType.word())
                 .suggests((ctx, builder) -> suggestDungeonIds(builder.getRemainingLowerCase(), builder))
+                .then(rooms)
+                .then(corridor)
                 .then(chance)
                 .then(spawnrate)
                 .then(open)
