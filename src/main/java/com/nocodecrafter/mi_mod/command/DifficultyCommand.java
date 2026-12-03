@@ -6,7 +6,6 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
@@ -16,9 +15,7 @@ import com.nocodecrafter.mi_mod.config.LevelConfig;
 import com.nocodecrafter.mi_mod.config.SpecialCreatureConfig;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import com.nocodecrafter.mi_mod.mechanics.MobLootManager;
-import com.nocodecrafter.mi_mod.mechanics.CreeperSettingsManager;
 import com.nocodecrafter.mi_mod.MiModMod;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.phys.Vec3;
 import com.nocodecrafter.mi_mod.mechanics.PlayerMechanics;
@@ -157,13 +154,10 @@ public final class DifficultyCommand {
     }
 
     private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> meteoriteCommand() {
-        return Commands.literal("meteorite")
-                .executes(ctx -> summonMeteorite(ctx, 4.0F))
-                .then(Commands.argument("power", FloatArgumentType.floatArg(1.0F, 12.0F))
-                        .executes(ctx -> summonMeteorite(ctx, FloatArgumentType.getFloat(ctx, "power"))));
+        return Commands.literal("meteorite").executes(DifficultyCommand::summonMeteorite);
     }
 
-    private static int summonMeteorite(CommandContext<CommandSourceStack> ctx, float power) {
+    private static int summonMeteorite(CommandContext<CommandSourceStack> ctx) {
         ServerPlayer player = ctx.getSource().getPlayer();
         if (player == null) {
             ctx.getSource().sendFailure(Component.literal("Ejecuta este comando desde un jugador."));
@@ -192,12 +186,8 @@ public final class DifficultyCommand {
             ctx.getSource().sendFailure(Component.literal("No se pudo crear el meteorito."));
             return 0;
         }
-        CompoundTag data = new CompoundTag();
-        data.putFloat("mi_mod_meteorite_power", Math.max(1.0F, Math.min(12.0F, power)));
-        falling.blockData = data;
         falling.setDeltaMovement(0.0, -0.15, 0.0);
-        ok(ctx, "Meteorite Block convocado · potencia " + power
-                + ". La explosión destruye bloques según las reglas de TNT del mundo.");
+        ok(ctx, "Meteorite Block convocado. Al aterrizar genera un efecto visual de impacto sin daño ni destrucción.");
         return 1;
     }
 
@@ -283,11 +273,6 @@ public final class DifficultyCommand {
                                                 })
                                                 .then(Commands.argument("percent", DoubleArgumentType.doubleArg(0.0, 100.0))
                                                         .executes(DifficultyCommand::setMobLootChance)))))
-                        .then(Commands.literal("explosion")
-                                .executes(DifficultyCommand::showCreeperExplosion)
-                                .then(Commands.argument("fuse", IntegerArgumentType.integer(1, 120))
-                                        .then(Commands.argument("radius", IntegerArgumentType.integer(1, 16))
-                                                .executes(DifficultyCommand::setCreeperExplosion))))
                         .then(Commands.literal("edit")
                                 .then(Commands.argument("changes", StringArgumentType.greedyString())
                                         .suggests((ctx, builder) -> {
@@ -312,27 +297,9 @@ public final class DifficultyCommand {
                                                     if (attribute != null)
                                                         tokenBuilder.suggest(candidate, Component.translatable(attribute.getDescriptionId()));
                                                 }
-                                                if (mobId.equals("minecraft:creeper")) {
-                                                    for (String special : List.of("fuse", "explosion_radius"))
-                                                        if (special.startsWith(attributePrefix))
-                                                            tokenBuilder.suggest(special, Component.literal("Ajuste especial del creeper"));
-                                                }
                                             } else if (sample != null && mobId != null && completed % 2 == 1
                                                     && completed > 0) {
                                                 String attributeToken = entered.get(completed - 1);
-                                                if (mobId.equals("minecraft:creeper")
-                                                        && (attributeToken.equalsIgnoreCase("fuse") || attributeToken.equalsIgnoreCase("fuse_ticks"))) {
-                                                    String suggestion = Integer.toString(ConfigManager.general().creeperFuseTicks);
-                                                    if (trailingSpace || suggestion.startsWith(entered.get(entered.size() - 1)))
-                                                        tokenBuilder.suggest(suggestion, Component.literal("Mecha actual (ticks)"));
-                                                } else if (mobId.equals("minecraft:creeper")
-                                                        && (attributeToken.equalsIgnoreCase("explosion_radius")
-                                                            || attributeToken.equalsIgnoreCase("explosion")
-                                                            || attributeToken.equalsIgnoreCase("blast_radius"))) {
-                                                    String suggestion = Integer.toString(ConfigManager.general().creeperExplosionRadius);
-                                                    if (trailingSpace || suggestion.startsWith(entered.get(entered.size() - 1)))
-                                                        tokenBuilder.suggest(suggestion, Component.literal("Radio actual"));
-                                                }
                                                 ResourceLocation attributeId = resolveMobAttribute(attributeToken);
                                                 var holder = attributeId == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(attributeId).orElse(null);
                                                 var instance = holder == null ? null : sample.getAttribute(holder);
@@ -417,30 +384,6 @@ public final class DifficultyCommand {
         ConfigManager.saveGeneral();
         ok(ctx, blocked ? canonical + " bloqueado para nuevos spawns naturales."
                 : canonical + " permitido para nuevos spawns naturales.");
-        return 1;
-    }
-
-    private static int showCreeperExplosion(CommandContext<CommandSourceStack> ctx) {
-        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
-        if (!"minecraft:creeper".equals(id)) {
-            ctx.getSource().sendFailure(Component.literal("Solo puedes cambiar la explosión de minecraft:creeper."));
-            return 0;
-        }
-        ok(ctx, CreeperSettingsManager.describe());
-        return 1;
-    }
-
-    private static int setCreeperExplosion(CommandContext<CommandSourceStack> ctx) {
-        String id = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
-        if (!"minecraft:creeper".equals(id)) {
-            ctx.getSource().sendFailure(Component.literal("Solo puedes cambiar la explosión de minecraft:creeper."));
-            return 0;
-        }
-        int fuse = IntegerArgumentType.getInteger(ctx, "fuse");
-        int radius = IntegerArgumentType.getInteger(ctx, "radius");
-        CreeperSettingsManager.configure(fuse, radius);
-        int updated = CreeperSettingsManager.applyToLoaded(ctx.getSource().getServer());
-        ok(ctx, "Creeper: mecha " + fuse + " ticks, radio " + radius + ". Actualizados: " + updated + ".");
         return 1;
     }
 
@@ -566,47 +509,21 @@ public final class DifficultyCommand {
         }
         List<String> tokens = commandTokens(StringArgumentType.getString(ctx, "changes"));
         java.util.Set<ResourceLocation> supported = supportedMobAttributes(mob);
-        boolean creeper = mob.getType() == EntityType.CREEPER;
         if (tokens.isEmpty() || tokens.size() % 2 != 0) {
             ctx.getSource().sendFailure(Component.literal(
                     "Formato: atributo valor [atributo valor ...]. Usa health, speed, detection, gravity, scale..."));
             return 0;
         }
-        if (tokens.size() / 2 > supported.size() + (creeper ? 2 : 0)) {
+        if (tokens.size() / 2 > supported.size()) {
             ctx.getSource().sendFailure(Component.literal("Has indicado más atributos de los admitidos por " + id + "."));
             return 0;
         }
 
         Map<String, Double> validated = new java.util.LinkedHashMap<>();
         java.util.Set<ResourceLocation> seen = new java.util.HashSet<>();
-        boolean seenFuse = false, seenRadius = false;
-        int fuse = ConfigManager.general().creeperFuseTicks;
-        int radius = ConfigManager.general().creeperExplosionRadius;
         try {
             for (int i = 0; i < tokens.size(); i += 2) {
                 String token = tokens.get(i).toLowerCase(Locale.ROOT);
-                double value = Double.parseDouble(tokens.get(i + 1));
-                if (!Double.isFinite(value)) throw new NumberFormatException();
-
-                if (creeper && (token.equals("fuse") || token.equals("fuse_ticks"))) {
-                    if (seenFuse || value != Math.rint(value) || value < 1 || value > 120) {
-                        ctx.getSource().sendFailure(Component.literal("fuse debe ser un entero de 1 a 120 y no repetirse."));
-                        return 0;
-                    }
-                    seenFuse = true;
-                    fuse = (int) value;
-                    continue;
-                }
-                if (creeper && (token.equals("explosion_radius") || token.equals("explosion") || token.equals("blast_radius"))) {
-                    if (seenRadius || value != Math.rint(value) || value < 1 || value > 16) {
-                        ctx.getSource().sendFailure(Component.literal("explosion_radius debe ser un entero de 1 a 16 y no repetirse."));
-                        return 0;
-                    }
-                    seenRadius = true;
-                    radius = (int) value;
-                    continue;
-                }
-
                 ResourceLocation attributeId = resolveMobAttribute(token);
                 if (attributeId == null || !supported.contains(attributeId)) {
                     ctx.getSource().sendFailure(Component.literal("Atributo no compatible con " + id + ": " + token + "."));
@@ -616,6 +533,8 @@ public final class DifficultyCommand {
                     ctx.getSource().sendFailure(Component.literal("No repitas el mismo atributo: " + token + "."));
                     return 0;
                 }
+                double value = Double.parseDouble(tokens.get(i + 1));
+                if (!Double.isFinite(value)) throw new NumberFormatException();
                 validated.put(attributeId.toString(), value);
             }
         } catch (NumberFormatException ex) {
@@ -628,15 +547,9 @@ public final class DifficultyCommand {
                 .putAll(validated);
         ConfigManager.saveGeneral();
         int updated = MobMechanics.reloadConfiguredAttributes(ctx.getSource().getServer(), id);
-        int creepersUpdated = 0;
-        if (creeper && (seenFuse || seenRadius)) {
-            CreeperSettingsManager.configure(fuse, radius);
-            creepersUpdated = CreeperSettingsManager.applyToLoaded(ctx.getSource().getServer());
-        }
-        ok(ctx, "Actualizados " + validated.size() + " atributos de " + id
-                + (seenFuse || seenRadius ? "; mecha " + fuse + " ticks; radio " + radius : "")
-                + ". Mobs recargados: " + Math.max(updated, creepersUpdated) + ".");
-        return validated.size() + (seenFuse ? 1 : 0) + (seenRadius ? 1 : 0);
+        ok(ctx, "Actualizados " + validated.size() + "/" + supported.size()
+                + " atributos compatibles de " + id + ". Mobs recargados: " + updated + ".");
+        return validated.size();
     }
 
     private static int setMobLootChance(CommandContext<CommandSourceStack> ctx)

@@ -64,7 +64,7 @@ public class MiModMod implements ModInitializer {
     public static final Block DUNGEON_FRAME_COPPER = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame_copper"),
             new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
     public static final Block METEORITE_BLOCK = Registry.register(BuiltInRegistries.BLOCK, id("meteorite_block"),
-            new MeteoriteBlock(BlockBehaviour.Properties.of().strength(3.0F, 3600000.0F).requiresCorrectToolForDrops()));
+            new MeteoriteBlock(BlockBehaviour.Properties.of().strength(3.0F, 6.0F).requiresCorrectToolForDrops()));
     public static final Item METEORITE_BLOCK_ITEM = Registry.register(BuiltInRegistries.ITEM, id("meteorite_block"),
             new BlockItem(METEORITE_BLOCK, new Item.Properties()));
     public static final DungeonGateBlock DUNGEON_GATE = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_gate"),

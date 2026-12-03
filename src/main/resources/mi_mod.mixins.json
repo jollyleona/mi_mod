@@ -8,7 +8,6 @@
     "BlockItemPlacementMixin",
     "ExplosionMixin",
     "FireBlockMixin",
-    "CreeperAccessor",
     "NaturalSpawnerMixin"
   ],
   "injectors": {

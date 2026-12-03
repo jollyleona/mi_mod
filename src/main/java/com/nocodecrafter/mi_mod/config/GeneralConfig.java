@@ -44,9 +44,6 @@ public class GeneralConfig {
     public int dungeonMineMobCount = 1;
     /** Relative chance multiplier for Mine enemy drops: 0.8 turns 50% into 40%. */
     public double dungeonMineDropChanceMultiplier = 0.8;
-    /** Vanilla creeper fuse duration in ticks and explosion radius. */
-    public int creeperFuseTicks = 30;
-    public int creeperExplosionRadius = 3;
     /** Per-dungeon generated room count range (inclusive). */
     public Map<String, Integer> dungeonRoomCountMin = new LinkedHashMap<>(Map.of("mines", 12));
     public Map<String, Integer> dungeonRoomCountMax = new LinkedHashMap<>(Map.of("mines", 20));
