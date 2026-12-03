@@ -175,8 +175,19 @@ public final class DifficultyCommand {
                                 .then(Commands.literal("reset").executes(DifficultyCommand::resetMobLoot))
                                 .then(Commands.literal("chance")
                                         .then(Commands.argument("item", StringArgumentType.word())
-                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                                        BuiltInRegistries.ITEM.keySet().stream().map(ResourceLocation::toString), builder))
+                                                .suggests((ctx, builder) -> {
+                                                    String prefix = builder.getRemainingLowerCase();
+                                                    List<ResourceLocation> itemIds = new java.util.ArrayList<>(BuiltInRegistries.ITEM.keySet());
+                                                    itemIds.sort(java.util.Comparator.comparing(ResourceLocation::toString));
+                                                    for (ResourceLocation itemId : itemIds) {
+                                                        String insertion = prefix.contains(":") ? itemId.toString()
+                                                                : (itemId.getNamespace().equals("minecraft")
+                                                                    ? itemId.getPath() : itemId.toString());
+                                                        if (insertion.toLowerCase(Locale.ROOT).startsWith(prefix))
+                                                            builder.suggest(insertion);
+                                                    }
+                                                    return builder.buildFuture();
+                                                })
                                                 .then(Commands.argument("percent", DoubleArgumentType.doubleArg(0.0, 100.0))
                                                         .executes(DifficultyCommand::setMobLootChance)))))
                         .then(Commands.literal("edit")
@@ -187,6 +198,10 @@ public final class DifficultyCommand {
                                             boolean trailingSpace = remaining.isEmpty() || Character.isWhitespace(remaining.charAt(remaining.length() - 1));
                                             int completed = entered.size() - (trailingSpace ? 0 : 1);
                                             if (completed < 0) completed = 0;
+                                            String activeToken = trailingSpace || entered.isEmpty()
+                                                    ? "" : entered.get(entered.size() - 1);
+                                            int activeOffset = builder.getStart() + remaining.length() - activeToken.length();
+                                            var tokenBuilder = builder.createOffset(activeOffset);
                                             String mobId = normalizeEntityId(StringArgumentType.getString(ctx, "mob"));
                                             net.minecraft.world.entity.Mob sample = mobId == null ? null : createMob(ctx, mobId);
                                             if (sample != null && mobId != null && completed % 2 == 0) {
@@ -197,7 +212,7 @@ public final class DifficultyCommand {
                                                     if (!candidate.toLowerCase(Locale.ROOT).startsWith(attributePrefix)) continue;
                                                     var attribute = BuiltInRegistries.ATTRIBUTE.getOptional(option.getValue()).orElse(null);
                                                     if (attribute != null)
-                                                        builder.suggest(candidate, Component.translatable(attribute.getDescriptionId()));
+                                                        tokenBuilder.suggest(candidate, Component.translatable(attribute.getDescriptionId()));
                                                 }
                                             } else if (sample != null && mobId != null && completed % 2 == 1
                                                     && completed > 0) {
@@ -214,14 +229,14 @@ public final class DifficultyCommand {
                                                             .getOrDefault(attributeId.toString(), defaultValue);
                                                     String defaultSuggestion = formatNumber(defaultValue);
                                                     if (defaultSuggestion.startsWith(valuePrefix))
-                                                        builder.suggest(defaultSuggestion, Component.literal("Valor base"));
+                                                        tokenBuilder.suggest(defaultSuggestion, Component.literal("Valor base"));
                                                     String currentSuggestion = formatNumber(currentValue);
                                                     if (Double.compare(currentValue, defaultValue) != 0
                                                             && currentSuggestion.startsWith(valuePrefix))
-                                                        builder.suggest(currentSuggestion, Component.literal("Valor actual"));
+                                                        tokenBuilder.suggest(currentSuggestion, Component.literal("Valor actual"));
                                                 }
                                             }
-                                            return builder.buildFuture();
+                                            return tokenBuilder.buildFuture();
                                         })
                                         .executes(DifficultyCommand::editMobAttributes)))
                         .then(Commands.literal("effect")

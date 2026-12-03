@@ -119,6 +119,9 @@ public final class MobMechanics {
         String entityId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
         var overrides = ConfigManager.general().mobAttributeOverrides.get(entityId);
         if (overrides == null || overrides.isEmpty()) return;
+
+        double oldMaxHealth = mob.getMaxHealth();
+        float oldHealth = mob.getHealth();
         for (var entry : overrides.entrySet()) {
             ResourceLocation attributeId = ResourceLocation.tryParse(entry.getKey());
             if (attributeId == null || entry.getValue() == null) continue;
@@ -126,6 +129,14 @@ public final class MobMechanics {
                 AttributeInstance instance = mob.getAttribute(holder);
                 if (instance != null) instance.setBaseValue(entry.getValue());
             });
+        }
+
+        // Minecraft does not refill current health after MAX_HEALTH changes.
+        // Preserve the health fraction; newly created (100%) mobs start at the new maximum.
+        double newMaxHealth = mob.getMaxHealth();
+        if (oldMaxHealth > 0.0 && Math.abs(newMaxHealth - oldMaxHealth) > 1.0E-4) {
+            double ratio = Math.max(0.0, Math.min(1.0, oldHealth / oldMaxHealth));
+            mob.setHealth((float) Math.min(newMaxHealth, newMaxHealth * ratio));
         }
     }
 

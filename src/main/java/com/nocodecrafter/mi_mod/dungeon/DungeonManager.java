@@ -263,13 +263,13 @@ public final class DungeonManager {
     }
 
     private static boolean hasGateSpace(ServerLevel world, BlockPos base) {
-        // Four solid floor blocks support the arch; all of its 4x4 outline must be clear.
-        for (int dx = -1; dx <= 2; dx++) {
+        // Six solid floor blocks support a 6×5×3 volumetric mine entrance.
+        for (int dx = -2; dx <= 3; dx++)
             if (!world.getBlockState(base.offset(dx, -1, 0)).isSolid()) return false;
-            for (int dy = 0; dy <= 3; dy++) {
-                if (!world.getBlockState(base.offset(dx, dy, 0)).canBeReplaced()) return false;
-            }
-        }
+        for (int dx = -2; dx <= 3; dx++)
+            for (int dy = 0; dy <= 4; dy++)
+                for (int dz = -1; dz <= 1; dz++)
+                    if (!world.getBlockState(base.offset(dx, dy, dz)).canBeReplaced()) return false;
         return true;
     }
 
@@ -321,16 +321,24 @@ public final class DungeonManager {
 
     /** Distinctive abandoned-mine arch around the glowing entrance. */
     private static void placeGateFrame(ServerLevel world, BlockPos base) {
-        for (int dy = 0; dy < 3; dy++) {
-            Block frame = dy == 2 ? MiModMod.DUNGEON_FRAME_CAP : MiModMod.DUNGEON_FRAME;
-            world.setBlock(base.offset(-1, dy, 0), frame.defaultBlockState(), 3);
-            world.setBlock(base.offset(2, dy, 0), frame.defaultBlockState(), 3);
+        // Three-block-deep stone pillars and lintel create a real 3D mine entrance.
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dy = 0; dy <= 3; dy++) {
+                for (int dx : new int[]{-2, -1, 2, 3}) {
+                    Block frame = (dy == 3 || dx == -2 || dx == 3)
+                            ? MiModMod.DUNGEON_FRAME_CAP : MiModMod.DUNGEON_FRAME;
+                    world.setBlock(base.offset(dx, dy, dz), frame.defaultBlockState(), 3);
+                }
+            }
+            for (int dx = -2; dx <= 3; dx++)
+                world.setBlock(base.offset(dx, 3, dz), MiModMod.DUNGEON_FRAME_CAP.defaultBlockState(), 3);
+            for (int dx : new int[]{-1, 2})
+                world.setBlock(base.offset(dx, 0, dz), MiModMod.DUNGEON_FRAME_GOLD.defaultBlockState(), 3);
+            for (int dx = 0; dx <= 1; dx++)
+                world.setBlock(base.offset(dx, 4, dz), MiModMod.DUNGEON_FRAME_GOLD.defaultBlockState(), 3);
         }
-        for (int dx = -1; dx <= 2; dx++) {
-            Block frame = (dx == -1 || dx == 2)
-                    ? MiModMod.DUNGEON_FRAME_CAP : MiModMod.DUNGEON_FRAME;
-            world.setBlock(base.offset(dx, 3, 0), frame.defaultBlockState(), 3);
-        }
+        world.setBlock(base.offset(-1, 4, 0), MiModMod.DUNGEON_FRAME_GOLD.defaultBlockState(), 3);
+        world.setBlock(base.offset(2, 4, 0), MiModMod.DUNGEON_FRAME_GOLD.defaultBlockState(), 3);
     }
 
     public static void onGateTouched(Level level, BlockPos pos, Entity entity) {
@@ -1665,17 +1673,16 @@ public final class DungeonManager {
                 origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
                 GATE_LINKS.remove(key(origin, p));
             }
-            for (int dy = 0; dy < 3; dy++) for (int dx : new int[]{-1, 2}) {
-                BlockPos p = in.origin.offset(dx, dy, 0);
-                if (origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME)
-                        || origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME_CAP))
-                    origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
-            }
-            for (int dx = -1; dx <= 2; dx++) {
-                BlockPos p = in.origin.offset(dx, 3, 0);
-                if (origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME)
-                        || origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME_CAP))
-                    origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+            for (int dx = -2; dx <= 3; dx++) {
+                for (int dy = 0; dy <= 4; dy++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        BlockPos p = in.origin.offset(dx, dy, dz);
+                        if (origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME)
+                                || origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME_CAP)
+                                || origin.getBlockState(p).is(MiModMod.DUNGEON_FRAME_GOLD))
+                            origin.setBlock(p, Blocks.AIR.defaultBlockState(), 3);
+                    }
+                }
             }
             if (in.labelUuid != null) {
                 Entity label = origin.getEntity(in.labelUuid);

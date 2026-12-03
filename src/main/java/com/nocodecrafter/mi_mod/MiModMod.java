@@ -56,6 +56,8 @@ public class MiModMod implements ModInitializer {
             new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
     public static final Block DUNGEON_FRAME_CAP = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame_cap"),
             new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
+    public static final Block DUNGEON_FRAME_GOLD = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_frame_gold"),
+            new Block(BlockBehaviour.Properties.of().strength(-1.0F).requiresCorrectToolForDrops()));
     public static final DungeonGateBlock DUNGEON_GATE = Registry.register(BuiltInRegistries.BLOCK, id("dungeon_gate"),
             new DungeonGateBlock(BlockBehaviour.Properties.of().strength(-1.0F).noCollission().noOcclusion().lightLevel(state -> 12)));
     /** Creative-only marker used in mirror mine templates; converted when rooms are copied. */
