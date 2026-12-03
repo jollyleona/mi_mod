@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.nocodecrafter.mi_mod.MiModMod;
+import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
 import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -87,11 +88,19 @@ public final class MobLootManager {
      * @return true when this mob has an explicit custom table (an empty table also counts).
      */
     public static boolean replaceCustomDungeonLoot(Mob mob) {
+        return replaceCustomMobLoot(mob, BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString());
+    }
+
+    /** Variation loot is independent from the base mob's table. */
+    public static boolean replaceCustomVariationLoot(Mob mob) {
+        if (!MobMechanics.isVariation(mob)) return false;
+        return replaceCustomMobLoot(mob, MobMechanics.configurationId(mob));
+    }
+
+    private static boolean replaceCustomMobLoot(Mob mob, String mobId) {
         if (!(mob.level() instanceof ServerLevel level)) return false;
-        String mobId = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
         List<Entry> entries = CUSTOM.get(mobId);
         if (entries == null) return false;
-
         for (Entry entry : entries) {
             if (entry == null || entry.item == null || entry.count <= 0
                     || !Double.isFinite(entry.chance) || entry.chance <= 0.0) continue;
@@ -100,7 +109,6 @@ public final class MobLootManager {
             if (itemId == null) continue;
             var item = BuiltInRegistries.ITEM.getOptional(itemId).orElse(null);
             if (item == null) continue;
-
             int remaining = Math.min(100, entry.count);
             while (remaining > 0) {
                 int count = Math.min(remaining, Math.max(1, item.getDefaultMaxStackSize()));
