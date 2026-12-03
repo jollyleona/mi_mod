@@ -34,6 +34,8 @@ public class GeneralConfig {
     public double dungeonMineDamageMultiplier = 1.0;
     public double dungeonMineSpeedMultiplier = 1.0;
     public int dungeonMineMobCount = 1;
+    /** Weighted room-template pools, keyed by dungeon id (e.g. "mines"). */
+    public java.util.Map<String, List<DungeonRoomPoolEntry>> dungeonRoomPools = new java.util.LinkedHashMap<>();
     /** Independent per-item chance tables for mine barrels and chests. */
     public List<DungeonLootEntry> dungeonMineBarrelLoot = new ArrayList<>(List.of(
             new DungeonLootEntry("minecraft:baked_potato", 2, 8, 40.0),
@@ -100,6 +102,27 @@ public class GeneralConfig {
         public OreConversionEntry(String block, double chancePercent) {
             this.block = block;
             this.chancePercent = chancePercent;
+        }
+    }
+
+    /** One editable room template inside a dungeon's weighted generation pool. */
+    public static class DungeonRoomPoolEntry {
+        public String id = "";
+        public String displayName = "";
+        /** enemy, crossroads, corridor, parkour, ore or custom. */
+        public String category = "custom";
+        public int minX, minY, minZ, maxX, maxY, maxZ;
+        /** Relative selection weight; zero disables this template. */
+        public double weight = 1.0;
+
+        public DungeonRoomPoolEntry() {}
+        public DungeonRoomPoolEntry(String id, String displayName, String category,
+                                    int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                                    double weight) {
+            this.id=id; this.displayName=displayName; this.category=category;
+            this.minX=minX; this.minY=minY; this.minZ=minZ;
+            this.maxX=maxX; this.maxY=maxY; this.maxZ=maxZ;
+            this.weight=weight;
         }
     }
 

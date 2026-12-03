@@ -4,10 +4,16 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+
+import java.util.List;
+import java.util.Locale;
 
 public final class DungeonCommand {
     private DungeonCommand() {}
@@ -54,28 +60,113 @@ public final class DungeonCommand {
         var minesDifficulty = Commands.literal("mines").then(health);
         var difficulty = Commands.literal("difficulty").then(minesDifficulty);
 
-        var mirror = Commands.literal("mirror")
-                .then(Commands.literal("mines").executes(ctx -> {
-                    if (!ctx.getSource().isPlayer()) return 0;
-                    DungeonManager.teleportToMirror(ctx.getSource().getPlayerOrException());
-                    return 1;
-                }))
-                .then(Commands.literal("exit").executes(ctx -> {
-                    if (!ctx.getSource().isPlayer()) return 0;
-                    DungeonManager.leaveMirror(ctx.getSource().getPlayerOrException());
-                    return 1;
-                }));
-
-        var room = Commands.literal("room")
-                .then(Commands.literal("list").executes(ctx -> {
-                    ctx.getSource().sendSuccess(() -> Component.literal(DungeonManager.roomList())
+        var roomPool = Commands.literal("room")
+                .executes(ctx -> {
+                    ctx.getSource().sendSuccess(() -> Component.literal(DungeonManager.roomPoolList())
                             .withStyle(ChatFormatting.YELLOW), false);
                     return 1;
-                }));
+                })
+                .then(Commands.literal("add").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    String result = DungeonManager.addCurrentMirrorRoom(player);
+                    boolean ok = result.startsWith("OK:");
+                    ctx.getSource().sendSuccess(() -> Component.literal(result.substring(result.indexOf(':') + 1).trim())
+                            .withStyle(ok ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+                    return ok ? 1 : 0;
+                }))
+                .then(Commands.literal("remove").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    String result = DungeonManager.removeCurrentMirrorRoom(player);
+                    boolean ok = result.startsWith("OK:");
+                    ctx.getSource().sendSuccess(() -> Component.literal(result.substring(result.indexOf(':') + 1).trim())
+                            .withStyle(ok ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+                    return ok ? 1 : 0;
+                }))
+                .then(Commands.argument("room", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            String prefix = builder.getRemainingLowerCase();
+                            List<String> matches = DungeonManager.roomPoolIds().stream()
+                                    .map(id -> id.toLowerCase(Locale.ROOT))
+                                    .filter(id -> id.startsWith(prefix))
+                                    .sorted().toList();
+                            return SharedSuggestionProvider.suggest(matches, builder);
+                        })
+                        .then(Commands.literal("edit")
+                                .then(Commands.argument("weight", DoubleArgumentType.doubleArg(0, 1000))
+                                        .executes(ctx -> {
+                                            String roomId = StringArgumentType.getString(ctx, "room");
+                                            double weight = DoubleArgumentType.getDouble(ctx, "weight");
+                                            boolean updated = DungeonManager.setRoomWeight(roomId, weight);
+                                            if (updated) {
+                                                ctx.getSource().sendSuccess(() -> Component.literal(
+                                                        "Peso de " + roomId + " actualizado a " + weight + ".")
+                                                        .withStyle(ChatFormatting.GREEN), false);
+                                                return 1;
+                                            }
+                                            ctx.getSource().sendFailure(Component.literal(
+                                                    "Sala desconocida o no puedes desactivar la última plantilla habilitada."));
+                                            return 0;
+                                        }))));
+
+        var mirror = Commands.literal("mirror")
+                .then(Commands.argument("dungeon", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            String prefix = builder.getRemainingLowerCase();
+                            List<String> matches = List.of("mines").stream()
+                                    .filter(id -> id.startsWith(prefix))
+                                    .toList();
+                            return SharedSuggestionProvider.suggest(matches, builder);
+                        })
+                        .executes(ctx -> {
+                            String dungeonId = StringArgumentType.getString(ctx, "dungeon");
+                            if (!DungeonManager.isSupportedDungeon(dungeonId)) {
+                                ctx.getSource().sendFailure(Component.literal("Dungeon desconocida. Disponible: mines."));
+                                return 0;
+                            }
+                            if (!ctx.getSource().isPlayer()) {
+                                ctx.getSource().sendFailure(Component.literal("Este comando requiere un jugador."));
+                                return 0;
+                            }
+                            DungeonManager.teleportToMirror(ctx.getSource().getPlayerOrException());
+                            return 1;
+                        })
+                        .then(Commands.literal("exit").executes(ctx -> {
+                            if (!ctx.getSource().isPlayer()) {
+                                ctx.getSource().sendFailure(Component.literal("Este comando requiere un jugador."));
+                                return 0;
+                            }
+                            DungeonManager.leaveMirror(ctx.getSource().getPlayerOrException());
+                            return 1;
+                        }))
+                        .then(roomPool));
+
+        var open = Commands.literal("open")
+                .then(Commands.argument("dungeon", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            String prefix = builder.getRemainingLowerCase();
+                            List<String> matches = List.of("mines").stream()
+                                    .filter(id -> id.startsWith(prefix))
+                                    .toList();
+                            return SharedSuggestionProvider.suggest(matches, builder);
+                        })
+                        .executes(ctx -> {
+                            if (!ctx.getSource().isPlayer()) {
+                                ctx.getSource().sendFailure(Component.literal("Este comando requiere un jugador."));
+                                return 0;
+                            }
+                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            String result = DungeonManager.openDungeon(player,
+                                    StringArgumentType.getString(ctx, "dungeon"));
+                            boolean ok = result.startsWith("OK:");
+                            if (ok) ctx.getSource().sendSuccess(() -> Component.literal(result.substring(3).trim())
+                                    .withStyle(ChatFormatting.GREEN), false);
+                            else ctx.getSource().sendFailure(Component.literal(result.substring(6).trim()));
+                            return ok ? 1 : 0;
+                        }));
 
         var info = Commands.literal("info").executes(ctx -> {
             ctx.getSource().sendSuccess(() -> Component.literal("Mazmorras activas: " + DungeonManager.activeCount()
-                    + " · Probabilidad aleatoria: " + DungeonManager.spawnChance() + "%"
+                    + " · Probabilidad aleatoria: " + DungeonManager.spawnChance() + "% (tirada cada 10 minutos)"
                     + " · Modo aventura: " + DungeonManager.adventureEnabled()
                     + "\n" + DungeonManager.mineDifficulty()).withStyle(ChatFormatting.AQUA), false);
             return 1;
@@ -86,7 +177,7 @@ public final class DungeonCommand {
                 .then(adventure)
                 .then(difficulty)
                 .then(mirror)
-                .then(room)
+                .then(open)
                 .then(info);
         dispatcher.register(Commands.literal("dm").requires(source -> source.hasPermission(2)).then(dungeon));
     }

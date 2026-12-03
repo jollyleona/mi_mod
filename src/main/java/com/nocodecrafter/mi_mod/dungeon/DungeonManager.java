@@ -78,20 +78,42 @@ public final class DungeonManager {
             if (tracked == null) PREVIOUS_MODES.remove(id);
             else if (!tracked.serverLevel().dimension().equals(DUNGEONS)) restorePlayerMode(tracked);
         }
+
+        // A 5% roll is made every 12000 server ticks (about 10 real minutes at 20 TPS).
         if (tickCounter % 12000L == 0L && ConfigManager.general().dungeonRandomSpawnEnabled
                 && RANDOM.nextDouble() * 100.0 < ConfigManager.general().dungeonRandomSpawnChancePercent
                 && INSTANCES.size() < Math.max(1, ConfigManager.general().dungeonMaxActive)) {
             BlockPos origin = randomSurfacePosition(server.overworld());
             if (origin != null) createGate(server.overworld(), origin, true);
         }
+
         Iterator<Instance> iterator = INSTANCES.values().iterator();
         boolean changed = false;
         while (iterator.hasNext()) {
             Instance instance = iterator.next();
-            if (!instance.started) continue;
+
+            // An unopened entrance closes after three Minecraft days (72000 ticks).
+            if (!instance.started) {
+                ServerLevel originWorld = server.getLevel(instance.originDimension);
+                if (originWorld == null) continue;
+                long gameTime = originWorld.getGameTime();
+                if (instance.createdAtGameTime < 0L) {
+                    // Older saves did not store the opening time; start a fresh grace period.
+                    instance.createdAtGameTime = gameTime;
+                    changed = true;
+                } else if (gameTime - instance.createdAtGameTime >= 72000L) {
+                    removeGate(server, instance);
+                    iterator.remove();
+                    changed = true;
+                }
+                continue;
+            }
+
             ServerLevel dungeonWorld = server.getLevel(DUNGEONS);
             if (dungeonWorld == null) continue;
-            AABB area = new AABB(instance.x - 42, 0, instance.z - 42, instance.x + 42, 320, instance.z + 42);
+            // The current 4x5 room footprint spans more than the old 3x3 layout.
+            AABB area = new AABB(instance.x - 42, 0, instance.z - 50,
+                    instance.x + 42, 320, instance.z + 50);
             boolean occupied = dungeonWorld.players().stream().anyMatch(p -> area.contains(p.position()));
             long gameTime = dungeonWorld.getGameTime();
             if (occupied) {
@@ -132,6 +154,45 @@ public final class DungeonManager {
         return createGate(world, pos, false);
     }
 
+    public static boolean isSupportedDungeon(String id) {
+        if (id == null) return false;
+        return switch (id.toLowerCase(Locale.ROOT)) {
+            case "mines", "mine", "minas", "mina" -> true;
+            default -> false;
+        };
+    }
+
+    /** Creates a new entrance two blocks in front of the administrator. */
+    public static String openDungeon(ServerPlayer player, String dungeonId) {
+        if (!isSupportedDungeon(dungeonId)) return "ERROR: Dungeon desconocida. Disponible: mines.";
+        if (!player.serverLevel().dimension().equals(Level.OVERWORLD))
+            return "ERROR: Abre la entrada desde el Overworld.";
+        if (INSTANCES.size() >= Math.max(1, ConfigManager.general().dungeonMaxActive))
+            return "ERROR: Ya se ha alcanzado el máximo de mazmorras activas.";
+
+        ServerLevel world = player.serverLevel();
+        BlockPos playerPos = player.blockPosition();
+        BlockPos base = null;
+        for (int distance = 1; distance <= 4 && base == null; distance++) {
+            BlockPos candidate = playerPos.relative(player.getDirection(), distance);
+            if (hasGateSpace(world, candidate)) base = candidate;
+        }
+        if (base == null) return "ERROR: No hay espacio libre y suelo sólido delante de ti para colocar la entrada.";
+        return createGate(world, base, false)
+                ? "OK: Entrada a Minas abierta delante de ti. Tienes 3 días de Minecraft para que alguien entre."
+                : "ERROR: No se pudo crear la entrada.";
+    }
+
+    private static boolean hasGateSpace(ServerLevel world, BlockPos base) {
+        for (int dx = 0; dx < 2; dx++) {
+            BlockPos floor = base.offset(dx, -1, 0);
+            if (!world.getBlockState(floor).isSolid()) return false;
+            for (int dy = 0; dy < 3; dy++)
+                if (!world.getBlockState(base.offset(dx, dy, 0)).canBeReplaced()) return false;
+        }
+        return true;
+    }
+
     private static boolean createGate(ServerLevel world, BlockPos base, boolean random) {
         MinecraftServer server = world.getServer();
         if (server.getLevel(DUNGEONS) == null) return false;
@@ -142,6 +203,7 @@ public final class DungeonManager {
         UUID id = UUID.randomUUID();
         Instance instance = new Instance(id, world.dimension(), base.immutable(), nextSlot++ * 112, 0,
                 "Mina Abandonada", "Minas");
+        instance.createdAtGameTime = world.getGameTime();
         INSTANCES.put(id, instance);
         placeGate(world, base, id);
         ArmorStand label = new ArmorStand(EntityType.ARMOR_STAND, world);
@@ -196,8 +258,8 @@ public final class DungeonManager {
     }
 
     /**
-     * Each expedition gets a different connected footprint of 12-20 rooms on a 4x5 grid.
-     * Room classes keep their established hierarchy, while their exact proportions vary.
+     * Each expedition gets a different connected footprint of 12-20 rooms.
+     * Each room is selected independently from the editable, weighted template pool.
      */
     private static final int GRID_WIDTH = 4;
     private static final int GRID_HEIGHT = 5;
@@ -209,28 +271,27 @@ public final class DungeonManager {
         clearArea(target, in);
         in.exitGates.clear();
 
+        List<GeneralConfig.DungeonRoomPoolEntry> roomPool = getDungeonRoomPool();
+        List<GeneralConfig.DungeonRoomPoolEntry> selectable = roomPool.stream()
+                .filter(entry -> entry != null && entry.weight > 0.0
+                        && entry.maxX - entry.minX == 14
+                        && entry.maxY - entry.minY == 6
+                        && entry.maxZ - entry.minZ == 14)
+                .toList();
+        if (selectable.isEmpty()) {
+            MiModMod.LOGGER.error("[mi_mod] the Mines room pool has no enabled valid templates");
+            return;
+        }
+
         int roomCount = 12 + RANDOM.nextInt(9);
         List<Integer> roomCells = generateRoomCells(roomCount);
         int startCell = roomCells.get(0);
         List<RoomEdge> connections = generateRoomConnections(roomCells);
 
-        List<Room> roomPool = createRoomMix(roomCount);
-        Collections.shuffle(roomPool, RANDOM);
-        Map<Integer, Room> roomTypes = new HashMap<>();
-        for (int i = 0; i < roomCells.size(); i++) roomTypes.put(roomCells.get(i), roomPool.get(i));
-
-        // The entrance always opens into a crossroads, but its position changes with the shape.
-        if (roomTypes.get(startCell) != Room.CROSSROADS) {
-            int crossroadsCell = roomCells.stream()
-                    .filter(cell -> roomTypes.get(cell) == Room.CROSSROADS)
-                    .findFirst().orElseThrow();
-            Room displaced = roomTypes.put(startCell, Room.CROSSROADS);
-            roomTypes.put(crossroadsCell, displaced);
-        }
-
         final int gridStartX = in.x - 34;
         final int gridStartZ = in.z - 43;
         Map<Integer, BlockPos> roomOrigins = new HashMap<>();
+        Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosenRooms = new HashMap<>();
         List<BlockPos> enemyRoomCenters = new ArrayList<>();
 
         for (int cell : roomCells) {
@@ -241,12 +302,16 @@ public final class DungeonManager {
             BlockPos origin = new BlockPos(minX, 68, minZ);
             roomOrigins.put(cell, origin);
 
-            Room room = roomTypes.get(cell);
-            copyRoom(mirror, target, room, origin);
-            if (room == Room.ENEMY) enemyRoomCenters.add(new BlockPos(minX + 7, 69, minZ + 7));
+            GeneralConfig.DungeonRoomPoolEntry template = chooseRoomTemplate(selectable);
+            chosenRooms.put(cell, template);
+            BlockPos templateMin = new BlockPos(template.minX, template.minY, template.minZ);
+            BlockPos templateMax = new BlockPos(template.maxX, template.maxY, template.maxZ);
+            copyRoom(mirror, target, templateMin, templateMax, origin);
+            if ("enemy".equalsIgnoreCase(template.category))
+                enemyRoomCenters.add(new BlockPos(minX + 7, 69, minZ + 7));
         }
 
-        // Put the player inside the randomly selected central crossroads.
+        // The first generated cell is always an entrance hub.
         BlockPos startOrigin = roomOrigins.get(startCell);
         in.spawnPoint = new BlockPos(startOrigin.getX() + 7, 69, startOrigin.getZ() + 7);
 
@@ -267,12 +332,9 @@ public final class DungeonManager {
             }
         }
 
-        // Open only the passages belonging to this dungeon's graph. Terminal walls are
-        // opened toward their escape portal; all other unused sides remain sealed.
+        // Open only graph connections. Dead-end walls stay intact except for their exit portals.
         for (int cell : roomCells) {
             BlockPos origin = roomOrigins.get(cell);
-            int minX = origin.getX();
-            int minZ = origin.getZ();
             for (RoomSide side : RoomSide.values()) {
                 boolean connected = false;
                 for (RoomEdge edge : connections) {
@@ -281,12 +343,10 @@ public final class DungeonManager {
                         break;
                     }
                 }
-                // Escape portals replace only their own 2x3 section of the solid wall.
-                setRoomDoorway(target, minX, minZ, side, connected);
+                setRoomDoorway(target, origin.getX(), origin.getZ(), side, connected);
             }
         }
 
-        // Connect neighbouring rooms using the corridors implied by the generated graph.
         for (RoomEdge edge : connections) {
             BlockPos first = roomOrigins.get(edge.first());
             BlockPos second = roomOrigins.get(edge.second());
@@ -309,41 +369,23 @@ public final class DungeonManager {
         }
 
         spawnMineEnemies(target, in, enemyRoomCenters);
-        MiModMod.LOGGER.info("[mi_mod] generated Mine expedition with {} rooms, {} enemy rooms, {} crossroads, {} corridors, {} parkour rooms and {} ore rooms",
-                roomCount,
-                roomPool.stream().filter(room -> room == Room.ENEMY).count(),
-                roomPool.stream().filter(room -> room == Room.CROSSROADS).count(),
-                roomPool.stream().filter(room -> room == Room.CORRIDOR).count(),
-                roomPool.stream().filter(room -> room == Room.PARKOUR).count(),
-                roomPool.stream().filter(room -> room == Room.ORE).count());
+        long enemyRooms = chosenRooms.values().stream().filter(room -> "enemy".equalsIgnoreCase(room.category)).count();
+        MiModMod.LOGGER.info("[mi_mod] generated Mine expedition with {} rooms ({} enemy rooms), {} exits",
+                roomCount, enemyRooms, exitCount);
     }
 
-    private static List<Room> createRoomMix(int roomCount) {
-        List<Room> rooms = new ArrayList<>();
-        // Rare room types are guaranteed to appear, but remain a small share of each dungeon.
-        rooms.add(Room.PARKOUR);
-        rooms.add(Room.ORE);
-        // Keep all three main room families represented in every generated expedition.
-        rooms.add(Room.ENEMY);
-        rooms.add(Room.CROSSROADS);
-        rooms.add(Room.CORRIDOR);
-
-        // These weights vary per expedition around the established enemy-heavy balance.
-        double enemyWeight = 5.0 + RANDOM.nextDouble() * 3.0;
-        double crossroadsWeight = 4.0 + RANDOM.nextDouble() * 3.0;
-        double corridorWeight = 2.0 + RANDOM.nextDouble() * 2.0;
-        double totalWeight = enemyWeight + crossroadsWeight + corridorWeight;
-
-        while (rooms.size() < roomCount) {
-            double roll = RANDOM.nextDouble() * totalWeight;
-            if (roll < enemyWeight) rooms.add(Room.ENEMY);
-            else if ((roll -= enemyWeight) < crossroadsWeight) rooms.add(Room.CROSSROADS);
-            else rooms.add(Room.CORRIDOR);
+    private static GeneralConfig.DungeonRoomPoolEntry chooseRoomTemplate(
+            List<GeneralConfig.DungeonRoomPoolEntry> pool) {
+        double total = pool.stream().mapToDouble(entry -> Math.max(0.0, entry.weight)).sum();
+        if (total <= 0.0) return pool.get(0);
+        double roll = RANDOM.nextDouble() * total;
+        for (GeneralConfig.DungeonRoomPoolEntry entry : pool) {
+            roll -= Math.max(0.0, entry.weight);
+            if (roll < 0.0) return entry;
         }
-        return rooms;
+        return pool.get(pool.size() - 1);
     }
 
-    /** Grow a random connected footprint outward from one of the four central grid cells. */
     private static List<Integer> generateRoomCells(int roomCount) {
         List<Integer> centralCells = List.of(5, 6, 9, 10);
         int start = centralCells.get(RANDOM.nextInt(centralCells.size()));
@@ -541,8 +583,11 @@ public final class DungeonManager {
     }
 
     private static void copyRoom(ServerLevel mirror, ServerLevel target, Room room, BlockPos destination) {
-        BlockPos min = room.min;
-        BlockPos max = room.max;
+        copyRoom(mirror, target, room.min, room.max, destination);
+    }
+
+    private static void copyRoom(ServerLevel mirror, ServerLevel target, BlockPos min, BlockPos max,
+                                  BlockPos destination) {
         for (int x = 0; x <= max.getX() - min.getX(); x++)
             for (int y = 0; y <= max.getY() - min.getY(); y++)
                 for (int z = 0; z <= max.getZ() - min.getZ(); z++) {
@@ -1019,12 +1064,189 @@ public final class DungeonManager {
                 Set.of(), point.yaw, point.pitch);
     }
 
-    public static String roomList() {
-        StringBuilder out = new StringBuilder("Salas del espejo de Minas:");
-        for (Room room : Room.values()) out.append("\n").append(room.id).append(": ")
-                .append(room.min.toShortString()).append(" → ").append(room.max.toShortString());
+    private static List<GeneralConfig.DungeonRoomPoolEntry> getDungeonRoomPool() {
+        GeneralConfig general = ConfigManager.general();
+        if (general.dungeonRoomPools == null)
+            general.dungeonRoomPools = new LinkedHashMap<>();
+        if (!general.dungeonRoomPools.containsKey("mines")) {
+            List<GeneralConfig.DungeonRoomPoolEntry> defaults = new ArrayList<>();
+            for (Room room : Room.values()) {
+                String category = roomCategory(room);
+                defaults.add(new GeneralConfig.DungeonRoomPoolEntry(
+                        room.id, room.display, category,
+                        room.min.getX(), room.min.getY(), room.min.getZ(),
+                        room.max.getX(), room.max.getY(), room.max.getZ(),
+                        defaultRoomWeight(category)));
+            }
+            general.dungeonRoomPools.put("mines", defaults);
+            ConfigManager.saveGeneral();
+        } else if (general.dungeonRoomPools.get("mines") == null) {
+            general.dungeonRoomPools.put("mines", new ArrayList<>());
+            ConfigManager.saveGeneral();
+        }
+        return general.dungeonRoomPools.get("mines");
+    }
+
+    private static String roomCategory(Room room) {
+        return switch (room) {
+            case ENEMY -> "enemy";
+            case CROSSROADS -> "crossroads";
+            case CORRIDOR -> "corridor";
+            case PARKOUR -> "parkour";
+            case ORE -> "ore";
+        };
+    }
+
+    private static double defaultRoomWeight(String category) {
+        return switch (category) {
+            case "enemy" -> 6.0;
+            case "crossroads" -> 4.5;
+            case "corridor" -> 3.0;
+            case "parkour", "ore" -> 0.8;
+            default -> 1.0;
+        };
+    }
+
+    public static List<String> roomPoolIds() {
+        return getDungeonRoomPool().stream()
+                .filter(entry -> entry != null)
+                .map(entry -> entry.id)
+                .filter(id -> id != null && !id.isBlank())
+                .sorted()
+                .toList();
+    }
+
+    public static String roomPoolList() {
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        double total = pool.stream().filter(entry -> entry != null && entry.weight > 0)
+                .mapToDouble(entry -> entry.weight).sum();
+        StringBuilder out = new StringBuilder("Plantillas disponibles en Minas:");
+        if (pool.isEmpty()) return out.append("\n(vacío: añade una sala desde el Mirror)").toString();
+        for (GeneralConfig.DungeonRoomPoolEntry entry : pool) {
+            double chance = total <= 0 ? 0 : entry.weight / total * 100.0;
+            out.append("\n").append(entry.id)
+                    .append(" · ").append(entry.displayName)
+                    .append(" · tipo ").append(entry.category)
+                    .append(" · peso ").append(String.format(Locale.ROOT, "%.2f", entry.weight))
+                    .append(" · prob. aprox. ").append(String.format(Locale.ROOT, "%.1f%%", chance))
+                    .append(" · ").append(new BlockPos(entry.minX, entry.minY, entry.minZ).toShortString());
+        }
+        out.append("\nEl peso es relativo; 0 desactiva una plantilla.");
         return out.toString();
     }
+
+    public static boolean setRoomWeight(String roomId, double weight) {
+        if (weight < 0 || !Double.isFinite(weight)) return false;
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        GeneralConfig.DungeonRoomPoolEntry target = pool.stream()
+                .filter(entry -> entry != null && entry.id.equalsIgnoreCase(roomId))
+                .findFirst().orElse(null);
+        if (target == null) return false;
+        double otherPositive = pool.stream().filter(entry -> entry != null && entry != target && entry.weight > 0)
+                .mapToDouble(entry -> entry.weight).sum();
+        if (weight == 0.0 && otherPositive <= 0.0) return false;
+        target.weight = weight;
+        ConfigManager.saveGeneral();
+        return true;
+    }
+
+    public static String addCurrentMirrorRoom(ServerPlayer player) {
+        RoomBounds bounds = findCurrentMarkedRoom(player);
+        if (bounds == null)
+            return "ERROR: Colócate dentro de una sala delimitada por oro (esquina inicial) y diamante (esquina opuesta), de 15×7×15 bloques.";
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        if (pool.stream().anyMatch(entry -> sameBounds(entry, bounds)))
+            return "ERROR: Esa sala ya está incluida en la pool.";
+        String label = findRoomLabel(player.serverLevel(), bounds);
+        String category = inferRoomCategory(label);
+        String id = builtinRoomId(bounds);
+        if (id == null) id = "room_" + bounds.min().getX() + "_" + bounds.min().getY() + "_" + bounds.min().getZ();
+        String display = label == null || label.isBlank()
+                ? "Sala personalizada " + bounds.min().getX() + "," + bounds.min().getZ()
+                : label;
+        GeneralConfig.DungeonRoomPoolEntry entry = new GeneralConfig.DungeonRoomPoolEntry(
+                id, display, category,
+                bounds.min().getX(), bounds.min().getY(), bounds.min().getZ(),
+                bounds.max().getX(), bounds.max().getY(), bounds.max().getZ(),
+                defaultRoomWeight(category));
+        pool.add(entry);
+        ConfigManager.saveGeneral();
+        return "OK: Sala " + id + " añadida a la pool con peso " + entry.weight + ".";
+    }
+
+    public static String removeCurrentMirrorRoom(ServerPlayer player) {
+        RoomBounds bounds = findCurrentMarkedRoom(player);
+        if (bounds == null)
+            return "ERROR: Colócate dentro de una sala delimitada por oro y diamante.";
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        GeneralConfig.DungeonRoomPoolEntry target = pool.stream()
+                .filter(entry -> entry != null && sameBounds(entry, bounds))
+                .findFirst().orElse(null);
+        if (target == null) return "ERROR: Esa sala no está actualmente en la pool.";
+        double otherPositive = pool.stream().filter(entry -> entry != target && entry.weight > 0)
+                .mapToDouble(entry -> entry.weight).sum();
+        if (target.weight > 0 && otherPositive <= 0)
+            return "ERROR: No puedes quitar la última plantilla habilitada.";
+        pool.remove(target);
+        ConfigManager.saveGeneral();
+        return "OK: Sala " + target.id + " retirada de la pool. Su construcción permanece en el Mirror.";
+    }
+
+    private static boolean sameBounds(GeneralConfig.DungeonRoomPoolEntry entry, RoomBounds bounds) {
+        return entry.minX == bounds.min().getX() && entry.minY == bounds.min().getY()
+                && entry.minZ == bounds.min().getZ() && entry.maxX == bounds.max().getX()
+                && entry.maxY == bounds.max().getY() && entry.maxZ == bounds.max().getZ();
+    }
+
+    private static String builtinRoomId(RoomBounds bounds) {
+        for (Room room : Room.values()) {
+            if (room.min.equals(bounds.min()) && room.max.equals(bounds.max())) return room.id;
+        }
+        return null;
+    }
+
+    private static RoomBounds findCurrentMarkedRoom(ServerPlayer player) {
+        if (!player.serverLevel().dimension().equals(MIRROR_MINES)) return null;
+        BlockPos playerPos = player.blockPosition();
+        ServerLevel world = player.serverLevel();
+        BlockPos scanMin = playerPos.offset(-18, -10, -18);
+        BlockPos scanMax = playerPos.offset(18, 10, 18);
+        for (BlockPos cursor : BlockPos.betweenClosed(scanMin, scanMax)) {
+            if (!world.getBlockState(cursor).is(Blocks.GOLD_BLOCK)) continue;
+            BlockPos min = cursor.immutable();
+            BlockPos max = min.offset(14, 6, 14);
+            if (!world.getBlockState(max).is(Blocks.DIAMOND_BLOCK)) continue;
+            if (playerPos.getX() < min.getX() || playerPos.getX() > max.getX()
+                    || playerPos.getY() < min.getY() || playerPos.getY() > max.getY()
+                    || playerPos.getZ() < min.getZ() || playerPos.getZ() > max.getZ()) continue;
+            return new RoomBounds(min, max);
+        }
+        return null;
+    }
+
+    private static String findRoomLabel(ServerLevel world, RoomBounds bounds) {
+        AABB box = new AABB(bounds.min().getX(), bounds.min().getY() - 2, bounds.min().getZ(),
+                bounds.max().getX() + 1, bounds.max().getY() + 5, bounds.max().getZ() + 1);
+        for (ArmorStand stand : world.getEntitiesOfClass(ArmorStand.class, box)) {
+            if (stand.getCustomName() == null) continue;
+            String name = stand.getCustomName().getString();
+            return name.replace(" · PLANTILLA EDITABLE", "").trim();
+        }
+        return null;
+    }
+
+    private static String inferRoomCategory(String label) {
+        if (label == null) return "custom";
+        String lower = label.toLowerCase(Locale.ROOT);
+        if (lower.contains("enem") || lower.contains("enemy")) return "enemy";
+        if (lower.contains("cruce") || lower.contains("cross")) return "crossroads";
+        if (lower.contains("pasillo") || lower.contains("corridor")) return "corridor";
+        if (lower.contains("parkour")) return "parkour";
+        if (lower.contains("mineral") || lower.contains("ore") || lower.contains("mina")) return "ore";
+        return "custom";
+    }
+
+    private record RoomBounds(BlockPos min, BlockPos max) {}
 
     public static void setAdventureMode(MinecraftServer server, boolean enabled) {
         ConfigManager.general().dungeonForceAdventureMode = enabled;
@@ -1090,6 +1312,7 @@ public final class DungeonManager {
                 s.slotX=i.x; s.slotZ=i.z; s.name=i.name; s.difficulty=i.difficulty;
                 s.label=i.labelUuid == null ? "" : i.labelUuid.toString(); s.started=i.started;
                 s.emptySinceGameTime=i.emptySinceGameTime;
+                s.createdAtGameTime = i.createdAtGameTime;
                 s.hasSpawnPoint = true;
                 s.spawnX = i.spawnPoint.getX();
                 s.spawnY = i.spawnPoint.getY();
@@ -1122,10 +1345,14 @@ public final class DungeonManager {
                 if (s.label != null && !s.label.isBlank()) i.labelUuid=UUID.fromString(s.label);
                 if (s.hasSpawnPoint) i.spawnPoint = new BlockPos(s.spawnX, s.spawnY, s.spawnZ);
                 i.emptySinceGameTime=s.emptySinceGameTime;
+                i.createdAtGameTime=s.createdAtGameTime;
                 i.started=s.started;
                 INSTANCES.put(i.id,i);
                 ServerLevel origin=server.getLevel(dimension);
-                if(origin!=null) placeGate(origin,i.origin,i.id);
+                if(origin!=null) {
+                    if (i.createdAtGameTime < 0L) i.createdAtGameTime = origin.getGameTime();
+                    placeGate(origin,i.origin,i.id);
+                }
                 if (i.started) {
                     ServerLevel dungeon = server.getLevel(DUNGEONS);
                     if (dungeon != null) {
@@ -1157,6 +1384,7 @@ public final class DungeonManager {
         int spawnX, spawnY, spawnZ;
         boolean hasSpawnPoint;
         boolean started;
+        long createdAtGameTime = -1L;
         long emptySinceGameTime = -1L;
         List<SavedExit> exits;
     }
@@ -1191,6 +1419,7 @@ public final class DungeonManager {
         BlockPos spawnPoint;
         UUID labelUuid;
         boolean started;
+        long createdAtGameTime = -1L;
         long emptySinceGameTime = -1L;
         Instance(UUID id, ResourceKey<Level> dim, BlockPos origin, int x, int z, String name, String difficulty) {
             this.id=id; this.originDimension=dim; this.origin=origin; this.x=x; this.z=z; this.name=name; this.difficulty=difficulty;
