@@ -291,7 +291,6 @@ public final class DungeonManager {
         ArmorStand label = new ArmorStand(EntityType.ARMOR_STAND, world);
         // Center the name above the two-block-wide portal; a single block offset left it crooked.
         label.setPos(base.getX() + 1.0, base.getY() + 3.55, base.getZ() + 0.5);
-        label.setRot(0.0F, 0.0F);
         label.setInvisible(true);
         label.setNoGravity(true);
         label.setCustomNameVisible(true);
