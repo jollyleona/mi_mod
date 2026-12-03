@@ -166,11 +166,11 @@ public final class DungeonCommand {
                                 .then(Commands.argument("chance_percent", DoubleArgumentType.doubleArg(0, 100))
                                         .executes(ctx -> {
                                             String roomName = StringArgumentType.getString(ctx, "room_name");
-                                            double chance = DoubleArgumentType.getDouble(ctx, "chance_percent");
-                                            boolean updated = DungeonManager.setRoomChancePercent(roomName, chance);
+                                            double chancePercentValue = DoubleArgumentType.getDouble(ctx, "chance_percent");
+                                            boolean updated = DungeonManager.setRoomChancePercent(roomName, chancePercentValue);
                                             if (updated) {
                                                 ctx.getSource().sendSuccess(() -> Component.literal(
-                                                        "Probabilidad de " + roomName + " actualizada a " + chance + "%.")
+                                                        "Probabilidad de " + roomName + " actualizada a " + chancePercentValue + "%.")
                                                         .withStyle(ChatFormatting.GREEN), false);
                                                 return 1;
                                             }
@@ -256,11 +256,11 @@ public final class DungeonCommand {
                                 .then(Commands.argument("chance_percent", DoubleArgumentType.doubleArg(0, 100))
                                         .executes(ctx -> {
                                             String gateName = StringArgumentType.getString(ctx, "gate_name");
-                                            double chance = DoubleArgumentType.getDouble(ctx, "chance_percent");
-                                            boolean updated = DungeonManager.setGateChancePercent(gateName, chance);
+                                            double chancePercentValue = DoubleArgumentType.getDouble(ctx, "chance_percent");
+                                            boolean updated = DungeonManager.setGateChancePercent(gateName, chancePercentValue);
                                             if (updated) {
                                                 ctx.getSource().sendSuccess(() -> Component.literal(
-                                                        "Probabilidad del portal " + gateName + " actualizada a " + chance + "%.")
+                                                        "Probabilidad del portal " + gateName + " actualizada a " + chancePercentValue + "%.")
                                                         .withStyle(ChatFormatting.GREEN), false);
                                                 return 1;
                                             }
