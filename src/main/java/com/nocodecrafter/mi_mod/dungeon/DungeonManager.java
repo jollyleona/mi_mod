@@ -1696,7 +1696,7 @@ public final class DungeonManager {
                 world.setBlock(new BlockPos(cx + dx, y + 1, cz + dz), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
             }
         }
-        for (int dy = 2; dy <= Math.min(10, room.maxY - y - 1); dy++) {
+        for (int dy = 2; dy <= Math.min(10, room.max.getY() - y - 1); dy++) {
             world.setBlock(new BlockPos(cx - 2, y + dy, cz - 2), Blocks.CHAIN.defaultBlockState(), 3);
             world.setBlock(new BlockPos(cx + 2, y + dy, cz - 2), Blocks.CHAIN.defaultBlockState(), 3);
             world.setBlock(new BlockPos(cx - 2, y + dy, cz + 2), Blocks.CHAIN.defaultBlockState(), 3);
