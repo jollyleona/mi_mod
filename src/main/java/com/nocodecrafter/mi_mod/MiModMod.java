@@ -39,8 +39,9 @@ import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.SpawnEggItem;
-import net.minecraft.world.item.CreativeModeTabs;
-import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Block;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -102,6 +103,28 @@ public class MiModMod implements ModInitializer {
             BuiltInRegistries.ITEM, id("resurrection_crystal"),
             new ResurrectionCrystalItem(new Item.Properties().stacksTo(16)));
 
+    /**
+     * Dedicated creative inventory page for every player-facing item from Mi Mod.
+     * Add future registered items here so they remain grouped in one place.
+     */
+    public static final CreativeModeTab MI_MOD_TAB = Registry.register(
+            BuiltInRegistries.CREATIVE_MODE_TAB, id("main"),
+            CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.mi_mod"))
+                    .icon(() -> new ItemStack(LIFE_CRYSTAL))
+                    .displayItems((parameters, output) -> {
+                        output.accept(DRAGON_CRAB_SPAWN_EGG);
+                        output.accept(DUNGEON_SIGIL);
+                        output.accept(CRAB_SHELL);
+                        output.accept(LIFE_CRYSTAL);
+                        output.accept(RESURRECTION_CRYSTAL);
+                        output.accept(METEORITE_BLOCK_ITEM);
+                        output.accept(MINE_ORE_MARKER_ITEM);
+                        output.accept(MX_MARKER_ITEM);
+                        output.accept(MN_MARKER_ITEM);
+                    })
+                    .build());
+
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
     }
@@ -112,14 +135,6 @@ public class MiModMod implements ModInitializer {
         PayloadTypeRegistry.playS2C().register(MobSelectorPayload.TYPE, MobSelectorPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(ResurrectionMenuPayload.TYPE, ResurrectionMenuPayload.STREAM_CODEC);
         PayloadTypeRegistry.playC2S().register(ResurrectPlayerPayload.TYPE, ResurrectPlayerPayload.STREAM_CODEC);
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.NATURAL_BLOCKS).register(entries -> {
-            entries.accept(MINE_ORE_MARKER_ITEM);
-            entries.accept(METEORITE_BLOCK_ITEM);
-        });
-        ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.BUILDING_BLOCKS).register(entries -> {
-            entries.accept(MX_MARKER_ITEM);
-            entries.accept(MN_MARKER_ITEM);
-        });
         ConfigManager.loadGlobal();
         SpawnControlManager.init();
         DragonCrabManager.init();

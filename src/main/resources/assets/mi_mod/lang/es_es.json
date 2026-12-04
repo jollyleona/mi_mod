@@ -20,5 +20,6 @@
   "block.mi_mod.dungeon_frame_gold": "Oro del marco de la entrada de Minas",
   "block.mi_mod.meteorite_block": "Meteorite Block",
   "block.mi_mod.mx": "Mx",
-  "block.mi_mod.mn": "Mn"
+  "block.mi_mod.mn": "Mn",
+  "itemGroup.mi_mod": "Mi Mod - Objetos"
 }
