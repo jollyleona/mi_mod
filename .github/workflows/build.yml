@@ -92,12 +92,17 @@ jobs:
             cat run/logs/latest.log
             exit 1
           fi
+          if ! grep -Fq "registered 4 Mine ore room variants with doorway counts 4/3/2/1" run/logs/latest.log; then
+            echo "The four new ore room variants or their doorway layouts were not registered correctly."
+            cat run/logs/latest.log
+            exit 1
+          fi
           if ! grep -Fq "registered Mirror portal_minas gate template" run/logs/latest.log; then
             echo "The default Mirror Mines portal template was not registered."
             cat run/logs/latest.log
             exit 1
           fi
-          echo "PASS: Fabric server started, mi_mod initialized, all Mines room templates were cleared, and the Mirror gate template was registered."
+          echo "PASS: Fabric server started, mi_mod initialized, all Mines room templates were cleared, the four ore variants were registered with doorway counts 4/3/2/1, and the Mirror gate template was registered."
 
       - name: Show generated JARs
         run: |
