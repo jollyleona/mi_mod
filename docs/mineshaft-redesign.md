@@ -1,8 +1,8 @@
-# Mines update 1.2.17
+# Mines update 1.2.18
 
 ## Sigil of the Mines
 
-The existing item ID remains `mi_mod:dungeon_sigil`, so previously obtained sigils stay compatible. Its new shaped recipe is:
+The existing item ID remains `mi_mod:dungeon_sigil`, so previously obtained sigils stay compatible. Its shaped recipe remains:
 
 ```
 R I R
@@ -16,11 +16,21 @@ R I R
 
 Result: one Sigil of the Mines.
 
-## Mineshaft room update
+## Full mineshaft redesign
 
-- The built-in Parkour room is enlarged to 21×18×25 blocks.
-- Its north doorway is elevated nine blocks above the lower floor.
-- The room contains a rising sequence of platforms and an upper landing that meets the raised doorway.
-- The existing tunnel builder interpolates the floor and clearance between the elevated doorway and the connected room.
-- Built-in editable Mirror templates receive timber support posts, beams, hanging lanterns and high corner cobwebs.
-- One-time migration markers avoid repeatedly applying the new layout. Parkour templates with custom bounds are preserved.
+- All 14 built-in Mines room templates are regenerated with rough-hewn deepslate, timber support frames, overhead beams, hanging lanterns, rails in transit rooms, rubble and cobweb details.
+- Existing room functions remain: ore deposits, enemy arenas, parkour, intersections, storage, lift shaft, rail gallery, cavern, smeltery and flooded gallery.
+- The larger two-level Parkour room and its raised north exit remain intact.
+- Built-in templates with the original dimensions are updated automatically. Room templates whose bounds were customized by the owner are preserved.
+
+## Mirror portal template
+
+- An editable 9×9×9 template named `portal_minas` is created in the Mirror, with a timber-and-deepslate arch, copper details, hanging lanterns, rails and a 3×4 active gate surface.
+- The template is registered in the gate pool and fills only the probability percentage not already assigned to other custom gates.
+- Existing custom gate templates and their configured chances are preserved.
+
+## Sigil placement and Creative mode
+
+- When the gate cannot fit because the footprint is obstructed or lacks solid support, the player receives an action-bar warning explaining that the area must be cleared.
+- Survival cooldown remains five minutes.
+- Creative mode bypasses the cooldown check and does not add a new cooldown, so Creative players can place multiple gates in succession.
