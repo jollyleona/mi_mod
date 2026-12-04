@@ -88,6 +88,8 @@ public final class DungeonManager {
             upgradeLiquidMirrorTemplatesIfNeeded(mirror);
             upgradeParkourMirrorTemplateIfNeeded(mirror);
             upgradeMineshaftMirrorTemplatesIfNeeded(mirror);
+            rebuildMineshaftMirrorTemplatesIfNeeded(mirror);
+            buildDefaultMineshaftGateTemplateIfNeeded(mirror);
             migrateMirrorTemplateMarkers(mirror);
         } else MiModMod.LOGGER.error("[mi_mod] missing dimension mi_mod:mirror_mines");
     }
@@ -243,8 +245,18 @@ public final class DungeonManager {
 
     /** Item portals have their own five-minute real-time cooldown per player and item type. */
     public static boolean createSummonedGate(ServerPlayer player, Level level, BlockPos pos, ItemStack usedItem) {
-        if (player == null || !(level instanceof ServerLevel world)
-                || !world.dimension().equals(Level.OVERWORLD)) return false;
+        if (player == null) return false;
+        if (!(level instanceof ServerLevel world)) return false;
+        if (!world.dimension().equals(Level.OVERWORLD)) {
+            player.displayClientMessage(Component.literal(
+                    "El Sigilo de las Minas solo puede abrir una entrada en el Overworld."), true);
+            return false;
+        }
+        if (world.getServer().getLevel(DUNGEONS) == null) {
+            player.displayClientMessage(Component.literal(
+                    "No se puede abrir la entrada porque la dimensión de Minas no está disponible."), true);
+            return false;
+        }
 
         String itemId = BuiltInRegistries.ITEM.getKey(usedItem.getItem()).toString();
         String cooldownKey = player.getUUID() + "|" + itemId;
@@ -252,22 +264,45 @@ public final class DungeonManager {
         if (general.dungeonItemSpawnCooldownsUntilEpochMillis == null)
             general.dungeonItemSpawnCooldownsUntilEpochMillis = new LinkedHashMap<>();
 
+        // Creative players may place as many gates as they want. A previously stored
+        // survival cooldown is ignored while Creative is active and is not extended.
+        boolean creative = player.getAbilities().instabuild;
         long now = System.currentTimeMillis();
-        long nextAllowed = general.dungeonItemSpawnCooldownsUntilEpochMillis.getOrDefault(cooldownKey, 0L);
-        if (nextAllowed > now) {
-            long seconds = (nextAllowed - now + 999L) / 1000L;
-            player.displayClientMessage(Component.literal("Este objeto estará listo para crear otra entrada en "
-                    + (seconds / 60L) + " min " + (seconds % 60L) + " s."), true);
-            return false;
+        if (!creative) {
+            long nextAllowed = general.dungeonItemSpawnCooldownsUntilEpochMillis.getOrDefault(cooldownKey, 0L);
+            if (nextAllowed > now) {
+                long seconds = (nextAllowed - now + 999L) / 1000L;
+                player.displayClientMessage(Component.literal("Este objeto estará listo para crear otra entrada en "
+                        + (seconds / 60L) + " min " + (seconds % 60L) + " s."), true);
+                return false;
+            }
         }
 
         GateTemplateSnapshot gateTemplate = chooseGateTemplate(world.getServer().getLevel(MIRROR_MINES));
         BlockPos gateOrigin = gateOriginAtSurface(pos, gateTemplate);
-        if (!createGate(world, gateOrigin, "mines", player.getUUID(), null, PortalSource.ITEM, gateTemplate)) return false;
-        general.dungeonItemSpawnCooldownsUntilEpochMillis.put(cooldownKey, now + 300_000L);
-        ConfigManager.saveGeneral();
-        player.displayClientMessage(Component.literal("Entrada de mazmorra creada con un sello. "
-                + "Este objeto tendrá 5 minutos de espera antes de volver a crear otra."), true);
+        if (!hasGateSpace(world, gateOrigin, gateTemplate)) {
+            player.displayClientMessage(Component.literal(
+                    "No hay espacio suficiente para abrir la Gate de Minas. Despeja el área y asegúrate de que haya suelo sólido bajo toda la entrada.")
+                    .withStyle(ChatFormatting.RED), true);
+            return false;
+        }
+        if (!createGate(world, gateOrigin, "mines", player.getUUID(), null, PortalSource.ITEM, gateTemplate)) {
+            player.displayClientMessage(Component.literal(
+                    "No se ha podido crear la Gate de Minas en ese lugar. Prueba en otra superficie despejada.")
+                    .withStyle(ChatFormatting.RED), true);
+            return false;
+        }
+
+        if (!creative) {
+            general.dungeonItemSpawnCooldownsUntilEpochMillis.put(cooldownKey, now + 300_000L);
+            ConfigManager.saveGeneral();
+            player.displayClientMessage(Component.literal(
+                    "Entrada de Minas creada. El sigilo tendrá 5 minutos de espera antes de volver a abrir otra."), true);
+        } else {
+            player.displayClientMessage(Component.literal(
+                    "Entrada de Minas creada. El modo Creativo no tiene cooldown para el sigilo.")
+                    .withStyle(ChatFormatting.GOLD), true);
+        }
         return true;
     }
 
@@ -1816,6 +1851,274 @@ public final class DungeonManager {
         }
     }
 
+
+    /**
+     * Rebuilds the built-in Mines rooms with the full mineshaft architecture.
+     * Only canonical built-in bounds are regenerated; player-resized room templates are kept.
+     */
+    private static void rebuildMineshaftMirrorTemplatesIfNeeded(ServerLevel world) {
+        Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("mi_mod/mirror_mines_full_mineshaft_redesign.version");
+        try {
+            if (Files.exists(versionFile) && Files.readString(versionFile).trim().equals("1")) return;
+        } catch (Exception exception) {
+            MiModMod.LOGGER.warn("[mi_mod] could not read full mineshaft redesign version", exception);
+        }
+
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        int rebuilt = 0;
+        int preserved = 0;
+        for (Room builtin : Room.values()) {
+            GeneralConfig.DungeonRoomPoolEntry entry = pool.stream()
+                    .filter(candidate -> candidate != null && builtin.id.equalsIgnoreCase(candidate.id))
+                    .findFirst().orElse(null);
+            if (entry == null) continue;
+
+            boolean canonicalBounds = entry.minX == builtin.min.getX()
+                    && (entry.minY == builtin.min.getY() || entry.minY == builtin.min.getY() + 1)
+                    && entry.minZ == builtin.min.getZ()
+                    && entry.maxX == builtin.max.getX()
+                    && entry.maxY == builtin.max.getY()
+                    && entry.maxZ == builtin.max.getZ();
+            if (!canonicalBounds) {
+                preserved++;
+                MiModMod.LOGGER.info("[mi_mod] preserving customized {} room bounds during mineshaft redesign", builtin.id);
+                continue;
+            }
+
+            updateRoomBounds(entry, new RoomBounds(builtin.min, builtin.max));
+            buildRoom(world, builtin);
+            rebuilt++;
+        }
+
+        ConfigManager.saveGeneral();
+        try {
+            Files.createDirectories(versionFile.getParent());
+            Files.writeString(versionFile, "1");
+        } catch (Exception exception) {
+            MiModMod.LOGGER.error("[mi_mod] could not save full mineshaft redesign version", exception);
+        }
+        MiModMod.LOGGER.info("[mi_mod] rebuilt {} built-in Mines rooms with the mineshaft theme; preserved {} customized templates",
+                rebuilt, preserved);
+    }
+
+    /**
+     * Adds a complete editable mine entrance portal to the Mirror and registers it as
+     * the default template for whatever percentage of the gate pool is still unassigned.
+     */
+    private static void buildDefaultMineshaftGateTemplateIfNeeded(ServerLevel world) {
+        final String templateId = "portal_minas";
+        final String triggerId = "mi_mod:dungeon_gate";
+        List<GeneralConfig.DungeonGatePoolEntry> pool = getDungeonGatePool();
+        GeneralConfig.DungeonGatePoolEntry existing = pool.stream()
+                .filter(entry -> entry != null && templateId.equalsIgnoreCase(entry.id))
+                .findFirst().orElse(null);
+        if (existing != null) return;
+
+        final int y = 64;
+        final int z = 0;
+        int x = 520;
+        BlockPos min = new BlockPos(x, y, z);
+        BlockPos max = new BlockPos(x + 8, y + 8, z + 8);
+        boolean alreadyBuilt = world.getBlockState(min).is(MiModMod.MX_MARKER)
+                && world.getBlockState(max).is(MiModMod.MN_MARKER)
+                && gateContainsTrigger(world, new GateBounds(min, max), triggerId);
+
+        if (!alreadyBuilt) {
+            boolean foundSpace = false;
+            for (int candidateX = 520; candidateX <= 760; candidateX += 12) {
+                BlockPos candidateMin = new BlockPos(candidateX, y, z);
+                BlockPos candidateMax = candidateMin.offset(8, 8, 8);
+                boolean empty = true;
+                for (BlockPos pos : BlockPos.betweenClosed(candidateMin, candidateMax)) {
+                    if (!world.getBlockState(pos).isAir()) {
+                        empty = false;
+                        break;
+                    }
+                }
+                if (empty) {
+                    x = candidateX;
+                    min = candidateMin;
+                    max = candidateMax;
+                    foundSpace = true;
+                    break;
+                }
+            }
+            if (!foundSpace) {
+                MiModMod.LOGGER.error("[mi_mod] no free area found in Mirror for the default Mines gate template");
+                return;
+            }
+
+            // Rough deepslate foundation and a short rail approach.
+            for (int dx = 0; dx <= 8; dx++) for (int dz = 0; dz <= 8; dz++) {
+                Block floor = dx == 0 || dx == 8 || dz == 0 || dz == 8
+                        ? Blocks.POLISHED_DEEPSLATE : Blocks.COBBLED_DEEPSLATE;
+                world.setBlock(min.offset(dx, 0, dz), floor.defaultBlockState(), 3);
+            }
+            for (int dz = 1; dz <= 4; dz++)
+                world.setBlock(min.offset(4, 1, dz), Blocks.RAIL.defaultBlockState(), 3);
+
+            // The rear wall and side buttresses make the portal look embedded in an old mine.
+            for (int dy = 1; dy <= 7; dy++) {
+                for (int dx = 0; dx <= 8; dx++) {
+                    world.setBlock(min.offset(dx, dy, 8), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+                }
+                for (int dz = 4; dz <= 8; dz++) {
+                    world.setBlock(min.offset(0, dy, dz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                    world.setBlock(min.offset(8, dy, dz), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                }
+            }
+
+            // Thick timber portal arch; the 3x4 luminous surface is the actual trigger.
+            for (int dy = 1; dy <= 6; dy++) {
+                world.setBlock(min.offset(2, dy, 5), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+                world.setBlock(min.offset(6, dy, 5), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+            }
+            for (int dx = 2; dx <= 6; dx++) {
+                world.setBlock(min.offset(dx, 1, 5), MiModMod.DUNGEON_FRAME_ANDESITE.defaultBlockState(), 3);
+                world.setBlock(min.offset(dx, 7, 5), MiModMod.DUNGEON_FRAME_CAP.defaultBlockState(), 3);
+            }
+            for (int dy = 2; dy <= 5; dy++)
+                for (int dx = 3; dx <= 5; dx++)
+                    world.setBlock(min.offset(dx, dy, 5), MiModMod.DUNGEON_GATE.defaultBlockState(), 3);
+
+            // Copper rivets, chains and warm hanging lanterns finish the mine entrance.
+            for (int dy : new int[]{1, 6}) {
+                world.setBlock(min.offset(2, dy, 5), MiModMod.DUNGEON_FRAME_COPPER.defaultBlockState(), 3);
+                world.setBlock(min.offset(6, dy, 5), MiModMod.DUNGEON_FRAME_COPPER.defaultBlockState(), 3);
+            }
+            for (int dx : new int[]{1, 7}) {
+                for (int dy = 5; dy <= 7; dy++)
+                    world.setBlock(min.offset(dx, dy, 3), Blocks.CHAIN.defaultBlockState(), 3);
+                world.setBlock(min.offset(dx, 4, 3), Blocks.LANTERN.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true), 3);
+            }
+            for (int dx : new int[]{1, 7}) {
+                world.setBlock(min.offset(dx, 1, 5), Blocks.COPPER_BLOCK.defaultBlockState(), 3);
+                world.setBlock(min.offset(dx, 2, 5), Blocks.CRYING_OBSIDIAN.defaultBlockState(), 3);
+            }
+
+            world.setBlock(min, MiModMod.MX_MARKER.defaultBlockState(), 3);
+            world.setBlock(max, MiModMod.MN_MARKER.defaultBlockState(), 3);
+
+            ArmorStand label = new ArmorStand(EntityType.ARMOR_STAND, world);
+            label.setPos(x + 4.5, y + 9.0, z + 4.5);
+            label.setInvisible(true);
+            label.setNoGravity(true);
+            label.setCustomNameVisible(true);
+            label.setCustomName(Component.literal("Portal de las Minas · PLANTILLA EDITABLE")
+                    .withStyle(ChatFormatting.GOLD));
+            world.addFreshEntity(label);
+        }
+
+        double assignedChance = pool.stream().filter(entry -> entry != null)
+                .mapToDouble(entry -> Math.max(0.0, entry.chancePercent)).sum();
+        double remainingChance = Math.max(0.0, 100.0 - assignedChance);
+        pool.add(new GeneralConfig.DungeonGatePoolEntry(templateId, "Portal de las Minas",
+                min.getX(), min.getY(), min.getZ(), max.getX(), max.getY(), max.getZ(),
+                remainingChance, triggerId));
+        ConfigManager.saveGeneral();
+        MiModMod.LOGGER.info("[mi_mod] registered Mirror portal_minas gate template with {}% probability",
+                String.format(Locale.ROOT, "%.1f", remainingChance));
+    }
+
+    /**
+     * Repeated timber frames, hanging lights, rubble and minecart rails give every built-in
+     * Mines room the same abandoned-mineshaft identity without closing its doorways.
+     */
+    private static void buildMineshaftArchitecture(ServerLevel world, Room room) {
+        int width = room.max.getX() - room.min.getX() + 1;
+        int length = room.max.getZ() - room.min.getZ() + 1;
+        int height = room.max.getY() - room.min.getY() + 1;
+        int supportHeight = Math.min(5, height - 2);
+        if (supportHeight < 4 || width < 9 || length < 9) return;
+
+        BlockPos origin = room.min;
+        int beamY = room.min.getY() + supportHeight;
+        if (room == Room.RAIL_TUNNEL) {
+            for (int along = 4; along < width - 3; along += 6) {
+                boolean doorway = (room.openings.contains(RoomSide.NORTH)
+                        || room.openings.contains(RoomSide.SOUTH))
+                        && Math.abs(along - width / 2) <= TUNNEL_HALF_WIDTH + 1;
+                for (int zOffset : new int[]{2, length - 3}) {
+                    if (!doorway) {
+                        for (int dy = 1; dy < supportHeight; dy++) {
+                            world.setBlock(origin.offset(along, dy, zOffset),
+                                    Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+                        }
+                    }
+                    world.setBlock(origin.offset(along, supportHeight, zOffset),
+                            Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+                }
+                for (int dz = 2; dz <= length - 3; dz++)
+                    world.setBlock(origin.offset(along, supportHeight, dz),
+                            Blocks.SPRUCE_WOOD.defaultBlockState(), 3);
+                BlockPos lantern = origin.offset(along, supportHeight - 1, length / 2);
+                if (world.getBlockState(lantern).isAir()) {
+                    world.setBlock(lantern, Blocks.LANTERN.defaultBlockState()
+                            .setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true), 3);
+                }
+            }
+        } else {
+            for (int zOffset = 3; zOffset < length - 2; zOffset += 6) {
+                boolean sideDoorway = (room.openings.contains(RoomSide.EAST)
+                        || room.openings.contains(RoomSide.WEST))
+                        && Math.abs(zOffset - length / 2) <= TUNNEL_HALF_WIDTH + 1;
+                for (int xOffset : new int[]{2, width - 3}) {
+                    if (!sideDoorway) {
+                        for (int dy = 1; dy < supportHeight; dy++)
+                            world.setBlock(origin.offset(xOffset, dy, zOffset),
+                                    Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+                    }
+                    world.setBlock(origin.offset(xOffset, supportHeight, zOffset),
+                            Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+                }
+                for (int dx = 2; dx <= width - 3; dx++)
+                    world.setBlock(origin.offset(dx, supportHeight, zOffset),
+                            Blocks.SPRUCE_WOOD.defaultBlockState(), 3);
+
+                BlockPos lantern = origin.offset(width / 2, supportHeight - 1, zOffset);
+                if (world.getBlockState(lantern).isAir()) {
+                    world.setBlock(lantern, Blocks.LANTERN.defaultBlockState()
+                            .setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true), 3);
+                }
+            }
+        }
+
+        // Old track fragments are strongest in transit rooms and remain outside the doorway mouths.
+        if (room == Room.CORRIDOR || room == Room.RAIL_TUNNEL) {
+            if (room == Room.RAIL_TUNNEL) {
+                for (int dx = 2; dx <= width - 3; dx++)
+                    world.setBlock(origin.offset(dx, 1, length / 2), Blocks.RAIL.defaultBlockState(), 3);
+            } else {
+                for (int dx = 2; dx <= width - 3; dx++)
+                    world.setBlock(origin.offset(dx, 1, length / 2), Blocks.RAIL.defaultBlockState(), 3);
+            }
+        } else if (room == Room.STOCKPILE) {
+            for (int dx = 4; dx <= width - 5; dx++)
+                world.setBlock(origin.offset(dx, 1, length / 2), Blocks.RAIL.defaultBlockState(), 3);
+        }
+
+        // Rubble and cobwebs stay at the perimeter and never overwrite ore markers or doorways.
+        int[][] rubble = {{2,2},{2,length-3},{width-3,2},{width-3,length-3}};
+        Block[] rubbleBlocks = {Blocks.GRAVEL, Blocks.TUFF, Blocks.COBBLED_DEEPSLATE, Blocks.MOSSY_COBBLESTONE};
+        for (int i = 0; i < rubble.length; i++) {
+            BlockPos debris = origin.offset(rubble[i][0], 1, rubble[i][1]);
+            if (world.getBlockState(debris).isAir())
+                world.setBlock(debris, rubbleBlocks[i].defaultBlockState(), 3);
+            BlockPos web = origin.offset(rubble[i][0], height - 2, rubble[i][1]);
+            if (world.getBlockState(web).isAir())
+                world.setBlock(web, Blocks.COBWEB.defaultBlockState(), 3);
+        }
+
+        // Rough wall braces and occasional ceiling chains make the larger halls feel hand-dug.
+        for (int xOffset : new int[]{1, width - 2}) {
+            for (int zOffset = 3; zOffset < length - 2; zOffset += 6) {
+                world.setBlock(origin.offset(xOffset, 3, zOffset), Blocks.SPRUCE_LOG.defaultBlockState(), 3);
+            }
+        }
+    }
+
     /** Adds timber bracing, hanging lanterns and cobwebs to built-in templates in existing worlds. */
     private static void upgradeMineshaftMirrorTemplatesIfNeeded(ServerLevel world) {
         Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
@@ -1939,6 +2242,7 @@ public final class DungeonManager {
             case FLOODED -> buildFloodedRoom(world, room);
         }
 
+        buildMineshaftArchitecture(world, room);
         markTemplateBounds(world, room);
         ArmorStand label = new ArmorStand(EntityType.ARMOR_STAND, world);
         label.setPos((minX + maxX) / 2.0 + 0.5, minY + 4.5, (minZ + maxZ) / 2.0 + 0.5);
@@ -1995,18 +2299,18 @@ public final class DungeonManager {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int y = minY; y <= maxY; y++)
                     world.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(x, minY, z), Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(x, maxY, z), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x, minY, z), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x, maxY, z), Blocks.TUFF.defaultBlockState(), 3);
             }
         }
         for (int y = minY + 1; y < maxY; y++) {
             for (int x = minX; x <= maxX; x++) {
-                world.setBlock(new BlockPos(x, y, minZ), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(x, y, maxZ), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x, y, minZ), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(x, y, maxZ), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
             }
             for (int z = minZ; z <= maxZ; z++) {
-                world.setBlock(new BlockPos(minX, y, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
-                world.setBlock(new BlockPos(maxX, y, z), Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(minX, y, z), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+                world.setBlock(new BlockPos(maxX, y, z), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
             }
         }
         for (RoomSide side : room.openings) {
