@@ -10,6 +10,8 @@ import com.nocodecrafter.mi_mod.dungeon.DungeonMineMobManager;
 import com.nocodecrafter.mi_mod.dungeon.MineOreMarkerBlock;
 import com.nocodecrafter.mi_mod.dungeon.DungeonCommand;
 import com.nocodecrafter.mi_mod.dungeon.DungeonSigilItem;
+import com.nocodecrafter.mi_mod.items.LifeCrystalItem;
+import com.nocodecrafter.mi_mod.items.ResurrectionCrystalItem;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import com.nocodecrafter.mi_mod.entity.DragonCrabManager;
 import com.nocodecrafter.mi_mod.mechanics.MobMechanics;
@@ -19,6 +21,8 @@ import com.nocodecrafter.mi_mod.mechanics.SpecialCreatureManager;
 import com.nocodecrafter.mi_mod.mechanics.SpawnControlManager;
 import com.nocodecrafter.mi_mod.network.StageEditorPayload;
 import com.nocodecrafter.mi_mod.network.MobSelectorPayload;
+import com.nocodecrafter.mi_mod.network.ResurrectionMenuPayload;
+import com.nocodecrafter.mi_mod.network.ResurrectPlayerPayload;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import com.nocodecrafter.mi_mod.permadeath.PermadeathManager;
 import com.nocodecrafter.mi_mod.progression.ProgressionManager;
@@ -89,6 +93,14 @@ public class MiModMod implements ModInitializer {
             new DungeonSigilItem(new Item.Properties().stacksTo(16)));
     public static final Item CRAB_SHELL = Registry.register(
             BuiltInRegistries.ITEM, id("crab_shell"), new Item(new Item.Properties()));
+    /** Uncraftable consumable: grants one life to a living player, up to the configured cap. */
+    public static final Item LIFE_CRYSTAL = Registry.register(
+            BuiltInRegistries.ITEM, id("life_crystal"),
+            new LifeCrystalItem(new Item.Properties().stacksTo(16)));
+    /** Uncraftable consumable: opens a selector and revives one eliminated online player with one life. */
+    public static final Item RESURRECTION_CRYSTAL = Registry.register(
+            BuiltInRegistries.ITEM, id("resurrection_crystal"),
+            new ResurrectionCrystalItem(new Item.Properties().stacksTo(16)));
 
     public static ResourceLocation id(String path) {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
@@ -98,6 +110,8 @@ public class MiModMod implements ModInitializer {
     public void onInitialize() {
         PayloadTypeRegistry.playS2C().register(StageEditorPayload.TYPE, StageEditorPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(MobSelectorPayload.TYPE, MobSelectorPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(ResurrectionMenuPayload.TYPE, ResurrectionMenuPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playC2S().register(ResurrectPlayerPayload.TYPE, ResurrectPlayerPayload.STREAM_CODEC);
         ItemGroupEvents.modifyEntriesEvent(CreativeModeTabs.NATURAL_BLOCKS).register(entries -> {
             entries.accept(MINE_ORE_MARKER_ITEM);
             entries.accept(METEORITE_BLOCK_ITEM);
