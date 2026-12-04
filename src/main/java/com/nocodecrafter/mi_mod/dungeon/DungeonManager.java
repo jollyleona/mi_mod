@@ -1328,7 +1328,10 @@ public final class DungeonManager {
         for (int width = 0; width < 3; width++) {
             for (int dy = 0; dy < 4; dy++) {
                 BlockPos pos = gate.base().offset(gate.spansX() ? width : 0, dy, gate.spansX() ? 0 : width);
-                world.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+                // Only clear our portal blocks. This also safely removes older 2×3 gates
+                // without accidentally deleting neighbouring room blocks after the size upgrade.
+                if (world.getBlockState(pos).is(MiModMod.DUNGEON_GATE))
+                    world.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
                 GATE_LINKS.remove(key(world, pos));
             }
         }
