@@ -26,4 +26,4 @@ Give one with:
 
 A living player right-clicks to open a selector containing currently connected eliminated players. Selecting a player revives that player in Survival with exactly one remaining life. The crystal is consumed only after a successful resurrection; opening or closing the selector does not consume it.
 
-The resurrection selector currently lists online eliminated players. It does not show offline players.
+The resurrection selector currently lists online eliminated players. It does not show offline players. The list is sorted alphabetically and supports pagination.
