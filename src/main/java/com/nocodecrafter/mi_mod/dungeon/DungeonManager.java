@@ -593,7 +593,7 @@ public final class DungeonManager {
         }
     }
 
-    /** Layout is grown from connected doorways; this validates room footprints and every 7-wide tunnel. */
+    /** Layout is grown from connected doorways; this validates room footprints and every 5-wide tunnel. */
     private static PlacedLayout tryPlaceRoomLayout(RoomLayout layout, Map<Integer, GeneralConfig.DungeonRoomPoolEntry> chosen,
                                                     int centerX, int centerZ, int corridorMin, int corridorMax) {
         Map<Integer, RoomPlacement> placements = new LinkedHashMap<>();
@@ -1067,7 +1067,7 @@ public final class DungeonManager {
                                                     RoomSide side, int centerX, int centerZ,
                                                     int horizontalOffset, int bottomOffset, int clearHeight) {
         Map<Block, Integer> counts = new HashMap<>();
-        // Door jambs: the two blocks immediately outside the five-block clear opening.
+        // Door jambs: the two blocks either side of the three-block clear passage.
         for (int y = bottomOffset; y < bottomOffset + clearHeight; y++) {
             for (int offset : new int[]{-TUNNEL_HALF_WIDTH, TUNNEL_HALF_WIDTH}) {
                 BlockPos pos = doorwayWallPosition(entry, side, centerX, centerZ,
@@ -1325,8 +1325,8 @@ public final class DungeonManager {
     }
 
     private static void removeExitGate(ServerLevel world, ExitGate gate) {
-        for (int width = 0; width < 2; width++) {
-            for (int dy = 0; dy < 3; dy++) {
+        for (int width = 0; width < 3; width++) {
+            for (int dy = 0; dy < 4; dy++) {
                 BlockPos pos = gate.base().offset(gate.spansX() ? width : 0, dy, gate.spansX() ? 0 : width);
                 world.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
                 GATE_LINKS.remove(key(world, pos));
@@ -1806,13 +1806,25 @@ public final class DungeonManager {
         Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
                 .resolve("mi_mod/mirror_mines_ore_variants.version");
         boolean installed = false;
+        int savedRowZ = 48;
         try {
-            installed = Files.exists(versionFile) && Files.readString(versionFile).trim().equals("1");
+            if (Files.exists(versionFile)) {
+                String marker = Files.readString(versionFile).trim();
+                installed = marker.equals("1") || marker.startsWith("1:");
+                if (marker.startsWith("1:")) savedRowZ = Integer.parseInt(marker.substring(2));
+            }
         } catch (Exception exception) {
             MiModMod.LOGGER.warn("[mi_mod] could not read ore variant template version", exception);
         }
 
-        List<MineOreRoomVariant> variants = mineOreRoomVariantsAt(48);
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        // Keep the templates on the same row if a previous world had to use a later free area.
+        GeneralConfig.DungeonRoomPoolEntry savedFirstRoom = pool.stream()
+                .filter(entry -> entry != null && "minerales_4".equalsIgnoreCase(entry.id))
+                .findFirst().orElse(null);
+        if (savedFirstRoom != null) savedRowZ = savedFirstRoom.minZ;
+
+        List<MineOreRoomVariant> variants = mineOreRoomVariantsAt(savedRowZ);
         if (!installed) {
             int freeRow = -1;
             for (int candidateZ = 48; candidateZ <= 448; candidateZ += 34) {
@@ -1829,8 +1841,6 @@ public final class DungeonManager {
             }
             for (MineOreRoomVariant variant : variants) buildMineOreRoomTemplate(world, variant);
         }
-
-        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
         for (MineOreRoomVariant variant : variants) {
             GeneralConfig.DungeonRoomPoolEntry entry = pool.stream()
                     .filter(candidate -> candidate != null && variant.id().equalsIgnoreCase(candidate.id))
@@ -1861,7 +1871,7 @@ public final class DungeonManager {
         if (!installed) {
             try {
                 Files.createDirectories(versionFile.getParent());
-                Files.writeString(versionFile, "1");
+                Files.writeString(versionFile, "1:" + variants.get(0).min().getZ());
             } catch (Exception exception) {
                 MiModMod.LOGGER.error("[mi_mod] could not save ore variant template version", exception);
             }
