@@ -1,3 +1,4 @@
+# Builds the mod and smoke-tests Fabric server startup, including creative tab registration.
 name: Build Minecraft Mod
 
 on:
