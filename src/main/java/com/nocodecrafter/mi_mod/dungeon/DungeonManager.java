@@ -2315,7 +2315,7 @@ public final class DungeonManager {
 
         // Upper landing joins the north doorway, whose floor is eight blocks above the lower floor.
         for (int dx = cx - 2; dx <= cx + 2; dx++)
-            for (int dz = 2; dz <= 4; dz++)
+            for (int dz = 0; dz <= 4; dz++)
                 world.setBlock(new BlockPos(x + dx, y + 8, z + dz),
                         Blocks.SPRUCE_PLANKS.defaultBlockState(), 3);
 
@@ -2439,7 +2439,7 @@ public final class DungeonManager {
                 Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
         ENEMY("enemigos", "Sala de enemigos", new BlockPos(32,64,0), new BlockPos(46,70,14),
                 Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
-        PARKOUR("parkour", "Parkour vertical", new BlockPos(64,63,0), new BlockPos(84,80,24),
+        PARKOUR("parkour", "Parkour", new BlockPos(64,63,0), new BlockPos(84,80,24),
                 Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
         CORRIDOR("pasillo", "Pasillo", new BlockPos(96,64,0), new BlockPos(110,70,14),
                 Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
