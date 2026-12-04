@@ -86,6 +86,8 @@ public final class DungeonManager {
             buildAdditionalMirrorTemplatesIfMissing(mirror);
             buildIndustrialMirrorTemplatesIfMissing(mirror);
             upgradeLiquidMirrorTemplatesIfNeeded(mirror);
+            upgradeParkourMirrorTemplateIfNeeded(mirror);
+            upgradeMineshaftMirrorTemplatesIfNeeded(mirror);
             migrateMirrorTemplateMarkers(mirror);
         } else MiModMod.LOGGER.error("[mi_mod] missing dimension mi_mod:mirror_mines");
     }
@@ -1760,6 +1762,153 @@ public final class DungeonManager {
         }
     }
 
+    /**
+     * Rebuilds the built-in parkour template once when its original bounds are still in use.
+     * Player-resized/custom parkour templates are preserved.
+     */
+    private static void upgradeParkourMirrorTemplateIfNeeded(ServerLevel world) {
+        Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("mi_mod/mirror_mines_parkour_vertical.version");
+        int installedVersion = 0;
+        try {
+            if (Files.exists(versionFile)) installedVersion = Integer.parseInt(Files.readString(versionFile).trim());
+        } catch (Exception exception) {
+            MiModMod.LOGGER.warn("[mi_mod] could not read parkour template version", exception);
+        }
+        if (installedVersion >= 1) return;
+
+        BlockPos oldMin = new BlockPos(64, 63, 0);
+        BlockPos oldMax = new BlockPos(78, 70, 14);
+        Room parkour = Room.PARKOUR;
+        GeneralConfig.DungeonRoomPoolEntry entry = getDungeonRoomPool().stream()
+                .filter(candidate -> candidate != null && candidate.id.equalsIgnoreCase("parkour"))
+                .findFirst().orElse(null);
+        boolean defaultBounds = entry == null
+                || ((entry.minX == oldMin.getX() && (entry.minY == oldMin.getY() || entry.minY == oldMin.getY() + 1)
+                        && entry.minZ == oldMin.getZ() && entry.maxX == oldMax.getX()
+                        && entry.maxY == oldMax.getY() && entry.maxZ == oldMax.getZ())
+                    || (entry.minX == parkour.min.getX() && entry.minY == parkour.min.getY()
+                        && entry.minZ == parkour.min.getZ() && entry.maxX == parkour.max.getX()
+                        && entry.maxY == parkour.max.getY() && entry.maxZ == parkour.max.getZ()));
+        boolean legacyMin = isMinMarker(world.getBlockState(oldMin))
+                || isMinMarker(world.getBlockState(oldMin.above()));
+        boolean legacyMarkers = legacyMin && isMaxMarker(world.getBlockState(oldMax));
+        boolean currentMarkers = isMinMarker(world.getBlockState(parkour.min))
+                && isMaxMarker(world.getBlockState(parkour.max));
+
+        if (defaultBounds && legacyMarkers) {
+            MiModMod.LOGGER.info("[mi_mod] upgrading the original Parkour room to a larger two-level shaft");
+            buildRoom(world, parkour);
+            if (entry != null) updateRoomBounds(entry, new RoomBounds(parkour.min, parkour.max));
+            ConfigManager.saveGeneral();
+        } else if (defaultBounds && currentMarkers) {
+            if (entry != null) updateRoomBounds(entry, new RoomBounds(parkour.min, parkour.max));
+            ConfigManager.saveGeneral();
+        } else {
+            MiModMod.LOGGER.info("[mi_mod] preserving customized Parkour template bounds");
+        }
+
+        try {
+            Files.createDirectories(versionFile.getParent());
+            Files.writeString(versionFile, "1");
+        } catch (Exception exception) {
+            MiModMod.LOGGER.error("[mi_mod] could not save vertical parkour template version", exception);
+        }
+    }
+
+    /** Adds timber bracing, hanging lanterns and cobwebs to built-in templates in existing worlds. */
+    private static void upgradeMineshaftMirrorTemplatesIfNeeded(ServerLevel world) {
+        Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("mi_mod/mirror_mines_mineshaft_style.version");
+        if (Files.exists(versionFile)) return;
+
+        List<GeneralConfig.DungeonRoomPoolEntry> pool = getDungeonRoomPool();
+        int decorated = 0;
+        for (Room builtin : Room.values()) {
+            GeneralConfig.DungeonRoomPoolEntry entry = pool.stream()
+                    .filter(candidate -> candidate != null && candidate.id.equalsIgnoreCase(builtin.id))
+                    .findFirst().orElse(null);
+            if (entry == null) continue;
+            RoomBounds bounds = findRoomBoundsNear(world, entry);
+            if (bounds == null) {
+                MiModMod.LOGGER.warn("[mi_mod] skipped mineshaft styling for {} because its Mx/Mn markers were not found", entry.id);
+                continue;
+            }
+            updateRoomBounds(entry, bounds);
+            RoomTemplateInfo detected = detectTemplateInfo(world, entry);
+            RoomPlacement placement = new RoomPlacement(bounds.min(),
+                    bounds.max().getX() - bounds.min().getX() + 1,
+                    bounds.max().getY() - bounds.min().getY() + 1,
+                    bounds.max().getZ() - bounds.min().getZ() + 1,
+                    detected.doorways());
+            decorateMineshaftRoom(world, placement);
+            decorated++;
+        }
+        ConfigManager.saveGeneral();
+
+        try {
+            Files.createDirectories(versionFile.getParent());
+            Files.writeString(versionFile, "1");
+        } catch (Exception exception) {
+            MiModMod.LOGGER.error("[mi_mod] could not save mineshaft styling version", exception);
+        }
+        MiModMod.LOGGER.info("[mi_mod] applied mine-shaft timber detailing to {} built-in Mirror templates", decorated);
+    }
+
+    /** Timber supports are placed on the walls, leaving each detected five-wide doorway clear. */
+    private static void decorateMineshaftRoom(ServerLevel world, RoomPlacement room) {
+        int supportHeight = Math.min(5, room.height() - 2);
+        if (supportHeight < 4 || room.width() < 11 || room.length() < 11) return;
+        BlockPos origin = room.origin();
+
+        for (RoomSide side : RoomSide.values()) {
+            int axisLength = (side == RoomSide.NORTH || side == RoomSide.SOUTH)
+                    ? room.width() : room.length();
+            DoorwayInfo doorway = room.doorway(side);
+            int center = axisLength / 2;
+            for (int along = 3; along < axisLength - 2; along += 6) {
+                if (doorway != null && Math.abs(along - center) <= TUNNEL_HALF_WIDTH + 1) continue;
+
+                BlockPos post = switch (side) {
+                    case NORTH -> origin.offset(along, 1, 1);
+                    case SOUTH -> origin.offset(along, 1, room.length() - 2);
+                    case WEST -> origin.offset(1, 1, along);
+                    case EAST -> origin.offset(room.width() - 2, 1, along);
+                };
+                for (int dy = 0; dy < supportHeight; dy++)
+                    world.setBlock(post.above(dy), Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState(), 3);
+
+                // Heavy cross-beams link the posts into the familiar mineshaft support frames.
+                for (int offset = -2; offset <= 2; offset++) {
+                    BlockPos beam = switch (side) {
+                        case NORTH, SOUTH -> post.offset(offset, supportHeight - 1, 0);
+                        case WEST, EAST -> post.offset(0, supportHeight - 1, offset);
+                    };
+                    if (beam.getX() > origin.getX() && beam.getX() < origin.getX() + room.width() - 1
+                            && beam.getZ() > origin.getZ()
+                            && beam.getZ() < origin.getZ() + room.length() - 1) {
+                        world.setBlock(beam, Blocks.SPRUCE_WOOD.defaultBlockState(), 3);
+                    }
+                }
+
+                // A hanging lantern on every other support marks the route without lighting it uniformly.
+                if ((along / 6) % 2 == 0) {
+                    BlockPos lantern = post.above(Math.max(1, supportHeight - 2));
+                    world.setBlock(lantern, Blocks.LANTERN.defaultBlockState()
+                            .setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true), 3);
+                }
+            }
+        }
+
+        // Cobwebs high in untouched corners reinforce the abandoned, underground atmosphere.
+        for (int[] corner : new int[][]{{2,2},{2,room.length()-3},{room.width()-3,2},
+                {room.width()-3,room.length()-3}}) {
+            BlockPos web = origin.offset(corner[0], room.height() - 2, corner[1]);
+            if (world.getBlockState(web).isAir())
+                world.setBlock(web, Blocks.COBWEB.defaultBlockState(), 3);
+        }
+    }
+
     private static void buildRoom(ServerLevel world, Room room) {
         int minX = room.min.getX(), minY = room.min.getY(), minZ = room.min.getZ();
         int maxX = room.max.getX(), maxY = room.max.getY(), maxZ = room.max.getZ();
@@ -1777,7 +1926,7 @@ public final class DungeonManager {
         switch (room) {
             case ORE -> buildOreRoom(world, room);
             case ENEMY -> buildEnemyRoom(world, room);
-            case PARKOUR -> buildParkourRoom(world, room);
+            case PARKOUR -> buildVerticalParkourRoom(world, room);
             case CORRIDOR -> buildCorridorRoom(world, room);
             case CROSSROADS, BRANCH3 -> buildCrossroadsRoom(world, room);
             case BEND2 -> buildOreRoom(world, room);
@@ -1861,15 +2010,16 @@ public final class DungeonManager {
             }
         }
         for (RoomSide side : room.openings) {
+            int bottomOffset = doorwayBottomOffset(room, side);
             for (int offset = -TUNNEL_CLEAR_HALF_WIDTH; offset <= TUNNEL_CLEAR_HALF_WIDTH; offset++)
-                for (int dy = 1; dy <= DEFAULT_DOORWAY_HEIGHT; dy++)
+                for (int dy = bottomOffset; dy < bottomOffset + DEFAULT_DOORWAY_HEIGHT; dy++)
                     world.setBlock(doorwayPosition(room, side, offset, dy), Blocks.AIR.defaultBlockState(), 3);
             for (int sideOffset : new int[]{-TUNNEL_HALF_WIDTH, TUNNEL_HALF_WIDTH})
-                for (int dy = 1; dy <= DEFAULT_DOORWAY_HEIGHT; dy++)
+                for (int dy = bottomOffset; dy < bottomOffset + DEFAULT_DOORWAY_HEIGHT; dy++)
                     world.setBlock(doorwayPosition(room, side, sideOffset, dy),
                             Blocks.DEEPSLATE_BRICKS.defaultBlockState(), 3);
             for (int offset = -TUNNEL_CLEAR_HALF_WIDTH; offset <= TUNNEL_CLEAR_HALF_WIDTH; offset++)
-                world.setBlock(doorwayPosition(room, side, offset, DEFAULT_DOORWAY_HEIGHT + 1),
+                world.setBlock(doorwayPosition(room, side, offset, bottomOffset + DEFAULT_DOORWAY_HEIGHT),
                         Blocks.DEEPSLATE_TILES.defaultBlockState(), 3);
         }
         for (int x : new int[]{minX + 1, maxX - 1}) {
@@ -1878,6 +2028,11 @@ public final class DungeonManager {
                     world.setBlock(new BlockPos(x, y, z), Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
             }
         }
+    }
+
+    /** One raised north exit turns the built-in parkour room into an upper mine level. */
+    private static int doorwayBottomOffset(Room room, RoomSide side) {
+        return room == Room.PARKOUR && side == RoomSide.NORTH ? 9 : 1;
     }
 
     private static BlockPos doorwayPosition(Room room, RoomSide side, int offset, int yOffset) {
@@ -2122,6 +2277,59 @@ public final class DungeonManager {
         world.setBlock(new BlockPos(x + width - 4, y + 1, z + length - 4), Blocks.COBWEB.defaultBlockState(), 3);
     }
 
+    /**
+     * Larger two-level mine-shaft parkour chamber. The player starts on the lower level,
+     * crosses the lava pit on rising timber/stone platforms, and reaches the raised north exit.
+     */
+    private static void buildVerticalParkourRoom(ServerLevel world, Room room) {
+        int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
+        int width = room.max.getX() - x + 1;
+        int length = room.max.getZ() - z + 1;
+        int cx = width / 2;
+
+        // Deep lower excavation with a cobbled-deepslate retaining edge.
+        for (int dx = 2; dx < width - 2; dx++) {
+            for (int dz = 2; dz < length - 2; dz++) {
+                world.setBlock(new BlockPos(x + dx, y, z + dz),
+                        Blocks.COBBLED_DEEPSLATE.defaultBlockState(), 3);
+                boolean rim = dx == 2 || dx == width - 3 || dz == 2 || dz == length - 3;
+                world.setBlock(new BlockPos(x + dx, y + 1, z + dz), rim
+                        ? Blocks.MOSSY_COBBLESTONE.defaultBlockState()
+                        : Blocks.LAVA.defaultBlockState(), 3);
+            }
+        }
+
+        // Safe starting apron at the lower south entrance.
+        for (int dx = cx - 2; dx <= cx + 2; dx++)
+            for (int dz = length - 3; dz < length - 1; dz++)
+                world.setBlock(new BlockPos(x + dx, y + 1, z + dz),
+                        Blocks.SPRUCE_PLANKS.defaultBlockState(), 3);
+
+        // Stepping route rises one block at a time toward the north-level doorway.
+        placeParkourPlatform(world, x + cx - 1, y + 2, z + length - 5, Blocks.SPRUCE_PLANKS);
+        placeParkourPlatform(world, x + cx + 1, y + 3, z + length - 8, Blocks.COBBLED_DEEPSLATE);
+        placeParkourPlatform(world, x + cx - 1, y + 4, z + length - 11, Blocks.STRIPPED_SPRUCE_WOOD);
+        placeParkourPlatform(world, x + cx + 1, y + 5, z + length - 14, Blocks.SPRUCE_PLANKS);
+        placeParkourPlatform(world, x + cx - 1, y + 6, z + length - 17, Blocks.COBBLED_DEEPSLATE);
+        placeParkourPlatform(world, x + cx + 1, y + 7, z + 5, Blocks.STRIPPED_SPRUCE_WOOD);
+
+        // Upper landing joins the north doorway, whose floor is eight blocks above the lower floor.
+        for (int dx = cx - 2; dx <= cx + 2; dx++)
+            for (int dz = 2; dz <= 4; dz++)
+                world.setBlock(new BlockPos(x + dx, y + 8, z + dz),
+                        Blocks.SPRUCE_PLANKS.defaultBlockState(), 3);
+
+        // Suspended chains mark the depth of the shaft without obstructing the jump route.
+        int supportX = x + 2;
+        for (int dz : new int[]{5, length - 6}) {
+            for (int dy = 5; dy <= 10; dy++)
+                world.setBlock(new BlockPos(supportX, y + dy, z + dz),
+                        Blocks.CHAIN.defaultBlockState(), 3);
+            world.setBlock(new BlockPos(supportX, y + 4, z + dz),
+                    Blocks.LANTERN.defaultBlockState(), 3);
+        }
+    }
+
     private static void buildParkourRoom(ServerLevel world, Room room) {
         int x = room.min.getX(), y = room.min.getY(), z = room.min.getZ();
 
@@ -2231,7 +2439,7 @@ public final class DungeonManager {
                 Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
         ENEMY("enemigos", "Sala de enemigos", new BlockPos(32,64,0), new BlockPos(46,70,14),
                 Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
-        PARKOUR("parkour", "Parkour", new BlockPos(64,63,0), new BlockPos(78,70,14),
+        PARKOUR("parkour", "Parkour vertical", new BlockPos(64,63,0), new BlockPos(84,80,24),
                 Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
         CORRIDOR("pasillo", "Pasillo", new BlockPos(96,64,0), new BlockPos(110,70,14),
                 Set.of(RoomSide.NORTH, RoomSide.EAST, RoomSide.SOUTH, RoomSide.WEST)),
