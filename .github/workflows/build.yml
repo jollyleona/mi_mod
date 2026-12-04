@@ -87,8 +87,8 @@ jobs:
             cat run/logs/latest.log
             exit 1
           fi
-          if ! grep -Fq "[mi_mod] rebuilt " run/logs/latest.log; then
-            echo "The Mines mineshaft room redesign did not run during startup."
+          if ! grep -Fq "[mi_mod] cleared Mine room templates:" run/logs/latest.log; then
+            echo "The Mines room-template reset did not run during startup."
             cat run/logs/latest.log
             exit 1
           fi
@@ -97,7 +97,7 @@ jobs:
             cat run/logs/latest.log
             exit 1
           fi
-          echo "PASS: Fabric server started, mi_mod initialized, Mines rooms were rebuilt, and the Mirror gate template was registered."
+          echo "PASS: Fabric server started, mi_mod initialized, all Mines room templates were cleared, and the Mirror gate template was registered."
 
       - name: Show generated JARs
         run: |

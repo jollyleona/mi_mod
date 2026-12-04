@@ -135,6 +135,53 @@ public final class ConfigManager {
         MiModMod.LOGGER.info("[mi_mod] config loaded: {} levels ({}), general ({})", levels.size(), levelsSource, generalSource);
     }
 
+    /** Returns active and global Mine room bounds before their registrations are deleted. */
+    public static List<GeneralConfig.DungeonRoomPoolEntry> getMineDungeonRoomTemplatesForReset() {
+        List<GeneralConfig.DungeonRoomPoolEntry> result = new ArrayList<>();
+        collectMineRoomEntries(general, result);
+
+        Path globalPath = globalDir().resolve("general.json");
+        if (activeGeneralPath == null || !activeGeneralPath.equals(globalPath)) {
+            GeneralConfig globalConfig = read(globalPath, GeneralConfig.class);
+            collectMineRoomEntries(globalConfig, result);
+        }
+        return List.copyOf(result);
+    }
+
+    /** Deletes Mine room registrations from the active config and global fallback, but not gate templates. */
+    public static void clearMineDungeonRoomPools() {
+        removeMineRoomEntries(general);
+        saveGeneral();
+
+        Path globalPath = globalDir().resolve("general.json");
+        if (activeGeneralPath == null || !activeGeneralPath.equals(globalPath)) {
+            GeneralConfig globalConfig = read(globalPath, GeneralConfig.class);
+            if (globalConfig != null) {
+                removeMineRoomEntries(globalConfig);
+                write(globalPath, globalConfig);
+            }
+        }
+    }
+
+    private static void collectMineRoomEntries(GeneralConfig config,
+                                               List<GeneralConfig.DungeonRoomPoolEntry> target) {
+        if (config == null || config.dungeonRoomPools == null) return;
+        for (Map.Entry<String, List<GeneralConfig.DungeonRoomPoolEntry>> entry :
+                config.dungeonRoomPools.entrySet()) {
+            if (!"mines".equalsIgnoreCase(entry.getKey()) || entry.getValue() == null) continue;
+            for (GeneralConfig.DungeonRoomPoolEntry room : entry.getValue()) {
+                if (room != null) target.add(room);
+            }
+        }
+    }
+
+    private static void removeMineRoomEntries(GeneralConfig config) {
+        if (config == null || config.dungeonRoomPools == null) return;
+        List<String> keys = config.dungeonRoomPools.keySet().stream()
+                .filter(key -> "mines".equalsIgnoreCase(key)).toList();
+        for (String key : keys) config.dungeonRoomPools.remove(key);
+    }
+
     /** Saves the in-memory general config to the global file (used by admin commands). */
     public static void saveGeneral() {
         if (activeGeneralPath == null) activeGeneralPath = globalDir().resolve("general.json");

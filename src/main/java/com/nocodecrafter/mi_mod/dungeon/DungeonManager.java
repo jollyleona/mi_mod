@@ -82,13 +82,8 @@ public final class DungeonManager {
         restoreInstances(server);
         ServerLevel mirror = server.getLevel(MIRROR_MINES);
         if (mirror != null) {
-            buildMirrorTemplatesIfMissing(mirror);
-            buildAdditionalMirrorTemplatesIfMissing(mirror);
-            buildIndustrialMirrorTemplatesIfMissing(mirror);
-            upgradeLiquidMirrorTemplatesIfNeeded(mirror);
-            upgradeParkourMirrorTemplateIfNeeded(mirror);
-            upgradeMineshaftMirrorTemplatesIfNeeded(mirror);
-            rebuildMineshaftMirrorTemplatesIfNeeded(mirror);
+            clearMineRoomTemplatesIfNeeded(mirror);
+            // Gate templates are independent from room templates and remain available.
             buildDefaultMineshaftGateTemplateIfNeeded(mirror);
             migrateMirrorTemplateMarkers(mirror);
         } else MiModMod.LOGGER.error("[mi_mod] missing dimension mi_mod:mirror_mines");
@@ -1640,6 +1635,98 @@ public final class DungeonManager {
         return false;
     }
 
+    /**
+     * Removes every built-in and registered custom Mines room template once.
+     * Gate templates use a separate pool and are intentionally preserved.
+     */
+    private static void clearMineRoomTemplatesIfNeeded(ServerLevel world) {
+        Path versionFile = world.getServer().getWorldPath(LevelResource.ROOT)
+                .resolve("mi_mod/mirror_mines_rooms_cleared.version");
+        try {
+            if (Files.exists(versionFile) && Files.readString(versionFile).trim().equals("1")) return;
+        } catch (Exception exception) {
+            MiModMod.LOGGER.warn("[mi_mod] could not read room reset version; clearing Mine templates again", exception);
+        }
+
+        List<RoomBounds> boundsToClear = new ArrayList<>();
+        for (Room builtin : Room.values()) {
+            boundsToClear.add(new RoomBounds(builtin.min, builtin.max));
+        }
+
+        List<GeneralConfig.DungeonRoomPoolEntry> registered =
+                ConfigManager.getMineDungeonRoomTemplatesForReset();
+        for (GeneralConfig.DungeonRoomPoolEntry entry : registered) {
+            boundsToClear.add(new RoomBounds(
+                    new BlockPos(entry.minX, entry.minY, entry.minZ),
+                    new BlockPos(entry.maxX, entry.maxY, entry.maxZ)));
+        }
+
+        Set<String> seenBounds = new HashSet<>();
+        int cleared = 0;
+        for (RoomBounds bounds : boundsToClear) {
+            if (!isSafeRoomTemplateBounds(bounds)) {
+                MiModMod.LOGGER.warn("[mi_mod] skipped unsafe room-template bounds during reset: {} to {}",
+                        bounds.min(), bounds.max());
+                continue;
+            }
+            String key = bounds.min().toShortString() + "|" + bounds.max().toShortString();
+            if (!seenBounds.add(key)) continue;
+            clearMirrorRoomTemplate(world, bounds);
+            cleared++;
+        }
+
+        ConfigManager.clearMineDungeonRoomPools();
+        try {
+            Files.createDirectories(versionFile.getParent());
+            Files.writeString(versionFile, "1");
+        } catch (Exception exception) {
+            MiModMod.LOGGER.error("[mi_mod] could not save Mine room reset version", exception);
+        }
+        MiModMod.LOGGER.info("[mi_mod] cleared Mine room templates: {} template regions and {} registered entries; automatic room recreation disabled",
+                cleared, registered.size());
+    }
+
+    private static boolean isSafeRoomTemplateBounds(RoomBounds bounds) {
+        int width = bounds.max().getX() - bounds.min().getX() + 1;
+        int height = bounds.max().getY() - bounds.min().getY() + 1;
+        int length = bounds.max().getZ() - bounds.min().getZ() + 1;
+        return width >= 11 && width <= 31 && height >= 7 && height <= 32
+                && length >= 11 && length <= 31;
+    }
+
+    private static void clearMirrorRoomTemplate(ServerLevel world, RoomBounds bounds) {
+        BlockPos min = bounds.min();
+        BlockPos max = bounds.max();
+        AABB entityBounds = new AABB(
+                min.getX() - 2, min.getY() - 2, min.getZ() - 2,
+                max.getX() + 3, max.getY() + 6, max.getZ() + 3);
+        for (ArmorStand stand : world.getEntitiesOfClass(ArmorStand.class, entityBounds)) {
+            stand.discard();
+        }
+
+        // Remove the room volume, including its Mx/Mn corner markers.
+        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
+            world.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+        }
+
+        // The original built-in blueprints used a yellow-glass outline one block outside the volume.
+        int y = min.getY();
+        for (int x = min.getX() - 1; x <= max.getX() + 1; x++) {
+            for (int z : new int[]{min.getZ() - 1, max.getZ() + 1}) {
+                BlockPos outline = new BlockPos(x, y, z);
+                if (world.getBlockState(outline).is(Blocks.YELLOW_STAINED_GLASS))
+                    world.setBlock(outline, Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+        for (int z = min.getZ(); z <= max.getZ(); z++) {
+            for (int x : new int[]{min.getX() - 1, max.getX() + 1}) {
+                BlockPos outline = new BlockPos(x, y, z);
+                if (world.getBlockState(outline).is(Blocks.YELLOW_STAINED_GLASS))
+                    world.setBlock(outline, Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+    }
+
     /** Version of the starter blueprints written into the mirror dimension. */
     private static final int MIRROR_TEMPLATE_VERSION = 1;
 
@@ -3186,19 +3273,9 @@ public final class DungeonManager {
         if (general.dungeonRoomPools.get("mines") == null)
             general.dungeonRoomPools.put("mines", new ArrayList<>());
         List<GeneralConfig.DungeonRoomPoolEntry> pool = general.dungeonRoomPools.get("mines");
+        // An empty pool is intentional: new room templates are added one at a time by the owner.
+        // Never repopulate the original built-in rooms automatically.
         boolean changed = false;
-
-        for (Room room : Room.values()) {
-            boolean exists = pool.stream().anyMatch(entry -> entry != null && room.id.equalsIgnoreCase(entry.id));
-            if (!exists) {
-                pool.add(new GeneralConfig.DungeonRoomPoolEntry(
-                        room.id, room.display, roomCategory(room),
-                        room.min.getX(), room.min.getY(), room.min.getZ(),
-                        room.max.getX(), room.max.getY(), room.max.getZ(),
-                        defaultRoomChance(room)));
-                changed = true;
-            }
-        }
 
         // Older configs stored the same value as chancePercent. Treat it as a relative
         // weight instead of normalizing it to 100; this preserves every room's old ratio.
