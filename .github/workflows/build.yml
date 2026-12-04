@@ -87,15 +87,17 @@ jobs:
             cat run/logs/latest.log
             exit 1
           fi
-          echo "Waiting for the Mine room-template reset and ore variant registration..."
-          RESET_COMPLETE=false
+          echo "Waiting for the complete Mines template and gate registration..."
+          TEMPLATES_READY=false
           for attempt in $(seq 1 60); do
-            if grep -Fq "[mi_mod] cleared Mine room templates:" run/logs/latest.log 2>/dev/null; then
-              RESET_COMPLETE=true
+            if grep -Fq "[mi_mod] cleared Mine room templates:" run/logs/latest.log 2>/dev/null \
+              && grep -Fq "registered 4 Mine ore room variants with doorway counts 4/3/2/1" run/logs/latest.log 2>/dev/null \
+              && grep -Fq "registered Mirror portal_minas gate template" run/logs/latest.log 2>/dev/null; then
+              TEMPLATES_READY=true
               break
             fi
             if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-              echo "Server process exited before the Mines room-template reset."
+              echo "Server process exited before the Mines templates were registered."
               cat server-smoke-console.log
               test -f run/logs/latest.log && cat run/logs/latest.log
               exit 1
@@ -103,8 +105,8 @@ jobs:
             sleep 1
           done
 
-          if [ "$RESET_COMPLETE" != true ]; then
-            echo "The Mines room-template reset did not run within 60 seconds after server startup."
+          if [ "$TEMPLATES_READY" != true ]; then
+            echo "Mines room variants or gate templates were not fully registered within 60 seconds after server startup."
             cat server-smoke-console.log
             test -f run/logs/latest.log && cat run/logs/latest.log
             exit 1
