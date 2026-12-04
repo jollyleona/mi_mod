@@ -27,3 +27,8 @@ Give one with:
 A living player right-clicks to open a selector containing currently connected eliminated players. Selecting a player revives that player in Survival with exactly one remaining life. The crystal is consumed only after a successful resurrection; opening or closing the selector does not consume it.
 
 The resurrection selector currently lists online eliminated players. It does not show offline players.
+
+
+## Creative inventory
+
+All registered player-facing Mi Mod items are grouped in the dedicated creative tab named **Mi Mod - Objetos** (Spanish) / **Mi Mod Items** (English). Add new registered items to the `MI_MOD_TAB` display-items list in `MiModMod.java`.
