@@ -39,6 +39,7 @@ import net.fabricmc.fabric.api.object.builder.v1.entity.FabricEntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.SpawnEggItem;
+import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.network.chat.Component;
@@ -109,7 +110,7 @@ public class MiModMod implements ModInitializer {
      */
     public static final CreativeModeTab MI_MOD_TAB = Registry.register(
             BuiltInRegistries.CREATIVE_MODE_TAB, id("main"),
-            CreativeModeTab.builder()
+            FabricItemGroup.builder()
                     .title(Component.translatable("itemGroup.mi_mod"))
                     .icon(() -> new ItemStack(LIFE_CRYSTAL))
                     .displayItems((parameters, output) -> {
