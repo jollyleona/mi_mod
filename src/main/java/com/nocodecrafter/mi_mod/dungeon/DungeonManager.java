@@ -911,7 +911,7 @@ public final class DungeonManager {
             }
         }
 
-        for (Map.Entry<Integer, RoomSide> exit : exitSides.entrySet()) {
+        for (Map.Entry<Integer, RoomSide> exit : exitCandidates) {
             ExitGate gate = gateAtRoomSide(placements.get(exit.getKey()), exit.getValue());
             in.exitGates.add(gate);
             placeExitGate(target, in.id, gate);
@@ -1997,8 +1997,7 @@ public final class DungeonManager {
         Integer doorwayOffset = variant.doorwayOffsets().get(side);
         if (doorwayOffset == null || yOffset < 1 || yOffset > 4) return false;
         int centre = (side == RoomSide.NORTH || side == RoomSide.SOUTH)
-                ? variant.min().getX() + variant.width() / 2
-                : variant.min().getZ() + variant.length() / 2;
+                ? variant.width() / 2 : variant.length() / 2;
         return Math.abs((along - centre) - doorwayOffset) <= 1;
     }
 
