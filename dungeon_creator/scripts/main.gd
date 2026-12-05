@@ -3078,10 +3078,16 @@ func _import_nbt_from_path(path: String) -> void:
 	_begin_history_action()
 	_clear_room()
 	var dimensions: Array = root.get("size", [48, 1, 48])
+	var import_offset_x := 0
+	var import_offset_z := 0
 	if dimensions.size() >= 3:
-		base_width = clampf(float(dimensions[0]), 4.0, 256.0)
-		base_length = clampf(float(dimensions[2]), 4.0, 256.0)
+		# Round the imported footprint up to even dimensions so the complete
+		# structure fits the centered integer-block build grid.
+		base_width = clampf(ceilf(float(dimensions[0]) / 2.0) * 2.0, 4.0, 256.0)
+		base_length = clampf(ceilf(float(dimensions[2]) / 2.0) * 2.0, 4.0, 256.0)
 		_update_base_geometry()
+		import_offset_x = roundi(BASE_CENTER.x - base_width * 0.5)
+		import_offset_z = roundi(BASE_CENTER.y - base_length * 0.5)
 	var previous_layer := active_layer_name
 	for entry in blocks:
 		if not (entry is Dictionary):
@@ -3103,11 +3109,11 @@ func _import_nbt_from_path(path: String) -> void:
 		if _is_slab(block_id) and str(properties.get("type", "bottom")) == "top":
 			y_half += 1
 		active_layer_name = "Suelo" if int(position[1]) == 0 else "Decoración"
-		_place_block(Vector3i(int(position[0]), y_half, int(position[2])), block_id, properties)
+		_place_block(Vector3i(int(position[0]) + import_offset_x, y_half, int(position[2]) + import_offset_z), block_id, properties)
 	active_layer_name = previous_layer
 	_commit_history_action()
 	_refresh_layer_visibility()
-	_set_status("NBT importado: %d bloques. Entidades y datos de bloque especiales se omiten." % placed_blocks.size())
+	_set_status("NBT importado: %d/%d bloques colocados. Las entidades y los datos de bloque especiales se omiten." % [placed_blocks.size(), blocks.size()])
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
