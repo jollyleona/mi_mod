@@ -751,7 +751,7 @@ func _add_header_button(parent: HBoxContainer, text_value: String, callback: Cal
 	button.pressed.connect(callback)
 	parent.add_child(button)
 
-func _add_choice_button(parent: Node, text_value: String, group: ButtonGroup, callback: Callable, value: int) -> Button:
+func _add_choice_button(parent: Node, text_value: String, group: ButtonGroup, callback: Callable, value: Variant) -> Button:
 	var button := Button.new()
 	button.text = text_value
 	button.toggle_mode = true
@@ -1841,6 +1841,8 @@ func _refresh_selection_visuals() -> void:
 		else:
 			if outline != null:
 				outline.queue_free()
+	if selection_actions_container != null:
+		selection_actions_container.visible = not selected_blocks.is_empty()
 	if selection_actions_container != null:
 		selection_actions_container.visible = not selected_blocks.is_empty()
 	_update_selection_gizmo()
