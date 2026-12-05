@@ -209,6 +209,7 @@ func _run_tests() -> void:
 		return
 	editor.set("gizmo_dragging", false)
 	print("TEST: searchable brush materials")
+	editor.call("_open_brush_editor")
 	editor.call("_on_brush_material_search_changed", "diamond")
 	var brush_results: OptionButton = editor.get("brush_material_results")
 	if not _check(brush_results != null and brush_results.item_count > 0, "La búsqueda de materiales del pincel no devuelve resultados para diamond."):
