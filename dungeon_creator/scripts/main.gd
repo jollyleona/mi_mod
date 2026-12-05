@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.6.4"
+const APP_VERSION := "0.6.5"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -96,6 +96,9 @@ var brush_window: Window
 var brush_rows: VBoxContainer
 var brush_preset_option: OptionButton
 var brush_name_field: LineEdit
+var brush_material_search: LineEdit
+var brush_material_results: OptionButton
+var gizmo_preview_added: Dictionary = {}
 var brush_presets: Dictionary = {}
 var active_brush: Array[Dictionary] = []
 var brush_random := false
@@ -702,6 +705,7 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 				elif gizmo_dragging:
 					gizmo_dragging = false
 					_commit_history_action()
+					gizmo_preview_added.clear()
 				elif current_tool == "door" and not door_drag_start.is_empty():
 					var end_hit := _raycast_world(mouse_event.position)
 					if not end_hit.is_empty():
@@ -958,10 +962,11 @@ func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}) 
 		return false
 	return _add_block_visual(normalized, block_id, props)
 
-func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary) -> bool:
+func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary, refresh_selection: bool = true) -> bool:
 	placed_blocks[pos] = {"id": block_id, "properties": properties.duplicate(true)}
 	if block_id in AIR_IDS:
-		_refresh_selection_visuals()
+		if refresh_selection:
+			_refresh_selection_visuals()
 		return true
 	var is_slab := _is_slab(block_id)
 	var double_slab := is_slab and str(properties.get("type", "bottom")) == "double"
@@ -986,8 +991,25 @@ func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary) 
 	body.add_child(mesh_node)
 	world_root.add_child(body)
 	block_nodes[pos] = body
-	_refresh_selection_visuals()
+	if refresh_selection:
+		_refresh_selection_visuals()
 	return true
+
+func _place_block_fast_empty(pos: Vector3i, block_id: String, properties: Dictionary) -> bool:
+	if pos.y < 0:
+		return false
+	var normalized := pos
+	var props := properties.duplicate(true)
+	var y_block := floori(float(pos.y) / 2.0)
+	if _is_slab(block_id):
+		var slab_type := str(props.get("type", "bottom"))
+		if slab_type not in ["bottom", "top", "double"]:
+			slab_type = "bottom"
+		props["type"] = slab_type
+		normalized.y = y_block * 2 + (1 if slab_type == "top" else 0)
+	else:
+		normalized.y = y_block * 2
+	return _add_block_visual(normalized, block_id, props, false)
 
 func _remove_block(pos: Vector3i) -> void:
 	if not placed_blocks.has(pos):
@@ -1201,6 +1223,20 @@ func _begin_gizmo_drag(axis_index: int, mouse_position: Vector2) -> void:
 	gizmo_drag_original_selection = selected_blocks.duplicate(true)
 	_set_status("Eje %s · modo %s (1 extender / 2 mover)." % [["X", "Y", "Z"][axis_index], transform_mode])
 
+func _clear_gizmo_preview() -> void:
+	if gizmo_preview_added.is_empty():
+		return
+	for key in gizmo_preview_added.keys():
+		var pos: Vector3i = key
+		if block_nodes.has(pos):
+			var node: Node3D = block_nodes[pos]
+			block_nodes.erase(pos)
+			node.queue_free()
+		placed_blocks.erase(pos)
+		selected_blocks.erase(pos)
+	gizmo_preview_added.clear()
+	_refresh_selection_visuals()
+
 func _update_gizmo_drag(mouse_position: Vector2) -> void:
 	if not gizmo_dragging or history_before.is_empty():
 		return
@@ -1219,11 +1255,13 @@ func _update_gizmo_drag(mouse_position: Vector2) -> void:
 		offset.x = roundi(world_amount)
 	else:
 		offset.z = roundi(world_amount)
-	_restore_room_state(history_before)
-	selected_blocks = gizmo_drag_original_selection.duplicate(true)
 	if transform_mode == "move":
+		_restore_room_state(history_before)
+		selected_blocks = gizmo_drag_original_selection.duplicate(true)
 		_move_selection_preview(offset)
 	else:
+		_clear_gizmo_preview()
+		selected_blocks = gizmo_drag_original_selection.duplicate(true)
 		var amount := offset.x if gizmo_drag_axis_index == 0 else offset.y if gizmo_drag_axis_index == 1 else offset.z
 		_extend_selection_preview(gizmo_drag_axis_index, amount)
 	_refresh_selection_visuals()
@@ -1253,36 +1291,53 @@ func _move_selection_preview(offset: Vector3i) -> void:
 func _extend_selection_preview(axis_index: int, signed_offset: int) -> void:
 	if signed_offset == 0 or selected_blocks.is_empty():
 		return
-	var entries: Array = []
+	var entries_by_layer: Dictionary = {}
 	var min_value := 2147483647
 	var max_value := -2147483647
 	for key in selected_blocks.keys():
 		var pos: Vector3i = key
+		if not placed_blocks.has(pos):
+			continue
 		var value := pos.x if axis_index == 0 else pos.y if axis_index == 1 else pos.z
 		min_value = mini(min_value, value)
 		max_value = maxi(max_value, value)
-		entries.append({"pos": pos, "record": placed_blocks[pos].duplicate(true)})
+		if not entries_by_layer.has(value):
+			entries_by_layer[value] = []
+		entries_by_layer[value].append({"pos":pos,"record":placed_blocks[pos]})
+	if entries_by_layer.is_empty():
+		return
 	var unit_step := 2 if axis_index == 1 else 1
 	var pattern_step := maxi(unit_step, max_value - min_value + unit_step)
 	var pattern_layers := maxi(1, ceili(float(pattern_step) / float(unit_step)))
 	var layers := mini(128, floori(float(abs(signed_offset)) / float(unit_step)))
 	var direction := 1 if signed_offset > 0 else -1
+	# Cache occupied cells once. This avoids scanning every placed block for every new block.
+	var occupied_cells: Dictionary = {}
+	for existing_key in placed_blocks.keys():
+		var existing: Vector3i = existing_key
+		occupied_cells[Vector3i(existing.x, floori(float(existing.y) / 2.0), existing.z)] = true
 	var expanded := selected_blocks.duplicate(true)
+	# Build one complete row at a time, copying only the selected edge layer for that row.
 	for layer in range(1, layers + 1):
 		var source_edge := min_value + ((layer - 1) % pattern_layers) * unit_step if direction > 0 else max_value - ((layer - 1) % pattern_layers) * unit_step
-		for entry in entries:
+		var row: Array = entries_by_layer.get(source_edge, [])
+		if row.is_empty():
+			continue
+		var target_axis := max_value + layer * unit_step if direction > 0 else min_value - layer * unit_step
+		for entry in row:
 			var source: Vector3i = entry["pos"]
-			var source_value := source.x if axis_index == 0 else source.y if axis_index == 1 else source.z
-			if source_value != source_edge:
-				continue
-			var target_axis := max_value + layer * unit_step if direction > 0 else min_value - layer * unit_step
 			var target := Vector3i(target_axis, source.y, source.z) if axis_index == 0 else Vector3i(source.x, target_axis, source.z) if axis_index == 1 else Vector3i(source.x, source.y, target_axis)
-			if _find_block_in_cell(target.x, floori(float(target.y) / 2.0), target.z) != null:
+			var cell := Vector3i(target.x, floori(float(target.y) / 2.0), target.z)
+			if occupied_cells.has(cell):
 				continue
 			var record: Dictionary = entry["record"]
-			if _place_block(target, str(record["id"]), record.get("properties", {})):
+			if _place_block_fast_empty(target, str(record["id"]), record.get("properties", {})):
+				occupied_cells[cell] = true
 				expanded[target] = true
+				if gizmo_dragging:
+					gizmo_preview_added[target] = true
 	selected_blocks = expanded
+	_refresh_selection_visuals()
 
 func _update_selection_gizmo() -> void:
 	if selection_gizmo != null and is_instance_valid(selection_gizmo):
@@ -1831,6 +1886,26 @@ func _build_brush_editor() -> void:
 	intro.text = "Añade bloques y asigna un peso porcentual. Los pesos se normalizan automáticamente para decidir qué bloque aparece al pintar."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root_box.add_child(intro)
+	var material_search_row := HBoxContainer.new()
+	material_search_row.add_theme_constant_override("separation", 6)
+	root_box.add_child(material_search_row)
+	brush_material_search = LineEdit.new()
+	brush_material_search.placeholder_text = "Buscar material por nombre o ID..."
+	brush_material_search.clear_button_enabled = true
+	brush_material_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brush_material_search.text_changed.connect(_on_brush_material_search_changed)
+	material_search_row.add_child(brush_material_search)
+	brush_material_results = OptionButton.new()
+	brush_material_results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	material_search_row.add_child(brush_material_results)
+	var add_found_button := Button.new()
+	add_found_button.text = "Añadir material"
+	add_found_button.pressed.connect(func() -> void:
+		if brush_material_results != null and brush_material_results.selected >= 0:
+			_add_brush_row(str(brush_material_results.get_item_metadata(brush_material_results.selected)), 50.0)
+	)
+	material_search_row.add_child(add_found_button)
+	_refresh_brush_material_results()
 	var preset_row := HBoxContainer.new()
 	root_box.add_child(preset_row)
 	brush_preset_option = OptionButton.new()
@@ -1869,6 +1944,24 @@ func _build_brush_editor() -> void:
 	actions.add_child(clear_button)
 	brush_window.close_requested.connect(func() -> void: brush_window.hide())
 	_add_brush_row(selected_block_id, 100.0)
+
+func _on_brush_material_search_changed(query: String) -> void:
+	_refresh_brush_material_results(query)
+
+func _refresh_brush_material_results(query: String = "") -> void:
+	if brush_material_results == null:
+		return
+	brush_material_results.clear()
+	var normalized_query := query.strip_edges().to_lower()
+	for entry in block_catalog:
+		var id := str(entry.get("id", ""))
+		var name := str(entry.get("name", ""))
+		var searchable := (name + " " + id + " " + str(entry.get("category", ""))).to_lower()
+		if normalized_query.is_empty() or searchable.contains(normalized_query):
+			brush_material_results.add_item(name + " · " + id)
+			brush_material_results.set_item_metadata(brush_material_results.item_count - 1, id)
+	if brush_material_results.item_count > 0:
+		brush_material_results.select(0)
 
 func _add_brush_row(block_id: String = "", weight: float = 50.0) -> void:
 	if brush_rows == null:

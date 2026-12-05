@@ -196,6 +196,26 @@ func _run_tests() -> void:
 	placed = editor.get("placed_blocks")
 	if not _check(placed.has(Vector3i(0,0,2)) and placed.has(Vector3i(-1,0,2)), "Extender no prolongó el bloque hacia -X."):
 		return
+	editor.call("_restore_room_state", {"blocks":{Vector3i(1,0,2):{"id":"minecraft:stone","properties":{}},Vector3i(10,0,2):{"id":"minecraft:dirt","properties":{}}},"doors":[]})
+	editor.set("selected_blocks", {Vector3i(1,0,2):true})
+	editor.set("gizmo_dragging", true)
+	editor.call("_extend_selection_preview", 0, 2)
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(Vector3i(2,0,2)) and placed.has(Vector3i(3,0,2)) and placed.has(Vector3i(10,0,2)), "El estiramiento por filas no conserva los bloques existentes de la habitación."):
+		return
+	editor.call("_clear_gizmo_preview")
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(Vector3i(1,0,2)) and placed.has(Vector3i(10,0,2)) and not placed.has(Vector3i(2,0,2)), "Limpiar la previsualización eliminó bloques originales o dejó filas temporales."):
+		return
+	editor.set("gizmo_dragging", false)
+	print("TEST: searchable brush materials")
+	editor.call("_on_brush_material_search_changed", "diamond")
+	var brush_results: OptionButton = editor.get("brush_material_results")
+	if not _check(brush_results != null and brush_results.item_count > 0, "La búsqueda de materiales del pincel no devuelve resultados para diamond."):
+		return
+	var first_brush_material := str(brush_results.get_item_metadata(0))
+	if not _check(first_brush_material.contains("diamond"), "El buscador del pincel no filtra por identificador de material."):
+		return
 	print("TEST: grid spacing and weighted brush fallback")
 	editor.call("_on_grid_spacing_changed", 0.5)
 	if not _check(is_equal_approx(float(editor.get("grid_spacing")), 0.5), "No se actualizó el tamaño de la cuadrícula."):
