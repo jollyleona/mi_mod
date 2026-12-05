@@ -26,7 +26,7 @@ func load_all() -> Array:
 
 func create_template(template_name: String, data: Dictionary) -> String:
 	var items := load_all()
-	var template_id := "template_%d" % int(Time.get_unix_time_from_system())
+	var template_id := "template_%d" % int(Time.get_ticks_msec())
 	items.append({"id": template_id, "name": template_name.strip_edges(), "built_in": false, "data": data.duplicate(true)})
 	_save_all(items)
 	return template_id
@@ -96,8 +96,6 @@ func _corridor_data() -> Dictionary:
 			if z == 0 or z == 14:
 				for y in range(1, 4):
 					_add_block(blocks, x, y * 2, z, "minecraft:stone_bricks", "Paredes")
-			if y_unused():
-				pass
 			if z % 3 == 0:
 				_add_block(blocks, x, 8, z, "minecraft:stone_brick_slab", "Techo")
 	return _data(Vector3i(5, 5, 15), blocks)
@@ -148,5 +146,3 @@ func _add_block(blocks: Array, x: int, y_half: int, z: int, block_id: String, la
 		properties["type"] = "bottom"
 	blocks.append({"pos":[x,y_half,z],"id":block_id,"properties":properties,"layer":layer})
 
-func y_unused() -> bool:
-	return false
