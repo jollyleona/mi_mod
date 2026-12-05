@@ -65,6 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           timeout 90s "$GODOT_BIN" --headless --path dungeon_creator --script res://tests/run_tests.gd
+          python3 dungeon_creator/tests/verify_nbt.py /tmp/mi-mod-dungeon-creator-test.nbt
 
       - name: Export Windows application
         shell: bash

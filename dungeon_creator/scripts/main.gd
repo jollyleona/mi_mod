@@ -1067,14 +1067,20 @@ func _export_nbt_to_path(path: String) -> void:
 	if placed_blocks.is_empty():
 		_set_status("Añade bloques antes de exportar.")
 		return
-	var bytes := _build_nbt_bytes()
-	var file := FileAccess.open_compressed(path,FileAccess.WRITE,FileAccess.COMPRESSION_GZIP)
+	var nbt_bytes := _build_nbt_bytes()
+	# FileAccess.open_compressed adds a Godot-specific wrapper. Minecraft expects
+	# a plain GZIP stream, so compress the NBT byte array and write it unchanged.
+	var gzip_bytes := nbt_bytes.compress(FileAccess.COMPRESSION_GZIP)
+	if gzip_bytes.size() < 18 or gzip_bytes[0] != 31 or gzip_bytes[1] != 139:
+		_set_status("No se pudo generar una cabecera GZIP válida.")
+		return
+	var file := FileAccess.open(path,FileAccess.WRITE)
 	if file == null:
 		_set_status("No se pudo crear el NBT: "+error_string(FileAccess.get_open_error()))
 		return
-	file.store_buffer(bytes)
+	file.store_buffer(gzip_bytes)
 	file.close()
-	_set_status("NBT exportado: "+path.get_file())
+	_set_status("NBT GZIP exportado: "+path.get_file())
 
 func _build_nbt_bytes() -> PackedByteArray:
 	var bounds:=_room_origin_bounds()

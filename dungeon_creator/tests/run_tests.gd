@@ -15,7 +15,6 @@ func _run_tests() -> void:
 	var packed := load("res://scenes/main.tscn") as PackedScene
 	if not _check(packed != null, "No se pudo cargar la escena principal."):
 		return
-
 	var editor := packed.instantiate()
 	root.add_child(editor)
 	await process_frame
@@ -27,11 +26,11 @@ func _run_tests() -> void:
 		return
 
 	print("TEST: block placement and slab half-height")
-	if not _check(bool(editor.call("_place_block", Vector3i(1, 0, 2), "minecraft:stone")), "No se pudo colocar piedra."):
+	if not _check(bool(editor.call("_place_block", Vector3i(1,0,2), "minecraft:stone")), "No se pudo colocar piedra."):
 		return
-	if not _check(bool(editor.call("_place_block", Vector3i(2, 0, 2), "minecraft:oak_slab", {"type":"bottom"})), "No se pudo colocar losa inferior."):
+	if not _check(bool(editor.call("_place_block", Vector3i(2,0,2), "minecraft:oak_slab", {"type":"bottom"})), "No se pudo colocar losa inferior."):
 		return
-	if not _check(bool(editor.call("_place_block", Vector3i(3, 1, 2), "minecraft:oak_slab", {"type":"top"})), "No se pudo colocar losa superior."):
+	if not _check(bool(editor.call("_place_block", Vector3i(3,1,2), "minecraft:oak_slab", {"type":"top"})), "No se pudo colocar losa superior."):
 		return
 	var placed: Dictionary = editor.get("placed_blocks")
 	if not _check(placed.size() == 3, "Los bloques o las losas no se han guardado."):
@@ -56,40 +55,30 @@ func _run_tests() -> void:
 	placed = editor.get("placed_blocks")
 	if not _check(placed.size() == 3, "La carga del .mroom no restaura los tres bloques."):
 		return
-	if not _check(placed.has(Vector3i(3, 1, 2)), "La losa superior no conserva su altura de medio bloque."):
+	if not _check(placed.has(Vector3i(3,1,2)), "La losa superior no conserva su altura de medio bloque."):
 		return
 
-	print("TEST: NBT structure serialization and gzip")
+	print("TEST: NBT structure serialization and standard GZIP")
 	var nbt: PackedByteArray = editor.call("_build_nbt_bytes")
 	if not _check(nbt.size() > 40, "El NBT generado es demasiado pequeño."):
 		return
 	if not _check(nbt[0] == 10 and nbt[1] == 0 and nbt[2] == 0, "El NBT no inicia con TAG_Compound sin nombre."):
 		return
-	var nbt_path := "user://test-room.nbt"
+	var nbt_path := "/tmp/mi-mod-dungeon-creator-test.nbt"
 	editor.call("_export_nbt_to_path", nbt_path)
-	var raw := FileAccess.open(nbt_path, FileAccess.READ)
-	if not _check(raw != null, "No se creó el fichero NBT comprimido."):
+	if not _check(FileAccess.file_exists(nbt_path), "No se creó el fichero NBT."):
 		return
-	var gzip_header_ok := raw.get_8() == 31 and raw.get_8() == 139
-	raw.close()
-	if not _check(gzip_header_ok, "El fichero NBT no tiene cabecera GZIP."):
+	var gzip_file := FileAccess.open(nbt_path, FileAccess.READ)
+	if not _check(gzip_file != null, "No se pudo leer el fichero NBT."):
 		return
-
-	var compressed := FileAccess.open_compressed(nbt_path, FileAccess.READ, FileAccess.COMPRESSION_GZIP)
-	if not _check(compressed != null, "No se pudo abrir el NBT comprimido."):
+	var gzip_bytes := gzip_file.get_buffer(gzip_file.get_length())
+	gzip_file.close()
+	if not _check(gzip_bytes.size() > 18 and gzip_bytes[0] == 31 and gzip_bytes[1] == 139, "El fichero no tiene cabecera GZIP estándar."):
 		return
-	var restored := PackedByteArray()
-	var read_count := 0
-	while not compressed.eof_reached() and read_count < 32:
-		var chunk := compressed.get_buffer(4096)
-		if chunk.is_empty():
-			break
-		restored.append_array(chunk)
-		read_count += 1
-	compressed.close()
-	if not _check(restored == nbt, "El NBT descomprimido no coincide con los datos originales."):
+	var restored := gzip_bytes.decompress_dynamic(1048576, FileAccess.COMPRESSION_GZIP)
+	if not _check(restored == nbt, "El GZIP no se descomprime al NBT original."):
 		return
 
-	print("PASS: catálogo, bloques, losas a media altura, guardado/carga .mroom, puertas y NBT GZIP.")
+	print("PASS: catálogo, bloques, losas a media altura, guardado/carga .mroom, puertas y GZIP estándar.")
 	editor.queue_free()
 	quit(0)
