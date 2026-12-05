@@ -180,7 +180,11 @@ func _run_tests() -> void:
 		return
 	if not _check(room_data.get("doors", []).size() == 1, "El .mroom no conserva la entrada."):
 		return
-	if not _check(room_data.get("base", []) == [48, 48] and room_data.get("layers", []).size() >= 4, "El .mroom no conserva el tamaño de base y las capas."):
+	var saved_base: Array = room_data.get("base", [])
+	var saved_layers: Array = room_data.get("layers", [])
+	if not _check(saved_base.size() >= 2 and int(saved_base[0]) == 48 and int(saved_base[1]) == 48, "El .mroom no conserva el tamaño de base: " + str(saved_base)):
+		return
+	if not _check(saved_layers.size() >= 4, "El .mroom no conserva el catálogo de capas: " + str(saved_layers)):
 		return
 	if not _check(room_data.get("blocks", [])[0].has("layer"), "Los bloques guardados no indican su capa."):
 		return
