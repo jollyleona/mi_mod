@@ -49,13 +49,22 @@ jobs:
           cp -a "$RUNNER_TEMP/godot-templates/templates/." "$TEMPLATE_DIR/"
 
       - name: Import and parse Godot project
-        run: "$GODOT_BIN" --headless --editor --path dungeon_creator --quit
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --editor --path dungeon_creator --quit
 
       - name: Smoke test editor startup
-        run: "$GODOT_BIN" --headless --path dungeon_creator --quit-after 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path dungeon_creator --quit-after 5
 
       - name: Test editor data and NBT export
-        run: "$GODOT_BIN" --headless --path dungeon_creator --script res://tests/run_tests.gd
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path dungeon_creator --script res://tests/run_tests.gd
 
       - name: Export Windows application
         shell: bash
