@@ -90,13 +90,9 @@ jobs:
           java-version: 17
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-            ndk;28.1.13356709
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;28.1.13356709"
           accept-android-sdk-licenses: true
 
       - name: Install Android SDK packages and debug signing key
