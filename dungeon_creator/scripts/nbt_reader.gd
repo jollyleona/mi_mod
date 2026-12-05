@@ -10,7 +10,7 @@ func parse_file(path: String) -> Dictionary:
 	if raw.size() < 3:
 		return {"error":"El archivo NBT está vacío o incompleto."}
 	if raw[0] == 31 and raw[1] == 139:
-		_bytes = raw.decompress_dynamic(0, FileAccess.COMPRESSION_GZIP)
+		_bytes = raw.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
 	else:
 		_bytes = raw
 	if _bytes.is_empty():
