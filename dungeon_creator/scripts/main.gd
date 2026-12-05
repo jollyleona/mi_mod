@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.6.1"
+const APP_VERSION := "0.6.2"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -34,6 +34,7 @@ var paint_last_cell: Variant = null
 var paint_layer_y := 0
 var door_drag_start: Dictionary = {}
 var room_doors: Array = []
+var door_drag_preview: Array[Vector3i] = []
 var door_nodes: Array = []
 
 var world_viewport: SubViewport
@@ -44,6 +45,8 @@ var block_list: ItemList
 var search_field: LineEdit
 var catalog_count_label: Label
 var selected_block_label: Label
+var selected_block_preview: TextureRect
+var selected_block_detail: Label
 var target_block_label: Label
 var texture_status_label: Label
 var status_label: Label
@@ -390,14 +393,15 @@ func _build_interface() -> void:
 	footer.add_child(status_label)
 
 	var catalog_panel := PanelContainer.new()
-	catalog_panel.custom_minimum_size = Vector2(330, 0)
+	catalog_panel.custom_minimum_size = Vector2(370, 0)
+	catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	catalog_panel.add_theme_stylebox_override("panel", _panel_style("#20252d", 10))
 	layout.add_child(catalog_panel)
 	var catalog_column := VBoxContainer.new()
 	catalog_column.add_theme_constant_override("separation", 8)
 	catalog_panel.add_child(catalog_column)
 	var catalog_title := Label.new()
-	catalog_title.text = "CATÁLOGO DE BLOQUES"
+	catalog_title.text = "BIBLIOTECA DE BLOQUES"
 	catalog_title.add_theme_font_size_override("font_size", 15)
 	catalog_title.add_theme_color_override("font_color", Color("#f1f3f5"))
 	catalog_column.add_child(catalog_title)
@@ -406,6 +410,31 @@ func _build_interface() -> void:
 	sub_title.add_theme_font_size_override("font_size", 11)
 	sub_title.add_theme_color_override("font_color", Color("#aeb6c2"))
 	catalog_column.add_child(sub_title)
+	var selected_card := PanelContainer.new()
+	selected_card.add_theme_stylebox_override("panel", _panel_style("#303b49", 8))
+	catalog_column.add_child(selected_card)
+	var selected_row := HBoxContainer.new()
+	selected_row.add_theme_constant_override("separation", 10)
+	selected_card.add_child(selected_row)
+	selected_block_preview = TextureRect.new()
+	selected_block_preview.custom_minimum_size = Vector2(58, 58)
+	selected_block_preview.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+	selected_block_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	selected_row.add_child(selected_block_preview)
+	var selected_info := VBoxContainer.new()
+	selected_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selected_row.add_child(selected_info)
+	var active_caption := Label.new()
+	active_caption.text = "BLOQUE ACTIVO"
+	active_caption.add_theme_font_size_override("font_size", 10)
+	active_caption.add_theme_color_override("font_color", Color("#9eabbc"))
+	selected_info.add_child(active_caption)
+	selected_block_detail = Label.new()
+	selected_block_detail.text = selected_block_name
+	selected_block_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	selected_block_detail.add_theme_font_size_override("font_size", 14)
+	selected_block_detail.add_theme_color_override("font_color", Color("#ffffff"))
+	selected_info.add_child(selected_block_detail)
 	search_field = LineEdit.new()
 	search_field.placeholder_text = "Buscar nombre o identificador..."
 	search_field.clear_button_enabled = true
@@ -419,8 +448,11 @@ func _build_interface() -> void:
 	block_list = ItemList.new()
 	block_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	block_list.icon_mode = ItemList.ICON_MODE_LEFT
-	block_list.fixed_icon_size = Vector2i(26, 26)
+	block_list.fixed_icon_size = Vector2i(34, 34)
 	block_list.max_text_lines = 2
+	block_list.custom_minimum_size = Vector2(0, 260)
+	block_list.add_theme_constant_override("h_separation", 10)
+	block_list.add_theme_constant_override("v_separation", 5)
 	block_list.select_mode = ItemList.SELECT_SINGLE
 	block_list.add_theme_font_size_override("font_size", 12)
 	block_list.item_selected.connect(_on_catalog_item_selected)
@@ -591,8 +623,10 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 				if current_tool == "door" and not door_drag_start.is_empty():
 					var end_hit := _raycast_world(mouse_event.position)
 					if not end_hit.is_empty():
-						_create_dragged_door(door_drag_start, end_hit)
+						_mark_dragged_door(door_drag_start, end_hit)
 					door_drag_start.clear()
+					door_drag_preview.clear()
+					_refresh_selection_visuals()
 				if mouse_painting:
 					mouse_painting = false
 					paint_last_cell = null
@@ -691,8 +725,8 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 
 func _start_door_drag(mouse_position: Vector2) -> void:
 	var hit := _raycast_world(mouse_position)
-	if hit.is_empty():
-		_set_status("Empieza a arrastrar la puerta sobre una pared o superficie.")
+	if hit.is_empty() or not hit.has("grid_pos"):
+		_set_status("La herramienta Puerta solo marca bloques que ya estén colocados.")
 		return
 	var hit_pos: Vector3 = hit.get("position", Vector3.ZERO)
 	var pos := Vector3i(floori(hit_pos.x), maxi(0, floori(hit_pos.y)), floori(hit_pos.z))
@@ -700,72 +734,74 @@ func _start_door_drag(mouse_position: Vector2) -> void:
 		var grid_pos: Vector3i = hit["grid_pos"]
 		pos = Vector3i(grid_pos.x, floori(float(grid_pos.y) / 2.0), grid_pos.z)
 	door_drag_start = {"pos": pos, "normal": hit.get("normal", Vector3.UP)}
-	_set_status("Puerta: arrastra hasta la esquina opuesta del hueco.")
+	door_drag_preview.clear()
+	_set_status("Puerta: arrastra sobre bloques existentes para marcarlos; no se crearán ni borrarán bloques.")
 
 func _update_door_drag_status(mouse_position: Vector2) -> void:
 	var hit := _raycast_world(mouse_position)
-	if hit.is_empty():
+	if hit.is_empty() or not hit.has("grid_pos"):
 		return
-	var start_pos: Vector3i = door_drag_start.get("pos", Vector3i.ZERO)
-	var end_pos: Vector3i = hit.get("grid_pos", Vector3i(floori(hit.position.x), floori(hit.position.y), floori(hit.position.z)))
-	var width := absi(end_pos.x - start_pos.x) + 1
-	var height := absi(floori(float(end_pos.y) / 2.0) - start_pos.y) + 1
-	_set_status("Tamaño del hueco: %d × %d · suelta para crear marco y aire." % [width, height])
+	door_drag_preview = _door_blocks_in_drag(door_drag_start, hit)
+	selected_blocks.clear()
+	for pos in door_drag_preview:
+		selected_blocks[pos] = true
+	_refresh_selection_visuals()
+	_set_status("Marcando %d bloque(s) existentes como puerta · suelta para confirmar." % door_drag_preview.size())
 
-func _create_dragged_door(start_data: Dictionary, end_hit: Dictionary) -> void:
+func _door_blocks_in_drag(start_data: Dictionary, end_hit: Dictionary) -> Array[Vector3i]:
+	var result: Array[Vector3i] = []
+	if not end_hit.has("grid_pos"):
+		return result
 	var start_pos: Vector3i = start_data.get("pos", Vector3i.ZERO)
-	var end_pos: Vector3i = end_hit.get("grid_pos", Vector3i(floori(end_hit.position.x), floori(end_hit.position.y), floori(end_hit.position.z)))
-	end_pos.y = floori(float(end_pos.y) / 2.0)
+	var end_pos: Vector3i = end_hit.get("grid_pos", Vector3i.ZERO)
 	var normal: Vector3 = start_data.get("normal", Vector3.UP)
-	var side_id := door_side_option.get_selected_id() if door_side_option != null else 0
-	var along_x := true
-	var side := "north"
-	var plane := start_pos.z
-	if absf(normal.z) >= absf(normal.x) and absf(normal.z) > 0.1:
-		along_x = true
-		plane = start_pos.z
-		side = "north" if normal.z < 0.0 else "south"
-	elif absf(normal.x) > 0.1:
-		along_x = false
-		plane = start_pos.x
-		side = "west" if normal.x < 0.0 else "east"
-	else:
-		side = ["north", "east", "south", "west"][clampi(side_id, 0, 3)]
-		along_x = side in ["north", "south"]
-		plane = start_pos.z if along_x else start_pos.x
-	var start_axis := start_pos.x if along_x else start_pos.z
-	var end_axis := end_pos.x if along_x else end_pos.z
-	var min_axis := mini(start_axis, end_axis)
-	var width := absi(end_axis - start_axis) + 1
-	var min_y := mini(start_pos.y, end_pos.y)
-	var height := absi(end_pos.y - start_pos.y) + 1
-	if width == 1:
-		width = int(door_width_spin.value) if door_width_spin != null else 3
-	if height == 1:
-		height = int(door_height_spin.value) if door_height_spin != null else 3
-	height = maxi(height, 2)
-	var frame_id := selected_block_id if selected_block_id not in AIR_IDS else "minecraft:stone"
-	var props := _default_properties_for_selected() if frame_id == selected_block_id else {}
-	for y in range(min_y, min_y + height):
-		var left_pos := Vector3i(min_axis - 1, y * 2, plane) if along_x else Vector3i(plane, y * 2, min_axis - 1)
-		var right_axis := min_axis + width
-		var right_pos := Vector3i(right_axis, y * 2, plane) if along_x else Vector3i(plane, y * 2, right_axis)
-		_set_block_overwriting(left_pos, frame_id, props)
-		_set_block_overwriting(right_pos, frame_id, props)
-	for axis_pos in range(min_axis - 1, min_axis + width + 1):
-		var top_pos := Vector3i(axis_pos, (min_y + height) * 2, plane) if along_x else Vector3i(plane, (min_y + height) * 2, axis_pos)
-		var bottom_pos := Vector3i(axis_pos, (min_y - 1) * 2, plane) if along_x else Vector3i(plane, (min_y - 1) * 2, axis_pos)
-		if min_y > 0:
-			_set_block_overwriting(bottom_pos, frame_id, props)
-		_set_block_overwriting(top_pos, frame_id, props)
-	for axis_pos in range(min_axis, min_axis + width):
-		for y in range(min_y, min_y + height):
-			var opening_pos := Vector3i(axis_pos, y * 2, plane) if along_x else Vector3i(plane, y * 2, axis_pos)
-			_set_block_overwriting(opening_pos, "minecraft:air", {})
-	var door_pos := [min_axis, min_y, plane] if along_x else [plane, min_y, min_axis]
-	room_doors.append({"side": side, "pos": door_pos, "width": width, "height": height})
+	var along_x := absf(normal.z) >= absf(normal.x)
+	var plane := start_pos.z if along_x else start_pos.x
+	var min_axis := mini(start_pos.x if along_x else start_pos.z, end_pos.x if along_x else end_pos.z)
+	var max_axis := maxi(start_pos.x if along_x else start_pos.z, end_pos.x if along_x else end_pos.z)
+	var min_y := mini(start_pos.y, floori(float(end_pos.y) / 2.0))
+	var max_y := maxi(start_pos.y, floori(float(end_pos.y) / 2.0))
+	for key in placed_blocks.keys():
+		var pos: Vector3i = key
+		var record: Dictionary = placed_blocks[pos]
+		if str(record.get("id", "minecraft:air")) in AIR_IDS:
+			continue
+		var same_plane := pos.z == plane if along_x else pos.x == plane
+		var axis := pos.x if along_x else pos.z
+		var block_y := floori(float(pos.y) / 2.0)
+		if same_plane and axis >= min_axis and axis <= max_axis and block_y >= min_y and block_y <= max_y:
+			result.append(pos)
+	result.sort_custom(_sort_block_positions)
+	return result
+
+func _mark_dragged_door(start_data: Dictionary, end_hit: Dictionary) -> void:
+	var marked := _door_blocks_in_drag(start_data, end_hit)
+	if marked.is_empty():
+		_set_status("No hay bloques colocados en el área arrastrada. No se ha modificado la habitación.")
+		return
+	var normal: Vector3 = start_data.get("normal", Vector3.UP)
+	var along_x := absf(normal.z) >= absf(normal.x)
+	var side := "north" if along_x and normal.z < 0.0 else "south" if along_x else "west" if normal.x < 0.0 else "east"
+	var min_x := 2147483647
+	var min_y := 2147483647
+	var min_z := 2147483647
+	var max_x := -2147483647
+	var max_y := -2147483647
+	var max_z := -2147483647
+	var positions: Array = []
+	for pos in marked:
+		min_x = mini(min_x, pos.x); min_y = mini(min_y, floori(float(pos.y) / 2.0)); min_z = mini(min_z, pos.z)
+		max_x = maxi(max_x, pos.x); max_y = maxi(max_y, floori(float(pos.y) / 2.0)); max_z = maxi(max_z, pos.z)
+		positions.append([pos.x, pos.y, pos.z])
+	var width := max_x - min_x + 1 if along_x else max_z - min_z + 1
+	room_doors.append({"side": side, "pos": [min_x, min_y, min_z], "width": width, "height": max_y - min_y + 1, "blocks": positions})
+	selected_blocks.clear()
+	for pos in marked:
+		selected_blocks[pos] = true
+	selected_grid_pos = marked[0]
 	_rebuild_door_markers()
-	_set_status("Puerta %s creada: hueco %d × %d con marco y bloques de aire." % [side, width, height])
+	_refresh_selection_visuals()
+	_set_status("Marcados %d bloques existentes como puerta (%s). No se han colocado ni eliminado bloques." % [marked.size(), side])
 
 func _set_block_overwriting(pos: Vector3i, block_id: String, properties: Dictionary) -> void:
 	var occupied: Variant = _find_block_in_cell(pos.x, floori(float(pos.y) / 2.0), pos.z)
@@ -979,7 +1015,29 @@ func _refresh_selection_visuals() -> void:
 		if mesh_node == null:
 			continue
 		var record: Dictionary = placed_blocks.get(key, {})
-		mesh_node.material_override = _material_for_block(str(record.get("id", "minecraft:stone")), selected_blocks.has(key))
+		mesh_node.material_override = _material_for_block(str(record.get("id", "minecraft:stone")), false)
+		var outline := body.get_node_or_null("SelectionOutline") as MeshInstance3D
+		if selected_blocks.has(key):
+			if outline == null:
+				outline = MeshInstance3D.new()
+				outline.name = "SelectionOutline"
+				var slab_height := (mesh_node.mesh as BoxMesh).size.y
+				var box := BoxMesh.new()
+				box.size = Vector3(1.035, slab_height + 0.035, 1.035)
+				outline.mesh = box
+				var outline_material := StandardMaterial3D.new()
+				outline_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				outline_material.fill_mode = BaseMaterial3D.FILL_WIREFRAME
+				outline_material.albedo_color = Color("#ffd43b")
+				outline_material.emission_enabled = true
+				outline_material.emission = Color("#ffb000")
+				outline_material.emission_energy_multiplier = 1.8
+				outline_material.render_priority = 2
+				outline.material_override = outline_material
+				body.add_child(outline)
+		else:
+			if outline != null:
+				outline.queue_free()
 
 func _copy_selection() -> void:
 	if selected_blocks.is_empty():
@@ -1227,6 +1285,26 @@ func _rebuild_door_markers() -> void:
 	for door in room_doors:
 		var marker := Node3D.new()
 		world_root.add_child(marker)
+		var marked_positions: Array = door.get("blocks", [])
+		if not marked_positions.is_empty():
+			for raw_pos in marked_positions:
+				var p3 := Vector3i(int(raw_pos[0]), int(raw_pos[1]), int(raw_pos[2]))
+				var marker_bar := MeshInstance3D.new()
+				var outline_mesh := BoxMesh.new()
+				outline_mesh.size = Vector3(1.045, 1.045, 1.045)
+				marker_bar.mesh = outline_mesh
+				marker_bar.position = Vector3(p3.x + 0.5, p3.y * 0.5 + 0.5, p3.z + 0.5)
+				var marker_material := StandardMaterial3D.new()
+				marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				marker_material.fill_mode = BaseMaterial3D.FILL_WIREFRAME
+				marker_material.albedo_color = Color("#40e0b0")
+				marker_material.emission_enabled = true
+				marker_material.emission = Color("#18a77e")
+				marker_material.emission_energy_multiplier = 1.4
+				marker_bar.material_override = marker_material
+				marker.add_child(marker_bar)
+			door_nodes.append(marker)
+			continue
 		var p: Array = door.get("pos", [0,0,0])
 		var side := str(door.get("side", "north"))
 		var width := float(door.get("width", 3))
@@ -1349,6 +1427,10 @@ func _on_catalog_item_selected(index: int) -> void:
 func _update_selected_block_label() -> void:
 	if selected_block_label != null:
 		selected_block_label.text = "Bloque activo: " + selected_block_name + "  ·  " + selected_block_id
+	if selected_block_detail != null:
+		selected_block_detail.text = selected_block_name + "\n" + selected_block_id
+	if selected_block_preview != null:
+		selected_block_preview.texture = _icon_for_block(selected_block_id)
 
 func _set_tool(name: String) -> void:
 	current_tool = name
@@ -1506,7 +1588,13 @@ func _serialize_room() -> String:
 	var doors: Array = []
 	for door in room_doors:
 		var p: Array = door.get("pos",[0,0,0])
-		doors.append({"side":door.get("side","north"),"pos":[int(p[0])-origin.x,int(p[1])-origin.y,int(p[2])-origin.z],"width":int(door.get("width",3)),"height":int(door.get("height",3))})
+		var row := {"side":door.get("side","north"),"pos":[int(p[0])-origin.x,int(p[1])-origin.y,int(p[2])-origin.z],"width":int(door.get("width",3)),"height":int(door.get("height",3))}
+		var marked: Array = []
+		for raw_pos in door.get("blocks", []):
+			marked.append([int(raw_pos[0])-origin.x,int(raw_pos[1])-origin.y*2,int(raw_pos[2])-origin.z])
+		if not marked.is_empty():
+			row["blocks"] = marked
+		doors.append(row)
 	return JSON.stringify({
 		"format":"mi_mod_room",
 		"format_version":1,
@@ -1561,7 +1649,13 @@ func _load_room_from_path(path: String) -> void:
 		_place_block(Vector3i(origin.x+int(rel[0]),absolute_y,origin.z+int(rel[2])),str(entry.get("id","minecraft:stone")),entry.get("properties",{}))
 	for door in parsed.get("doors",[]):
 		var p: Array=door.get("pos",[0,0,0])
-		room_doors.append({"side":door.get("side","north"),"pos":[origin.x+int(p[0]),origin.y+int(p[1]),origin.z+int(p[2])],"width":int(door.get("width",3)),"height":int(door.get("height",3))})
+		var restored_door := {"side":door.get("side","north"),"pos":[origin.x+int(p[0]),origin.y+int(p[1]),origin.z+int(p[2])],"width":int(door.get("width",3)),"height":int(door.get("height",3))}
+		var marked: Array = []
+		for raw_pos in door.get("blocks", []):
+			marked.append([origin.x+int(raw_pos[0]),origin.y*2+int(raw_pos[1]),origin.z+int(raw_pos[2])])
+		if not marked.is_empty():
+			restored_door["blocks"] = marked
+		room_doors.append(restored_door)
 	_rebuild_door_markers()
 	_commit_history_action()
 	_set_status("Habitación cargada: %d bloques, %d entradas." % [placed_blocks.size(),room_doors.size()])
@@ -1650,6 +1744,14 @@ func _write_nbt_mod_metadata(out: PackedByteArray,doors: Array,origin: Vector3i)
 		_nbt_i32(out,int(p[0])-origin.x); _nbt_i32(out,int(p[1])-origin.y); _nbt_i32(out,int(p[2])-origin.z)
 		_nbt_tag_int(out,"width",int(door.get("width",3)))
 		_nbt_tag_int(out,"height",int(door.get("height",3)))
+		var marked: Array = door.get("blocks", [])
+		if not marked.is_empty():
+			_nbt_list_header(out,"blocks",11,marked.size())
+			for raw_pos in marked:
+				_nbt_i32(out,3)
+				_nbt_i32(out,int(raw_pos[0])-origin.x)
+				_nbt_i32(out,floori(float(raw_pos[1])/2.0)-origin.y)
+				_nbt_i32(out,int(raw_pos[2])-origin.z)
 		_nbt_u8(out,0)
 	_nbt_u8(out,0)
 
