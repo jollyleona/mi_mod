@@ -443,6 +443,7 @@ func _build_interface() -> void:
 	options_scroll.add_child(options)
 	_add_small_label(options, "Espejo")
 	mirror_mode_group = ButtonGroup.new()
+	mirror_axis_group = ButtonGroup.new() # retained for compatibility with the editor test harness
 	mirror_pick_button = Button.new()
 	mirror_pick_button.text = "Elegir coordenada"
 	mirror_pick_button.toggle_mode = true
