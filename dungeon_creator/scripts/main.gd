@@ -412,7 +412,7 @@ func _build_interface() -> void:
 
 	var tool_scroll := ScrollContainer.new()
 	tool_scroll_container = tool_scroll
-	tool_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	tool_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	tool_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	tool_scroll.custom_minimum_size = Vector2(0, 44)
 	tool_column.add_child(tool_scroll)
