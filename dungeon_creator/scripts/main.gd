@@ -1252,7 +1252,9 @@ func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary, 
 	var material := _material_for_block(block_id, false)
 	mesh_node.material_override = material
 	body.add_child(mesh_node)
-	body.visible = bool(layer_visibility.get(layer_name, true))
+	var layer_is_visible := bool(layer_visibility.get(layer_name, true))
+	body.visible = layer_is_visible
+	body.collision_layer = 1 if layer_is_visible else 0
 	world_root.add_child(body)
 	block_nodes[pos] = body
 	if refresh_selection:
@@ -2585,6 +2587,8 @@ func _serialize_room() -> String:
 		"size":[size.x,size.y,size.z],
 		"base":[int(base_width),int(base_length)],
 		"layers":layer_names,
+		"layer_visibility":layer_visibility,
+		"active_layer":active_layer_name,
 		"blocks":block_rows,
 		"doors":doors
 	},"\t")
@@ -2603,7 +2607,26 @@ func _save_room_to_path(path: String) -> void:
 		return
 	file.store_string(_serialize_room())
 	file.close()
+	_update_project_saved_timestamp(path)
 	_set_status("Habitación guardada: "+path.get_file())
+
+func _update_project_saved_timestamp(path: String) -> void:
+	var index_path := "user://dungeon_creator/projects/index.json"
+	if not FileAccess.file_exists(index_path):
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(index_path))
+	if not (parsed is Dictionary):
+		return
+	var changed := false
+	for project in parsed.get("projects", []):
+		if str(project.get("file", "")) == path:
+			project["updated"] = int(Time.get_unix_time_from_system())
+			changed = true
+	if changed:
+		var file := FileAccess.open(index_path, FileAccess.WRITE)
+		if file != null:
+			file.store_string(JSON.stringify(parsed, "\t"))
+			file.close()
 
 func _load_room_from_path(path: String) -> void:
 	var file := FileAccess.open(path,FileAccess.READ)
@@ -2628,9 +2651,16 @@ func _load_room_from_path(path: String) -> void:
 			layer_names.append(str(layer))
 	if layer_names.is_empty():
 		layer_names = ["Suelo", "Paredes", "Techo", "Decoración"]
+	var loaded_visibility: Variant = parsed.get("layer_visibility", {})
+	if loaded_visibility is Dictionary:
+		for layer in loaded_visibility.keys():
+			layer_visibility[str(layer)] = bool(loaded_visibility[layer])
 	for layer in layer_names:
 		if not layer_visibility.has(layer):
 			layer_visibility[layer] = true
+	active_layer_name = str(parsed.get("active_layer", active_layer_name))
+	if not layer_names.has(active_layer_name):
+		active_layer_name = layer_names[0]
 	var base_data: Array = parsed.get("base", [int(base_width), int(base_length)])
 	if base_data.size() >= 2:
 		base_width = clampf(float(base_data[0]), 4.0, 256.0)
