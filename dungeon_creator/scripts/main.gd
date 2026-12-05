@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.6.3"
+const APP_VERSION := "0.6.4"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -89,6 +89,16 @@ var gizmo_drag_start := Vector2.ZERO
 var gizmo_drag_center := Vector3.ZERO
 var gizmo_drag_original_selection: Dictionary = {}
 var transform_mode := "extend"
+var grid_spacing := 1.0
+var grid_mesh_instance: MeshInstance3D
+var grid_spacing_spin: SpinBox
+var brush_window: Window
+var brush_rows: VBoxContainer
+var brush_preset_option: OptionButton
+var brush_name_field: LineEdit
+var brush_presets: Dictionary = {}
+var active_brush: Array[Dictionary] = []
+var brush_random := false
 
 func _ready() -> void:
 	_load_catalog()
@@ -317,6 +327,7 @@ func _build_interface() -> void:
 	_add_action_button(toolbar, "Girar [R]", _rotate_selection)
 	_add_action_button(toolbar, "Reflejar X [H]", _reflect_selection_x)
 	_add_action_button(toolbar, "Reflejar Z [J]", _reflect_selection_z)
+	_add_action_button(toolbar, "Pinceles", _open_brush_editor)
 
 	var options_scroll := ScrollContainer.new()
 	options_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -357,6 +368,10 @@ func _build_interface() -> void:
 	mirror_center_z = _make_spinbox(-256, 256, 8, 0.5)
 	mirror_center_z.value_changed.connect(_on_mirror_center_z_changed)
 	mirror_adjustments.add_child(mirror_center_z)
+	_add_small_label(options, "Cuadrícula")
+	grid_spacing_spin = _make_spinbox(0.25, 4.0, 1.0, 0.25)
+	grid_spacing_spin.value_changed.connect(_on_grid_spacing_changed)
+	options.add_child(grid_spacing_spin)
 	_add_small_label(options, "Entrada")
 	door_side_option = OptionButton.new()
 	door_side_option.add_item("Norte", 0)
@@ -582,22 +597,50 @@ func _create_floor_and_grid() -> void:
 	floor_shape.shape = box_shape
 	floor_body.add_child(floor_shape)
 	world_root.add_child(floor_body)
+	grid_mesh_instance = MeshInstance3D.new()
+	grid_mesh_instance.name = "EditableGrid"
+	world_root.add_child(grid_mesh_instance)
+	_rebuild_grid_mesh()
+
+func _on_grid_spacing_changed(value: float) -> void:
+	grid_spacing = clampf(value, 0.25, 4.0)
+	_rebuild_grid_mesh()
+	_set_status("Separación de cuadrícula: %.2f bloques." % grid_spacing)
+
+func _rebuild_grid_mesh() -> void:
+	if grid_mesh_instance == null:
+		return
 	var grid_mesh := ImmediateMesh.new()
 	var grid_material := StandardMaterial3D.new()
 	grid_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	grid_material.albedo_color = Color(0.18, 0.21, 0.25, 0.72)
 	grid_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	grid_mesh.surface_begin(Mesh.PRIMITIVE_LINES, grid_material)
-	for x in range(-16, 33):
-		grid_mesh.surface_add_vertex(Vector3(float(x), 0.006, -16.0))
-		grid_mesh.surface_add_vertex(Vector3(float(x), 0.006, 32.0))
-	for z in range(-16, 33):
-		grid_mesh.surface_add_vertex(Vector3(-16.0, 0.006, float(z)))
-		grid_mesh.surface_add_vertex(Vector3(32.0, 0.006, float(z)))
+	var extent := 24.0
+	var steps := ceili((extent * 2.0) / grid_spacing)
+	for i in range(steps + 1):
+		var coordinate := -extent + float(i) * grid_spacing
+		grid_mesh.surface_add_vertex(Vector3(coordinate, 0.006, -extent))
+		grid_mesh.surface_add_vertex(Vector3(coordinate, 0.006, extent))
+		grid_mesh.surface_add_vertex(Vector3(-extent, 0.006, coordinate))
+		grid_mesh.surface_add_vertex(Vector3(extent, 0.006, coordinate))
 	grid_mesh.surface_end()
-	var grid_instance := MeshInstance3D.new()
-	grid_instance.mesh = grid_mesh
-	world_root.add_child(grid_instance)
+	grid_mesh_instance.mesh = grid_mesh
+
+func _process(delta: float) -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit or focus is SpinBox:
+		return
+	var forward := Vector3(-sin(camera_yaw), 0.0, -cos(camera_yaw))
+	var right := Vector3(cos(camera_yaw), 0.0, -sin(camera_yaw))
+	var movement := Vector3.ZERO
+	if Input.is_key_pressed(KEY_W): movement += forward
+	if Input.is_key_pressed(KEY_S): movement -= forward
+	if Input.is_key_pressed(KEY_D): movement += right
+	if Input.is_key_pressed(KEY_A): movement -= right
+	if movement.length_squared() > 0.0:
+		camera_target += movement.normalized() * maxf(4.0, camera_distance * 0.65) * delta
+		_update_camera()
 
 func _update_camera() -> void:
 	if camera == null:
@@ -638,6 +681,10 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 				elif current_tool == "door":
 					_begin_history_action()
 					_start_door_drag(mouse_event.position)
+				elif current_tool == "replace" and not selected_blocks.is_empty():
+					_begin_history_action()
+					_replace_selection(selected_block_id)
+					_commit_history_action()
 				elif current_tool in ["place", "erase", "replace"]:
 					_begin_history_action()
 					mouse_painting = true
@@ -750,7 +797,7 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 				_refresh_selection_visuals()
 				_set_status("Selección quitada.")
 		"replace":
-			if is_block and (not is_drag or paint_last_cell != existing):
+			if selected_blocks.is_empty() and is_block and (not is_drag or paint_last_cell != existing):
 				_replace_block(existing, selected_block_id)
 				paint_last_cell = existing
 		"place":
@@ -953,6 +1000,28 @@ func _remove_block(pos: Vector3i) -> void:
 		selected_grid_pos = null
 	_refresh_selection_visuals()
 
+func _replace_selection(new_id: String) -> void:
+	if selected_blocks.is_empty():
+		return
+	var positions: Array = selected_blocks.keys()
+	var replacement_selection: Dictionary = {}
+	for pos_variant in positions:
+		var pos: Vector3i = pos_variant
+		if not placed_blocks.has(pos):
+			continue
+		var old: Dictionary = placed_blocks[pos]
+		var old_props: Dictionary = old.get("properties", {})
+		var props: Dictionary = {}
+		if _is_slab(new_id):
+			var half := str(old_props.get("type", "bottom"))
+			props = {"type": half if half in ["bottom", "top"] else "bottom", "waterlogged": "false"}
+		_remove_block(pos)
+		if _place_block(pos, new_id, props):
+			replacement_selection[pos] = true
+	selected_blocks = replacement_selection
+	_refresh_selection_visuals()
+	_set_status("Sustituidos %d bloque(s) por %s." % [replacement_selection.size(), new_id])
+
 func _replace_block(pos: Vector3i, new_id: String) -> void:
 	if not placed_blocks.has(pos):
 		return
@@ -1104,15 +1173,17 @@ func _hit_gizmo_axis(mouse_position: Vector2) -> int:
 		return -1
 	var center := selection_gizmo.global_position
 	var center_screen := _gizmo_screen_position(center)
-	var axes := [Vector3.RIGHT, Vector3.UP, Vector3.FORWARD]
+	var axes := [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
 	var best_axis := -1
-	var best_distance := 14.0
+	var best_distance := 18.0
 	for i in range(axes.size()):
 		var end_screen := _gizmo_screen_position(center + axes[i] * 2.65)
 		var segment := end_screen - center_screen
-		var t := clampf((mouse_position - center_screen).dot(segment) / maxf(segment.length_squared(), 0.001), 0.0, 1.0)
-		var distance := mouse_position.distance_to(center_screen + segment * t)
-		if distance < best_distance and not camera.is_position_behind(center + axes[i] * 2.65):
+		var t := clampf((mouse_position - center_screen).dot(segment) / maxf(segment.length_squared(), 0.001), -1.0, 1.0)
+		var closest_world := center + axes[i] * (2.65 * t)
+		var closest_screen := center_screen + segment * t
+		var distance := mouse_position.distance_to(closest_screen)
+		if distance < best_distance and not camera.is_position_behind(closest_world):
 			best_distance = distance
 			best_axis = i
 	return best_axis
@@ -1131,7 +1202,7 @@ func _begin_gizmo_drag(axis_index: int, mouse_position: Vector2) -> void:
 func _update_gizmo_drag(mouse_position: Vector2) -> void:
 	if not gizmo_dragging or history_before.is_empty():
 		return
-	var axes := [Vector3.RIGHT, Vector3.UP, Vector3.FORWARD]
+	var axes := [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
 	var axis: Vector3 = axes[gizmo_drag_axis_index]
 	var screen_start := _gizmo_screen_position(gizmo_drag_center)
 	var screen_end := _gizmo_screen_position(gizmo_drag_center + axis * 3.0)
@@ -1236,31 +1307,41 @@ func _update_selection_gizmo() -> void:
 		if i == 0:
 			axis_root.rotation.z = -PI * 0.5
 		elif i == 2:
-			axis_root.rotation.x = -PI * 0.5
-		var shaft := MeshInstance3D.new()
-		var shaft_mesh := CylinderMesh.new()
-		shaft_mesh.top_radius = 0.035
-		shaft_mesh.bottom_radius = 0.035
-		shaft_mesh.height = 2.25
-		shaft.mesh = shaft_mesh
-		shaft.position = Vector3(0, 1.1, 0)
+			axis_root.rotation.x = PI * 0.5
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.no_depth_test = true
+		material.render_priority = 12
 		material.albedo_color = colors[i]
 		material.emission_enabled = true
 		material.emission = colors[i]
-		material.emission_energy_multiplier = 1.1
+		material.emission_energy_multiplier = 1.6
+		var shaft := MeshInstance3D.new()
+		var shaft_mesh := CylinderMesh.new()
+		shaft_mesh.top_radius = 0.045
+		shaft_mesh.bottom_radius = 0.045
+		shaft_mesh.height = 2.5
+		shaft.mesh = shaft_mesh
 		shaft.material_override = material
 		axis_root.add_child(shaft)
-		var arrow := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = 0.15
-		cone.height = 0.38
-		arrow.mesh = cone
-		arrow.position = Vector3(0, 2.38, 0)
-		arrow.material_override = material
-		axis_root.add_child(arrow)
+		for sign in [-1.0, 1.0]:
+			var handle := MeshInstance3D.new()
+			if transform_mode == "extend":
+				var cube := BoxMesh.new()
+				cube.size = Vector3(0.32, 0.32, 0.32)
+				handle.mesh = cube
+				handle.position = Vector3(0, sign * 1.45, 0)
+			else:
+				var cone := CylinderMesh.new()
+				cone.top_radius = 0.0
+				cone.bottom_radius = 0.20
+				cone.height = 0.48
+				handle.mesh = cone
+				handle.position = Vector3(0, sign * 1.55, 0)
+				if sign < 0.0:
+					handle.rotation.z = PI
+			handle.material_override = material
+			axis_root.add_child(handle)
 		selection_gizmo.add_child(axis_root)
 
 func _select_block(pos: Vector3i, ctrl_pressed: bool, shift_pressed: bool) -> void:
