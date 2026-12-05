@@ -1016,28 +1016,41 @@ func _refresh_selection_visuals() -> void:
 			continue
 		var record: Dictionary = placed_blocks.get(key, {})
 		mesh_node.material_override = _material_for_block(str(record.get("id", "minecraft:stone")), false)
-		var outline := body.get_node_or_null("SelectionOutline") as MeshInstance3D
+		var outline := body.get_node_or_null("SelectionOutline") as Node3D
 		if selected_blocks.has(key):
 			if outline == null:
-				outline = MeshInstance3D.new()
+				outline = Node3D.new()
 				outline.name = "SelectionOutline"
 				var slab_height := (mesh_node.mesh as BoxMesh).size.y
-				var box := BoxMesh.new()
-				box.size = Vector3(1.035, slab_height + 0.035, 1.035)
-				outline.mesh = box
-				var outline_material := StandardMaterial3D.new()
-				outline_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				outline_material.fill_mode = BaseMaterial3D.FILL_WIREFRAME
-				outline_material.albedo_color = Color("#ffd43b")
-				outline_material.emission_enabled = true
-				outline_material.emission = Color("#ffb000")
-				outline_material.emission_energy_multiplier = 1.8
-				outline_material.render_priority = 2
-				outline.material_override = outline_material
+				var half_y := slab_height * 0.5 + 0.012
+				var edge_material := StandardMaterial3D.new()
+				edge_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				edge_material.albedo_color = Color("#ffe45c")
+				edge_material.emission_enabled = true
+				edge_material.emission = Color("#ffb000")
+				edge_material.emission_energy_multiplier = 2.2
+				edge_material.render_priority = 3
+				for y_sign in [-1.0, 1.0]:
+					for z_sign in [-1.0, 1.0]:
+						_add_selection_edge(outline, Vector3(1.045, 0.035, 0.035), Vector3(0, y_sign * half_y, z_sign * 0.507), edge_material)
+					for x_sign in [-1.0, 1.0]:
+						_add_selection_edge(outline, Vector3(0.035, 0.035, 1.045), Vector3(x_sign * 0.507, y_sign * half_y, 0), edge_material)
+				for x_sign in [-1.0, 1.0]:
+					for z_sign in [-1.0, 1.0]:
+						_add_selection_edge(outline, Vector3(0.035, slab_height + 0.035, 0.035), Vector3(x_sign * 0.507, 0, z_sign * 0.507), edge_material)
 				body.add_child(outline)
 		else:
 			if outline != null:
 				outline.queue_free()
+
+func _add_selection_edge(parent: Node3D, dimensions: Vector3, offset: Vector3, material: Material) -> void:
+	var edge := MeshInstance3D.new()
+	var edge_mesh := BoxMesh.new()
+	edge_mesh.size = dimensions
+	edge.mesh = edge_mesh
+	edge.position = offset
+	edge.material_override = material
+	parent.add_child(edge)
 
 func _copy_selection() -> void:
 	if selected_blocks.is_empty():
