@@ -1,3 +1,10 @@
+## Versión 0.8.1 — diseños móviles vertical y horizontal
+
+- Se separan las distribuciones móviles: en vertical, visor y biblioteca apilados; en horizontal, visor principal y biblioteca lateral con ancho calculado según el teléfono.
+- El visor 3D se adapta al tamaño real de su contenedor mediante SubViewportContainer.stretch; se elimina el tamaño mínimo artificial que podía sobresalir y recortarse en móviles estrechos.
+- La resolución del SubViewport se sincroniza con las dimensiones disponibles tras cada cambio de orientación o tamaño.
+- Se actualizan las pruebas automatizadas para comprobar la biblioteca lateral adaptable y el ajuste exacto del visor en ambas orientaciones.
+
 # Mi Mod — Dungeon Creator
 
 ## Versión 0.7.0 — Android y página de proyectos
