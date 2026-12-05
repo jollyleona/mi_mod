@@ -2353,7 +2353,7 @@ func _build_brush_editor() -> void:
 	add_found_button.custom_minimum_size = Vector2(0, 40)
 	add_found_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_found_button.pressed.connect(func() -> void:
-		var selected_items := brush_material_results.get_selected_items() if brush_material_results != null else []
+		var selected_items: PackedInt32Array = brush_material_results.get_selected_items() if brush_material_results != null else PackedInt32Array()
 		if not selected_items.is_empty():
 			_add_brush_row(str(brush_material_results.get_item_metadata(selected_items[0])), 50.0)
 	)
