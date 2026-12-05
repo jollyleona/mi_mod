@@ -2276,7 +2276,8 @@ func _build_brush_editor() -> void:
 	intro.text = "Añade bloques y asigna un peso porcentual. Los pesos se normalizan automáticamente para decidir qué bloque aparece al pintar."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root_box.add_child(intro)
-	var material_search_row := HBoxContainer.new()
+	var material_search_row := BoxContainer.new()
+	material_search_row.vertical = mobile_brush
 	material_search_row.add_theme_constant_override("separation", 6)
 	root_box.add_child(material_search_row)
 	brush_material_search = LineEdit.new()
@@ -2296,7 +2297,8 @@ func _build_brush_editor() -> void:
 	)
 	material_search_row.add_child(add_found_button)
 	_refresh_brush_material_results()
-	var preset_row := HBoxContainer.new()
+	var preset_row := BoxContainer.new()
+	preset_row.vertical = mobile_brush
 	root_box.add_child(preset_row)
 	brush_preset_option = OptionButton.new()
 	brush_preset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2318,7 +2320,13 @@ func _build_brush_editor() -> void:
 	brush_rows = VBoxContainer.new()
 	brush_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(brush_rows)
-	var actions := HBoxContainer.new()
+	var actions: Container
+	if mobile_brush:
+		var action_grid := GridContainer.new()
+		action_grid.columns = 2
+		actions = action_grid
+	else:
+		actions = HBoxContainer.new()
 	root_box.add_child(actions)
 	var add_button := Button.new()
 	add_button.text = "Añadir bloque activo"
