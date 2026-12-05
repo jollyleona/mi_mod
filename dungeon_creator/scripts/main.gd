@@ -808,7 +808,9 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 				else:
 					target.y = paint_layer_y
 			if not is_drag or paint_last_cell != target:
-				_place_block_with_mirror(target, selected_block_id, _default_properties_for_selected())
+				var brush_id := _choose_brush_block_id()
+				var brush_props := _default_properties_for_selected() if brush_id == selected_block_id else ({"type":"bottom","waterlogged":"false"} if _is_slab(brush_id) else {})
+				_place_block_with_mirror(target, brush_id, brush_props)
 				paint_last_cell = target
 	_update_hover_indicator(mouse_position)
 
@@ -1249,7 +1251,7 @@ func _move_selection_preview(offset: Vector3i) -> void:
 	selected_blocks = moved
 
 func _extend_selection_preview(axis_index: int, signed_offset: int) -> void:
-	if signed_offset == 0:
+	if signed_offset == 0 or selected_blocks.is_empty():
 		return
 	var entries: Array = []
 	var min_value := 2147483647
@@ -1260,16 +1262,22 @@ func _extend_selection_preview(axis_index: int, signed_offset: int) -> void:
 		min_value = mini(min_value, value)
 		max_value = maxi(max_value, value)
 		entries.append({"pos": pos, "record": placed_blocks[pos].duplicate(true)})
-	var pattern_step := max_value - min_value + (2 if axis_index == 1 else 1)
-	var layers := mini(64, maxi(1, floori(float(abs(signed_offset)) / float(maxi(pattern_step, 1)))))
+	var unit_step := 2 if axis_index == 1 else 1
+	var pattern_step := maxi(unit_step, max_value - min_value + unit_step)
+	var pattern_layers := maxi(1, ceili(float(pattern_step) / float(unit_step)))
+	var layers := mini(128, floori(float(abs(signed_offset)) / float(unit_step)))
 	var direction := 1 if signed_offset > 0 else -1
 	var expanded := selected_blocks.duplicate(true)
 	for layer in range(1, layers + 1):
+		var source_edge := min_value + ((layer - 1) % pattern_layers) * unit_step if direction > 0 else max_value - ((layer - 1) % pattern_layers) * unit_step
 		for entry in entries:
 			var source: Vector3i = entry["pos"]
-			var delta := pattern_step * direction * layer
+			var source_value := source.x if axis_index == 0 else source.y if axis_index == 1 else source.z
+			if source_value != source_edge:
+				continue
+			var delta := direction * layer * unit_step
 			var target := source + (Vector3i(delta, 0, 0) if axis_index == 0 else Vector3i(0, delta, 0) if axis_index == 1 else Vector3i(0, 0, delta))
-			if placed_blocks.has(target):
+			if _find_block_in_cell(target.x, floori(float(target.y) / 2.0), target.z) != null:
 				continue
 			var record: Dictionary = entry["record"]
 			if _place_block(target, str(record["id"]), record.get("properties", {})):
@@ -1795,6 +1803,186 @@ func _color_for_block(id: String) -> Color:
 func _on_search_changed(_value: String) -> void:
 	_refresh_catalog()
 
+func _open_brush_editor() -> void:
+	if brush_window == null:
+		_build_brush_editor()
+	_load_brush_presets()
+	brush_window.popup_centered(Vector2i(620, 560))
+
+func _build_brush_editor() -> void:
+	brush_window = Window.new()
+	brush_window.title = "Pinceles aleatorizadores"
+	brush_window.size = Vector2i(620, 560)
+	brush_window.min_size = Vector2i(520, 420)
+	brush_window.transient = true
+	brush_window.exclusive = true
+	add_child(brush_window)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	brush_window.add_child(margin)
+	var root_box := VBoxContainer.new()
+	root_box.add_theme_constant_override("separation", 8)
+	margin.add_child(root_box)
+	var intro := Label.new()
+	intro.text = "Añade bloques y asigna un peso porcentual. Los pesos se normalizan automáticamente para decidir qué bloque aparece al pintar."
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	root_box.add_child(intro)
+	var preset_row := HBoxContainer.new()
+	root_box.add_child(preset_row)
+	brush_preset_option = OptionButton.new()
+	brush_preset_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preset_row.add_child(brush_preset_option)
+	var load_button := Button.new()
+	load_button.text = "Cargar"
+	load_button.pressed.connect(_load_selected_brush_preset)
+	preset_row.add_child(load_button)
+	brush_name_field = LineEdit.new()
+	brush_name_field.placeholder_text = "Nombre del pincel"
+	root_box.add_child(brush_name_field)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_box.add_child(scroll)
+	brush_rows = VBoxContainer.new()
+	brush_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(brush_rows)
+	var actions := HBoxContainer.new()
+	root_box.add_child(actions)
+	var add_button := Button.new()
+	add_button.text = "Añadir bloque activo"
+	add_button.pressed.connect(_add_brush_row)
+	actions.add_child(add_button)
+	var save_button := Button.new()
+	save_button.text = "Guardar pincel"
+	save_button.pressed.connect(_save_brush_preset)
+	actions.add_child(save_button)
+	var apply_button := Button.new()
+	apply_button.text = "Activar"
+	apply_button.pressed.connect(_activate_brush)
+	actions.add_child(apply_button)
+	var clear_button := Button.new()
+	clear_button.text = "Desactivar"
+	clear_button.pressed.connect(_deactivate_brush)
+	actions.add_child(clear_button)
+	brush_window.close_requested.connect(func() -> void: brush_window.hide())
+	_add_brush_row(selected_block_id, 100.0)
+
+func _add_brush_row(block_id: String = "", weight: float = 50.0) -> void:
+	if brush_rows == null:
+		return
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var picker := OptionButton.new()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for entry in block_catalog:
+		picker.add_item(str(entry.get("name", entry.get("id", ""))))
+		picker.set_item_metadata(picker.item_count - 1, str(entry.get("id", "")))
+		if str(entry.get("id", "")) == block_id:
+			picker.select(picker.item_count - 1)
+	if picker.item_count > 0 and block_id.is_empty():
+		for i in range(picker.item_count):
+			if str(picker.get_item_metadata(i)) == selected_block_id:
+				picker.select(i)
+				break
+	row.add_child(picker)
+	var percent := _make_spinbox(0, 100, weight, 1)
+	percent.prefix = "%"
+	percent.custom_minimum_size = Vector2(90, 30)
+	row.add_child(percent)
+	var remove := Button.new()
+	remove.text = "Quitar"
+	remove.pressed.connect(func() -> void: row.queue_free())
+	row.set_meta("block_picker", picker)
+	row.set_meta("weight_picker", percent)
+	row.add_child(remove)
+	brush_rows.add_child(row)
+
+func _read_brush_rows() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if brush_rows == null:
+		return result
+	for child in brush_rows.get_children():
+		var picker := child.get_meta("block_picker") as OptionButton
+		var weight := child.get_meta("weight_picker") as SpinBox
+		if picker == null or weight == null or picker.item_count == 0 or weight.value <= 0.0:
+			continue
+		result.append({"id":str(picker.get_item_metadata(picker.selected)), "weight":weight.value})
+	return result
+
+func _save_brush_preset() -> void:
+	var entries := _read_brush_rows()
+	var preset_name := brush_name_field.text.strip_edges()
+	if entries.is_empty() or preset_name.is_empty():
+		_set_status("Indica un nombre y añade al menos un bloque con porcentaje mayor que cero.")
+		return
+	brush_presets[preset_name] = entries
+	var file := FileAccess.open("user://brush_presets.json", FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(brush_presets))
+	_refresh_brush_preset_list(preset_name)
+	_set_status("Pincel guardado: " + preset_name)
+
+func _load_brush_presets() -> void:
+	if FileAccess.file_exists("user://brush_presets.json"):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://brush_presets.json"))
+		if parsed is Dictionary:
+			brush_presets = parsed
+	_refresh_brush_preset_list()
+
+func _refresh_brush_preset_list(select_name: String = "") -> void:
+	if brush_preset_option == null:
+		return
+	brush_preset_option.clear()
+	var names: Array = brush_presets.keys()
+	names.sort()
+	for preset_name in names:
+		brush_preset_option.add_item(str(preset_name))
+		brush_preset_option.set_item_metadata(brush_preset_option.item_count - 1, str(preset_name))
+		if str(preset_name) == select_name:
+			brush_preset_option.select(brush_preset_option.item_count - 1)
+
+func _load_selected_brush_preset() -> void:
+	if brush_preset_option == null or brush_preset_option.item_count == 0:
+		return
+	var preset_name := str(brush_preset_option.get_item_metadata(brush_preset_option.selected))
+	if not brush_presets.has(preset_name):
+		return
+	for child in brush_rows.get_children():
+		child.queue_free()
+	for entry in brush_presets[preset_name]:
+		_add_brush_row(str(entry.get("id", selected_block_id)), float(entry.get("weight", 50.0)))
+	brush_name_field.text = preset_name
+
+func _activate_brush() -> void:
+	active_brush = _read_brush_rows()
+	brush_random = not active_brush.is_empty()
+	brush_window.hide()
+	_set_status("Pincel aleatorio activado: %d tipos de bloque." % active_brush.size())
+
+func _deactivate_brush() -> void:
+	active_brush.clear()
+	brush_random = false
+	brush_window.hide()
+	_set_status("Pincel aleatorio desactivado; se usa el bloque activo.")
+
+func _choose_brush_block_id() -> String:
+	if not brush_random or active_brush.is_empty():
+		return selected_block_id
+	var total := 0.0
+	for entry in active_brush:
+		total += maxf(0.0, float(entry.get("weight", 0.0)))
+	if total <= 0.0:
+		return selected_block_id
+	var roll := randf() * total
+	for entry in active_brush:
+		roll -= maxf(0.0, float(entry.get("weight", 0.0)))
+		if roll <= 0.0:
+			return str(entry.get("id", selected_block_id))
+	return str(active_brush.back().get("id", selected_block_id))
+
 func _on_catalog_item_selected(index: int) -> void:
 	if index < 0 or index >= visible_catalog.size():
 		return
@@ -2180,11 +2368,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match key.keycode:
 		KEY_1:
 			transform_mode = "extend"
-			_set_status("Modo EXTENDER · los ejes repiten el patrón seleccionado.")
+			_refresh_selection_visuals()
+			_set_status("Modo ESTIRAR · los cuadrados prolongan el patrón en ambos sentidos.")
 			return
 		KEY_2:
 			transform_mode = "move"
-			_set_status("Modo MOVER · los ejes desplazan la selección.")
+			_refresh_selection_visuals()
+			_set_status("Modo MOVER · las flechas desplazan la selección en ambos sentidos.")
 			return
 		KEY_V: _set_tool("select")
 		KEY_B: _set_tool("place")

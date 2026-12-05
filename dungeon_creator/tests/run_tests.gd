@@ -176,6 +176,32 @@ func _run_tests() -> void:
 	if not _check(door_json is Dictionary and door_json.get("doors", []).size() == 2 and door_json["doors"][1].get("blocks", []).size() == 3, "El .mroom no guarda los bloques marcados de la puerta."):
 		return
 
+	print("TEST: replace all selected blocks")
+	var replace_selection: Dictionary = {Vector3i(1,0,2):true, Vector3i(2,0,2):true}
+	editor.set("selected_blocks", replace_selection)
+	editor.call("_replace_selection", "minecraft:dirt")
+	placed = editor.get("placed_blocks")
+	if not _check(str(placed[Vector3i(1,0,2)].get("id","")) == "minecraft:dirt" and str(placed[Vector3i(2,0,2)].get("id","")) == "minecraft:dirt", "Sustituir no cambió todos los bloques seleccionados."):
+		return
+	print("TEST: extend blocks continuously in both directions")
+	editor.call("_restore_room_state", {"blocks":{Vector3i(1,0,2):{"id":"minecraft:stone","properties":{}}},"doors":[]})
+	editor.set("selected_blocks", {Vector3i(1,0,2):true})
+	editor.call("_extend_selection_preview", 0, 3)
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(Vector3i(2,0,2)) and placed.has(Vector3i(3,0,2)) and placed.has(Vector3i(4,0,2)), "Extender no prolongó el bloque de forma continua hacia +X."):
+		return
+	editor.call("_restore_room_state", {"blocks":{Vector3i(1,0,2):{"id":"minecraft:stone","properties":{}}},"doors":[]})
+	editor.set("selected_blocks", {Vector3i(1,0,2):true})
+	editor.call("_extend_selection_preview", 0, -2)
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(Vector3i(0,0,2)) and placed.has(Vector3i(-1,0,2)), "Extender no prolongó el bloque hacia -X."):
+		return
+	print("TEST: grid spacing and weighted brush fallback")
+	editor.call("_on_grid_spacing_changed", 0.5)
+	if not _check(is_equal_approx(float(editor.get("grid_spacing")), 0.5), "No se actualizó el tamaño de la cuadrícula."):
+		return
+	if not _check(str(editor.call("_choose_brush_block_id")) == str(editor.get("selected_block_id")), "El pincel normal no respeta el bloque activo."):
+		return
 	print("TEST: move and repeat selected pattern")
 	var selection: Dictionary = {}
 	selection[Vector3i(1,0,2)] = true
