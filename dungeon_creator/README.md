@@ -1,3 +1,12 @@
+## Versión 0.8.5 — controles de espejo, arrastre de herramientas y pinceles
+
+- Las flechas de los campos numéricos ya no seleccionan automáticamente el texto del valor al pulsarlas.
+- El espejo muestra tres controles independientes X, Y y Z; cada uno despliega botones + y − apilados para ajustar su coordenada. Al elegir el punto en el visor se actualizan las tres coordenadas.
+- Se elimina el acceso a Plantillas del pie de pantalla; permanece únicamente en el encabezado.
+- La fila de herramientas (Seleccionar, Colocar, Eliminar, Sustituir, Puerta, Girar y Pincel) se puede desplazar arrastrando directamente sobre sus botones, sin depender de una barra deslizante.
+- En Pinceles, la lista de materiales encontrados aparece como desplegable únicamente mientras se escribe una búsqueda; al borrar la búsqueda desaparece.
+- Se muestra una sección delimitada con los materiales que forman el pincel y se elimina el botón Cerrar.
+
 ## Versión 0.8.4 — controles accesibles, espejo por coordenada y bloques de Mi Mod
 
 - Se amplían los botones y los controles numéricos para facilitar la pulsación y evitar que el foco caiga accidentalmente en los campos de texto.
