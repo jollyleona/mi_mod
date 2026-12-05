@@ -636,14 +636,14 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 						selection_drag_end = mouse_event.position
 						selection_drag_additive = mouse_event.ctrl_pressed or mouse_event.shift_pressed
 						_update_selection_rectangle()
-				elif current_tool in ["place", "erase", "replace", "door"]:
+				elif current_tool == "door":
 					_begin_history_action()
-					if current_tool == "door":
-						_start_door_drag(mouse_event.position)
-				elif current_tool in ["place", "erase", "replace"]:
-					mouse_painting = true
-					paint_last_cell = null
-					_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
+					_start_door_drag(mouse_event.position)
+					elif current_tool in ["place", "erase", "replace"]:
+						_begin_history_action()
+						mouse_painting = true
+						paint_last_cell = null
+						_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
 			else:
 				if selection_dragging:
 					selection_dragging = false
