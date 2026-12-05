@@ -38,7 +38,7 @@ def main() -> None:
         member = f"assets/minecraft/textures/block/{name}.png"
         try:
             payload = archive.read(member)
-            if not payload.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+            if payload[:8] != bytes((137, 80, 78, 71, 13, 10, 26, 10)):
                 missing.append(name)
                 continue
             (OUT / f"{name}.png").write_bytes(payload)
