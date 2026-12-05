@@ -41,6 +41,25 @@ func _run_tests() -> void:
 	await process_frame
 	await process_frame
 
+	print("TEST: portrait/landscape mobile layout and sensor rotation")
+	var mobile_layout: BoxContainer = editor.get("root_layout")
+	var mobile_catalog: PanelContainer = editor.get("catalog_panel")
+	if not _check(int(ProjectSettings.get_setting("display/window/handheld/orientation", 0)) == 6, "Android no está configurado para permitir giro vertical y horizontal."):
+		return
+	editor.call("_set_responsive_layout", true, true)
+	if not _check(mobile_layout != null and not mobile_layout.vertical, "El modo horizontal no organiza el espacio de trabajo en filas."):
+		return
+	if not _check(mobile_catalog != null and is_equal_approx(mobile_catalog.custom_minimum_size.x, 264.0), "La biblioteca de bloques no se mantiene como panel lateral en horizontal."):
+		return
+	editor.call("_set_responsive_layout", true, false)
+	if not _check(mobile_layout.vertical, "El modo vertical no reorganiza la interfaz en columnas."):
+		return
+	if not _check(mobile_catalog.custom_minimum_size.y >= 240.0, "La biblioteca inferior no reserva espacio en orientación vertical."):
+		return
+	editor.call("_set_responsive_layout", false, false)
+	if not _check(not mobile_layout.vertical and is_equal_approx(mobile_catalog.custom_minimum_size.x, 370.0), "El diseño de escritorio ha cambiado inesperadamente."):
+		return
+
 	print("TEST: vanilla block registry and texture map")
 	var catalog_value: Variant = editor.get("block_catalog")
 	if not _check(catalog_value is Array, "La escena no inicializó el catálogo; el script principal puede no haber cargado."):
