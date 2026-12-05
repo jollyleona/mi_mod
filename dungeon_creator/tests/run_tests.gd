@@ -389,7 +389,8 @@ func _run_tests() -> void:
 	await create_timer(0.25).timeout
 	var brush_results: ItemList = editor.get("brush_material_results")
 	if not _check(brush_results != null and brush_results.item_count > 0, "La búsqueda de materiales del pincel no devuelve resultados para diamond."):
-		return	var brush_results_scroll := editor.get("brush_results_scroll") as ScrollContainer
+		return
+	var brush_results_scroll := editor.get("brush_results_scroll") as ScrollContainer
 	if not _check(brush_results_scroll != null and brush_results_scroll.visible, "Los resultados del buscador no aparecen como desplegable al buscar."):
 		return
 	var brush_rows := editor.get("brush_rows") as VBoxContainer
