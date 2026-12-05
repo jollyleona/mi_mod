@@ -20,9 +20,14 @@ func _run_tests() -> void:
 	await process_frame
 	await process_frame
 
-	print("TEST: vanilla block registry")
+	print("TEST: vanilla block registry and texture map")
 	var catalog: Array = editor.get("block_catalog")
 	if not _check(catalog.size() == 1060, "El catálogo no contiene 1.060 bloques."):
+		return
+	var texture_map: Dictionary = editor.get("block_texture_map")
+	if not _check(texture_map.size() >= 500, "El mapa no contiene las texturas disponibles del catálogo."):
+		return
+	if not _check(texture_map.has("minecraft:stone"), "Falta la textura de piedra."):
 		return
 
 	print("TEST: block placement and slab half-height")
@@ -78,7 +83,49 @@ func _run_tests() -> void:
 	var restored := gzip_bytes.decompress_dynamic(1048576, FileAccess.COMPRESSION_GZIP)
 	if not _check(restored == nbt, "El GZIP no se descomprime al NBT original."):
 		return
+	print("PASS: NBT GZIP generado y descomprimible.")
 
-	print("PASS: catálogo, bloques, losas a media altura, guardado/carga .mroom, puertas y GZIP estándar.")
+	print("TEST: dragged entrance creates frame and explicit air opening")
+	var door_start := {"pos": Vector3i(10,1,10), "normal": Vector3(0,0,-1)}
+	var door_end := {"grid_pos": Vector3i(12,4,10), "position": Vector3(12.5,2.0,10.5)}
+	editor.call("_begin_history_action")
+	editor.call("_create_dragged_door", door_start, door_end)
+	editor.call("_commit_history_action")
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(Vector3i(10,2,10)), "La entrada arrastrada no guarda los bloques de aire del hueco."):
+		return
+	if not _check(placed[Vector3i(10,2,10)].get("id","") == "minecraft:air", "El espacio interior de la puerta no es aire."):
+		return
+	if not _check(placed.has(Vector3i(9,2,10)), "Falta el bloque izquierdo del marco."):
+		return
+	if not _check(placed.has(Vector3i(13,2,10)), "Falta el bloque derecho del marco."):
+		return
+
+	print("TEST: undo and redo restore full room edits")
+	editor.call("_undo")
+	placed = editor.get("placed_blocks")
+	if not _check(not placed.has(Vector3i(10,2,10)), "Ctrl+Z no deshizo la creación de la puerta."):
+		return
+	editor.call("_redo")
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(Vector3i(10,2,10)), "Ctrl+Y no rehízo la creación de la puerta."):
+		return
+
+	print("TEST: move and repeat selected pattern")
+	var selection: Dictionary = {}
+	selection[Vector3i(1,0,2)] = true
+	editor.set("selected_blocks", selection)
+	(editor.get("move_x_spin") as SpinBox).value = 5
+	editor.call("_move_selection")
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(Vector3i(6,0,2)) and not placed.has(Vector3i(1,0,2)), "Mover selección no desplazó el bloque en X."):
+		return
+	(editor.get("repeat_x_spin") as SpinBox).value = 2
+	editor.call("_repeat_selection")
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(Vector3i(7,0,2)), "Repetir patrón no clonó el patrón hacia X."):
+		return
+
+	print("PASS: catálogo, texturas, colocación, losas, .mroom, puerta, undo/redo y transformaciones.")
 	editor.queue_free()
 	quit(0)

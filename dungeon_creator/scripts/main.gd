@@ -1058,10 +1058,19 @@ func _move_selection() -> void:
 	if offset == Vector3i.ZERO:
 		_set_status("Indica un desplazamiento distinto de cero.")
 		return
-	_begin_history_action()
+	var selected_cells: Dictionary = {}
 	var entries: Array = []
 	for key in selected_blocks.keys():
-		entries.append({"pos": key, "record": placed_blocks[key].duplicate(true)})
+		var source: Vector3i = key
+		selected_cells[source] = true
+		entries.append({"pos": source, "record": placed_blocks[source].duplicate(true)})
+	for entry in entries:
+		var target: Vector3i = entry["pos"] + offset
+		var occupied: Variant = _find_block_in_cell(target.x, floori(float(target.y) / 2.0), target.z)
+		if occupied != null and not selected_cells.has(occupied):
+			_set_status("Movimiento cancelado: el destino contiene un bloque.")
+			return
+	_begin_history_action()
 	for entry in entries:
 		_remove_block(entry["pos"])
 	var moved: Dictionary = {}
