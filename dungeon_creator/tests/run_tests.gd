@@ -230,9 +230,23 @@ func _run_tests() -> void:
 	editor.call("_delete_selected_brush_preset")
 	if not _check(not (editor.get("brush_presets") as Dictionary).has("TestBrush"), "No se pudo eliminar un pincel guardado."):
 		return
-	print("TEST: grid spacing and weighted brush fallback")
-	editor.call("_on_grid_subdivisions_changed", 5)
-	if not _check(is_equal_approx(float(editor.get("grid_spacing")), 0.2), "La cuadrícula no muestra cinco subdivisiones por bloque."):
+	print("TEST: fixed 1-block grid and symmetric base resizing")
+	if not _check(is_equal_approx(float(editor.get("grid_spacing")), 1.0), "El tamaño de los cuadrados de la cuadrícula debe ser siempre de un bloque."):
+		return
+	editor.call("_on_base_size_changed", 32)
+	var floor_mesh_node: MeshInstance3D = editor.get("floor_mesh_instance")
+	var floor_plane := floor_mesh_node.mesh as PlaneMesh
+	var floor_body_node: StaticBody3D = editor.get("floor_body")
+	var floor_box := (editor.get("floor_shape") as CollisionShape3D).shape as BoxShape3D
+	if not _check(is_equal_approx(float(editor.get("base_size")), 32.0) and floor_plane.size == Vector2(32.0, 32.0) and floor_box.size == Vector3(32.0, 0.2, 32.0), "La base visual o su colisión no se redimensionan."):
+		return
+	if not _check(floor_mesh_node.position.x == 8.0 and floor_mesh_node.position.z == 8.0 and floor_body_node.position.x == 8.0 and floor_body_node.position.z == 8.0, "El centro de la base se desplaza al cambiar su tamaño."):
+		return
+	var grid_instance: MeshInstance3D = editor.get("grid_mesh_instance")
+	if not _check(grid_instance.mesh is ImmediateMesh, "No se reconstruye la cuadrícula al cambiar el tamaño de la base."):
+		return
+	editor.call("_on_base_size_changed", 48)
+	if not _check(is_equal_approx(float(editor.get("base_size")), 48.0), "No se puede restaurar el tamaño inicial de la base."):
 		return
 	if not _check(str(editor.call("_choose_brush_block_id")) == str(editor.get("selected_block_id")), "El pincel normal no respeta el bloque activo."):
 		return

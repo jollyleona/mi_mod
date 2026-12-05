@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.6.6"
+const APP_VERSION := "0.6.7"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -90,8 +90,13 @@ var gizmo_drag_center := Vector3.ZERO
 var gizmo_drag_original_selection: Dictionary = {}
 var transform_mode := "extend"
 var grid_spacing := 1.0
+var base_size := 48.0
 var grid_mesh_instance: MeshInstance3D
-var grid_spacing_spin: SpinBox
+var base_size_spin: SpinBox
+var floor_mesh_instance: MeshInstance3D
+var floor_body: StaticBody3D
+var floor_shape: CollisionShape3D
+const BASE_CENTER := Vector2(8.0, 8.0)
 var brush_window: Window
 var brush_rows: VBoxContainer
 var brush_preset_option: OptionButton
@@ -371,10 +376,10 @@ func _build_interface() -> void:
 	mirror_center_z = _make_spinbox(-256, 256, 8, 0.5)
 	mirror_center_z.value_changed.connect(_on_mirror_center_z_changed)
 	mirror_adjustments.add_child(mirror_center_z)
-	_add_small_label(options, "Subdivisiones por bloque")
-	grid_spacing_spin = _make_spinbox(1, 16, 5, 1)
-	grid_spacing_spin.value_changed.connect(_on_grid_subdivisions_changed)
-	options.add_child(grid_spacing_spin)
+	_add_small_label(options, "Tamaño de base (bloques)")
+	base_size_spin = _make_spinbox(8, 128, 48, 2)
+	base_size_spin.value_changed.connect(_on_base_size_changed)
+	options.add_child(base_size_spin)
 	_add_small_label(options, "Entrada")
 	door_side_option = OptionButton.new()
 	door_side_option.add_item("Norte", 0)
@@ -581,22 +586,22 @@ func _build_world() -> void:
 	_create_mirror_plane()
 
 func _create_floor_and_grid() -> void:
-	var floor_mesh := MeshInstance3D.new()
+	floor_mesh_instance = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(48.0, 48.0)
-	floor_mesh.mesh = plane
-	floor_mesh.position = Vector3(8.0, -0.07, 8.0)
+	plane.size = Vector2(base_size, base_size)
+	floor_mesh_instance.mesh = plane
+	floor_mesh_instance.position = Vector3(BASE_CENTER.x, -0.07, BASE_CENTER.y)
 	var floor_material := StandardMaterial3D.new()
 	floor_material.albedo_color = Color("#8b929b")
 	floor_material.roughness = 1.0
-	floor_mesh.material_override = floor_material
-	world_root.add_child(floor_mesh)
-	var floor_body := StaticBody3D.new()
+	floor_mesh_instance.material_override = floor_material
+	world_root.add_child(floor_mesh_instance)
+	floor_body = StaticBody3D.new()
 	floor_body.name = "BuildFloor"
-	floor_body.position = Vector3(8.0, -0.1, 8.0)
-	var floor_shape := CollisionShape3D.new()
+	floor_body.position = Vector3(BASE_CENTER.x, -0.1, BASE_CENTER.y)
+	floor_shape = CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
-	box_shape.size = Vector3(48.0, 0.2, 48.0)
+	box_shape.size = Vector3(base_size, 0.2, base_size)
 	floor_shape.shape = box_shape
 	floor_body.add_child(floor_shape)
 	world_root.add_child(floor_body)
@@ -605,11 +610,18 @@ func _create_floor_and_grid() -> void:
 	world_root.add_child(grid_mesh_instance)
 	_rebuild_grid_mesh()
 
-func _on_grid_subdivisions_changed(value: float) -> void:
-	var divisions := clampi(roundi(value), 1, 16)
-	grid_spacing = 1.0 / float(divisions)
+func _on_base_size_changed(value: float) -> void:
+	base_size = float(clampi(roundi(value / 2.0) * 2, 8, 128))
+	if base_size_spin != null and not is_equal_approx(base_size_spin.value, base_size):
+		base_size_spin.set_value_no_signal(base_size)
+	if floor_mesh_instance != null:
+		var plane := floor_mesh_instance.mesh as PlaneMesh
+		if plane != null:
+			plane.size = Vector2(base_size, base_size)
+	if floor_shape != null and floor_shape.shape is BoxShape3D:
+		(floor_shape.shape as BoxShape3D).size = Vector3(base_size, 0.2, base_size)
 	_rebuild_grid_mesh()
-	_set_status("Cuadrícula: %d×%d subdivisiones por bloque." % [divisions, divisions])
+	_set_status("Base: %d × %d bloques. Centro fijo." % [int(base_size), int(base_size)])
 
 func _rebuild_grid_mesh() -> void:
 	if grid_mesh_instance == null:
@@ -620,14 +632,20 @@ func _rebuild_grid_mesh() -> void:
 	grid_material.albedo_color = Color(0.18, 0.21, 0.25, 0.72)
 	grid_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	grid_mesh.surface_begin(Mesh.PRIMITIVE_LINES, grid_material)
-	var extent := 24.0
-	var steps := ceili((extent * 2.0) / grid_spacing)
+	var half_extent := base_size * 0.5
+	var min_x := BASE_CENTER.x - half_extent
+	var max_x := BASE_CENTER.x + half_extent
+	var min_z := BASE_CENTER.y - half_extent
+	var max_z := BASE_CENTER.y + half_extent
+	var steps := ceili(base_size / grid_spacing)
 	for i in range(steps + 1):
-		var coordinate := -extent + float(i) * grid_spacing
-		grid_mesh.surface_add_vertex(Vector3(coordinate, 0.006, -extent))
-		grid_mesh.surface_add_vertex(Vector3(coordinate, 0.006, extent))
-		grid_mesh.surface_add_vertex(Vector3(-extent, 0.006, coordinate))
-		grid_mesh.surface_add_vertex(Vector3(extent, 0.006, coordinate))
+		var offset := minf(float(i) * grid_spacing, base_size)
+		var x := min_x + offset
+		var z := min_z + offset
+		grid_mesh.surface_add_vertex(Vector3(x, 0.006, min_z))
+		grid_mesh.surface_add_vertex(Vector3(x, 0.006, max_z))
+		grid_mesh.surface_add_vertex(Vector3(min_x, 0.006, z))
+		grid_mesh.surface_add_vertex(Vector3(max_x, 0.006, z))
 	grid_mesh.surface_end()
 	grid_mesh_instance.mesh = grid_mesh
 
