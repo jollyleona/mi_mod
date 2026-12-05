@@ -575,29 +575,28 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			camera_distance = clampf(camera_distance * 1.13, 4.0, 70.0)
 			_update_camera()
 			viewport_container.accept_event()
-		elif mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
-			if current_tool in ["place", "erase", "replace", "door"]:
-				_begin_history_action()
-			if current_tool == "door":
-				_start_door_drag(mouse_event.position)
-		else:
-				if current_tool == "place" or current_tool == "erase" or current_tool == "replace":
+		elif mouse_event.button_index == MOUSE_BUTTON_LEFT:
+			if mouse_event.pressed:
+				if current_tool in ["place", "erase", "replace", "door"]:
+					_begin_history_action()
+				if current_tool == "door":
+					_start_door_drag(mouse_event.position)
+				elif current_tool in ["place", "erase", "replace"]:
 					mouse_painting = true
 					paint_last_cell = null
 					_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
 				else:
 					_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
-			viewport_container.accept_event()
-		elif mouse_event.button_index == MOUSE_BUTTON_LEFT and not mouse_event.pressed:
-			if current_tool == "door" and not door_drag_start.is_empty():
-				var end_hit := _raycast_world(mouse_event.position)
-				if not end_hit.is_empty():
-					_create_dragged_door(door_drag_start, end_hit)
-				door_drag_start.clear()
-			if mouse_painting:
-				mouse_painting = false
-				paint_last_cell = null
-			_commit_history_action()
+			else:
+				if current_tool == "door" and not door_drag_start.is_empty():
+					var end_hit := _raycast_world(mouse_event.position)
+					if not end_hit.is_empty():
+						_create_dragged_door(door_drag_start, end_hit)
+					door_drag_start.clear()
+				if mouse_painting:
+					mouse_painting = false
+					paint_last_cell = null
+				_commit_history_action()
 			viewport_container.accept_event()
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
