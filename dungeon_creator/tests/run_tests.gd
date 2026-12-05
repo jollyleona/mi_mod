@@ -171,17 +171,17 @@ func _run_tests() -> void:
 	var coordinate_adjusters: Dictionary = editor.get("mirror_coordinate_adjusters")
 	if not _check(coordinate_buttons.size() == 3 and coordinate_adjusters.size() == 3, "El espejo no muestra controles independientes para X, Y y Z."):
 		return
-	var old_x := float((editor.get("mirror_center") as Vector2).x)
+	var old_x := float(Vector2(editor.get("mirror_center")).x)
 	editor.call("_adjust_mirror_coordinate", "X", 1.0)
-	if not _check(is_equal_approx(float((editor.get("mirror_center") as Vector2).x), old_x + 1.0), "El botón + de X no desplaza el plano del espejo."):
+	if not _check(is_equal_approx(float(Vector2(editor.get("mirror_center")).x), old_x + 1.0), "El botón + de X no desplaza el plano del espejo."):
 		return
 	var old_y := float(editor.get("mirror_center_y"))
 	editor.call("_adjust_mirror_coordinate", "Y", -1.0)
 	if not _check(is_equal_approx(float(editor.get("mirror_center_y")), old_y - 1.0), "El botón - de Y no desplaza el plano del espejo."):
 		return
-	var old_z := float((editor.get("mirror_center") as Vector2).y)
+	var old_z := float(Vector2(editor.get("mirror_center")).y)
 	editor.call("_adjust_mirror_coordinate", "Z", 1.0)
-	if not _check(is_equal_approx(float((editor.get("mirror_center") as Vector2).y), old_z + 1.0), "El botón + de Z no desplaza el plano del espejo."):
+	if not _check(is_equal_approx(float(Vector2(editor.get("mirror_center")).y), old_z + 1.0), "El botón + de Z no desplaza el plano del espejo."):
 		return
 	var base_spin := editor.get("base_width_spin") as SpinBox
 	if not _check(base_spin.get_line_edit() != null and not base_spin.get_line_edit().select_all_on_focus, "Pulsar las flechas de un control numérico selecciona el texto del número."):
