@@ -90,7 +90,8 @@ func _run_tests() -> void:
 		return
 
 	print("TEST: building is restricted to the base boundaries")
-	editor.call("_on_base_size_changed", 32)
+	editor.call("_on_base_width_changed", 32)
+	editor.call("_on_base_length_changed", 32)
 	var placed_before_bounds: int = (editor.get("placed_blocks") as Dictionary).size()
 	if not _check(not bool(editor.call("_place_block", Vector3i(24,0,2), "minecraft:stone")), "Se pudo colocar un bloque fuera del borde +X de la base."):
 		return
@@ -112,7 +113,8 @@ func _run_tests() -> void:
 		return
 	editor.call("_remove_block", Vector3i(-8,0,-8))
 	editor.call("_remove_block", Vector3i(23,0,23))
-	editor.call("_on_base_size_changed", 48)
+	editor.call("_on_base_width_changed", 48)
+	editor.call("_on_base_length_changed", 48)
 
 	print("TEST: rectangle selection and three-axis gizmo")
 	var selection_probe: Dictionary = {Vector3i(1,0,2): true, Vector3i(2,0,2): true}
@@ -298,7 +300,7 @@ func _run_tests() -> void:
 	var floor_plane := floor_mesh_node.mesh as PlaneMesh
 	var floor_body_node: StaticBody3D = editor.get("floor_body")
 	var floor_box := (editor.get("floor_shape") as CollisionShape3D).shape as BoxShape3D
-	if not _check(is_equal_approx(float(editor.get("base_size")), 32.0) and floor_plane.size == Vector2(32.0, 32.0) and floor_box.size == Vector3(32.0, 0.2, 32.0), "La base visual o su colisión no se redimensionan."):
+	if not _check(is_equal_approx(float(editor.get("base_width")), 32.0) and is_equal_approx(float(editor.get("base_length")), 32.0) and floor_plane.size == Vector2(32.0, 32.0) and floor_box.size == Vector3(32.0, 0.2, 32.0), "La base visual o su colisión no se redimensionan.")
 		return
 	if not _check(floor_mesh_node.position.x == 8.0 and floor_mesh_node.position.z == 8.0 and floor_body_node.position.x == 8.0 and floor_body_node.position.z == 8.0, "El centro de la base se desplaza al cambiar su tamaño."):
 		return
@@ -306,7 +308,7 @@ func _run_tests() -> void:
 	if not _check(grid_instance.mesh is ImmediateMesh, "No se reconstruye la cuadrícula al cambiar el tamaño de la base."):
 		return
 	editor.call("_on_base_size_changed", 48)
-	if not _check(is_equal_approx(float(editor.get("base_size")), 48.0), "No se puede restaurar el tamaño inicial de la base."):
+	if not _check(is_equal_approx(float(editor.get("base_width")), 48.0) and is_equal_approx(float(editor.get("base_length")), 48.0), "No se puede restaurar el tamaño inicial de la base.")
 		return
 	if not _check(str(editor.call("_choose_brush_block_id")) == str(editor.get("selected_block_id")), "El pincel normal no respeta el bloque activo."):
 		return
