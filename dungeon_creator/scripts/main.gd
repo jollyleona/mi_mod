@@ -755,7 +755,7 @@ func _add_tool_button(parent: HBoxContainer, label_text: String, tool_name: Stri
 	parent.add_child(button)
 	toolbar_buttons[tool_name] = button
 
-func _add_action_button(parent: HBoxContainer, label_text: String, callback: Callable) -> void:
+func _add_action_button(parent: Container, label_text: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = label_text
 	button.custom_minimum_size = Vector2(105, 38)
@@ -897,10 +897,21 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if touch_points.size() >= 2:
-			camera_yaw -= drag.relative.x * 0.009
-			camera_pitch = clampf(camera_pitch + drag.relative.y * 0.009, deg_to_rad(12.0), deg_to_rad(82.0))
-			_update_camera()
+			var touch_ids: Array = touch_points.keys()
+			var previous_a: Vector2 = touch_points[touch_ids[0]]
+			var previous_b: Vector2 = touch_points[touch_ids[1]]
+			var previous_distance := previous_a.distance_to(previous_b)
 			touch_points[drag.index] = drag.position
+			var current_a: Vector2 = touch_points[touch_ids[0]]
+			var current_b: Vector2 = touch_points[touch_ids[1]]
+			var current_distance := current_a.distance_to(current_b)
+			if previous_distance > 1.0 and current_distance > 1.0:
+				if absf(current_distance - previous_distance) > 1.5:
+					camera_distance = clampf(camera_distance * previous_distance / current_distance, 4.0, 70.0)
+				else:
+					camera_yaw -= drag.relative.x * 0.009
+					camera_pitch = clampf(camera_pitch + drag.relative.y * 0.009, deg_to_rad(12.0), deg_to_rad(82.0))
+			_update_camera()
 			viewport_container.accept_event()
 	elif event is InputEventMagnifyGesture:
 		var magnify := event as InputEventMagnifyGesture
@@ -2542,10 +2553,10 @@ func _show_file_dialog(mode: FileDialog.FileMode, title_text: String, filters: P
 	dialog.title = title_text
 	dialog.filters = filters
 	dialog.current_file = default_name
-	dialog.size = Vector2i(760,520)
+	dialog.size = Vector2i(360, 620) if OS.has_feature("mobile") else Vector2i(760,520)
 	dialog.file_selected.connect(callback)
 	add_child(dialog)
-	dialog.popup_centered_ratio(0.8)
+	dialog.popup_centered_ratio(0.92 if OS.has_feature("mobile") else 0.8)
 
 func _room_origin_bounds() -> Dictionary:
 	if placed_blocks.is_empty():
@@ -2824,8 +2835,8 @@ func _position_text(pos: Vector3i) -> String:
 func _open_template_manager() -> void:
 	var window := Window.new()
 	window.title = "Plantillas de habitaciones"
-	window.size = Vector2i(560, 480)
-	window.min_size = Vector2i(340, 320)
+	window.size = Vector2i(360, 480) if OS.has_feature("mobile") else Vector2i(560, 480)
+	window.min_size = Vector2i(300, 320) if OS.has_feature("mobile") else Vector2i(340, 320)
 	window.unresizable = false
 	add_child(window)
 	var margin := MarginContainer.new()
@@ -2848,8 +2859,9 @@ func _open_template_manager() -> void:
 	list.select_mode = ItemList.SELECT_SINGLE
 	column.add_child(list)
 	_refresh_template_list(list)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 6)
+	var buttons := FlowContainer.new()
+	buttons.add_theme_constant_override("h_separation", 6)
+	buttons.add_theme_constant_override("v_separation", 6)
 	column.add_child(buttons)
 	_add_action_button(buttons, "Aplicar", func() -> void: _apply_selected_template(list))
 	_add_action_button(buttons, "Crear desde sala", func() -> void: _prompt_template_name("create", "", list))
@@ -2891,7 +2903,7 @@ func _apply_selected_template(list: ItemList) -> void:
 func _prompt_template_name(action: String, template_id: String, list: ItemList) -> void:
 	var dialog := Window.new()
 	dialog.title = "Nombre de la plantilla"
-	dialog.size = Vector2i(360, 150)
+	dialog.size = Vector2i(320, 150) if OS.has_feature("mobile") else Vector2i(360, 150)
 	add_child(dialog)
 	var column := VBoxContainer.new()
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -2951,7 +2963,7 @@ func _open_layer_manager() -> void:
 		return
 	layer_window = Window.new()
 	layer_window.title = "Editor de capas"
-	layer_window.size = Vector2i(420, 470)
+	layer_window.size = Vector2i(340, 470) if OS.has_feature("mobile") else Vector2i(420, 470)
 	layer_window.min_size = Vector2i(300, 300)
 	add_child(layer_window)
 	var margin := MarginContainer.new()
@@ -2990,7 +3002,9 @@ func _open_layer_manager() -> void:
 		check.button_pressed = bool(layer_visibility.get(layer, true))
 		check.toggled.connect(func(visible: bool) -> void: _set_layer_visibility(layer, visible))
 		column.add_child(check)
-	var actions := HBoxContainer.new()
+	var actions := FlowContainer.new()
+	actions.add_theme_constant_override("h_separation", 6)
+	actions.add_theme_constant_override("v_separation", 6)
 	column.add_child(actions)
 	_add_action_button(actions, "Nueva capa", _prompt_new_layer)
 	_add_action_button(actions, "Renombrar", _prompt_rename_layer)
