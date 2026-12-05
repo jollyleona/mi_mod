@@ -85,7 +85,13 @@ func _run_tests() -> void:
 	if not _check(catalog_value is Array, "La escena no inicializó el catálogo; el script principal puede no haber cargado."):
 		return
 	var catalog: Array = catalog_value
-	if not _check(catalog.size() == 1060, "El catálogo no contiene 1.060 bloques."):
+	if not _check(catalog.size() == 1061, "El catálogo no contiene 1.060 bloques vanilla más el bloque Mena Tier I de Mi Mod."):
+		return
+	var mod_ore_found := false
+	for catalog_entry in catalog:
+		if str(catalog_entry.get("id", "")) == "mi_mod:mine_ore_marker" and str(catalog_entry.get("category", "")) == "Mi Mod":
+			mod_ore_found = true
+	if not _check(mod_ore_found, "Mena Tier I no aparece en su categoría independiente Mi Mod."):
 		return
 	var texture_map: Dictionary = editor.get("block_texture_map")
 	if not _check(texture_map.size() >= 500, "El mapa no contiene las texturas disponibles del catálogo."):
