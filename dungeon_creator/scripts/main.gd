@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.7.0"
+const APP_VERSION := "0.7.1"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -39,6 +39,16 @@ var door_nodes: Array = []
 
 var world_viewport: SubViewport
 var viewport_container: SubViewportContainer
+var root_layout: BoxContainer
+var center_panel: VBoxContainer
+var catalog_panel: PanelContainer
+var catalog_hint: Label
+var editor_margin: MarginContainer
+var mobile_camera_controls: HBoxContainer
+var tool_panel_container: PanelContainer
+var tool_scroll_container: ScrollContainer
+var options_scroll_container: ScrollContainer
+var is_mobile_landscape := false
 var world_root: Node3D
 var camera: Camera3D
 var block_list: ItemList
@@ -109,6 +119,8 @@ var active_brush: Array[Dictionary] = []
 var brush_random := false
 
 func _ready() -> void:
+	resized.connect(_on_editor_resized)
+	get_viewport().size_changed.connect(_on_editor_resized)
 	_load_catalog()
 	_load_texture_map()
 	_build_interface()
@@ -119,6 +131,7 @@ func _ready() -> void:
 	_update_selected_block_label()
 	_set_status("Listo. Arrastra para pintar; Supr elimina; Ctrl+Z / Ctrl+Y deshacen y rehacen.")
 	set_process(not OS.has_feature("mobile"))
+	call_deferred("_on_editor_resized")
 
 func _load_catalog() -> void:
 	if not FileAccess.file_exists(CATALOG_PATH):
@@ -253,22 +266,29 @@ func _build_interface() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for item in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
-		margin.add_theme_constant_override(item, 10)
+		margin.add_theme_constant_override(item, 6 if OS.has_feature("mobile") else 10)
+	editor_margin = margin
 	add_child(margin)
 
 	var is_mobile := OS.has_feature("mobile")
-	var layout: BoxContainer = VBoxContainer.new() if is_mobile else HBoxContainer.new()
-	layout.add_theme_constant_override("separation", 10)
+	var layout := BoxContainer.new()
+	layout.vertical = is_mobile
+	root_layout = layout
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_theme_constant_override("separation", 8 if is_mobile else 10)
 	margin.add_child(layout)
 
 	var center := VBoxContainer.new()
+	center_panel = center
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.add_theme_constant_override("separation", 7)
 	layout.add_child(center)
 
 	var header := HBoxContainer.new()
-	header.custom_minimum_size = Vector2(900, 40) if is_mobile else Vector2(0, 40)
+	header.custom_minimum_size = Vector2(0, 40)
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if is_mobile:
 		var header_scroll := ScrollContainer.new()
 		header_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -280,7 +300,7 @@ func _build_interface() -> void:
 		center.add_child(header)
 	var title := Label.new()
 	title.text = "MI MOD  /  DUNGEON CREATOR"
-	title.add_theme_font_size_override("font_size", 19)
+	title.add_theme_font_size_override("font_size", 16 if is_mobile else 19)
 	title.add_theme_color_override("font_color", Color("#f1f3f5"))
 	header.add_child(title)
 	var spacer := Control.new()
@@ -325,6 +345,7 @@ func _build_interface() -> void:
 	viewport_container.add_child(world_viewport)
 
 	var toolbar_panel := PanelContainer.new()
+	tool_panel_container = toolbar_panel
 	toolbar_panel.custom_minimum_size = Vector2(0, 142) if is_mobile else Vector2(0, 176)
 	toolbar_panel.add_theme_stylebox_override("panel", _panel_style("#222832", 10))
 	center.add_child(toolbar_panel)
@@ -333,6 +354,7 @@ func _build_interface() -> void:
 	toolbar_panel.add_child(tool_column)
 
 	var tool_scroll := ScrollContainer.new()
+	tool_scroll_container = tool_scroll
 	tool_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	tool_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	tool_scroll.custom_minimum_size = Vector2(0, 44)
@@ -351,6 +373,7 @@ func _build_interface() -> void:
 	_add_action_button(toolbar, "Pinceles", _open_brush_editor)
 
 	var options_scroll := ScrollContainer.new()
+	options_scroll_container = options_scroll
 	options_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	options_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	options_scroll.custom_minimum_size = Vector2(0, 38)
@@ -443,14 +466,16 @@ func _build_interface() -> void:
 	status_label.clip_text = true
 	footer.add_child(status_label)
 
-	var catalog_panel := PanelContainer.new()
-	catalog_panel.custom_minimum_size = Vector2(0, 190) if is_mobile else Vector2(370, 0)
+	catalog_panel = PanelContainer.new()
+	catalog_panel.custom_minimum_size = Vector2(0, 240) if is_mobile else Vector2(370, 0)
 	catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	catalog_panel.add_theme_stylebox_override("panel", _panel_style("#20252d", 10))
 	if is_mobile:
-		catalog_panel.size_flags_vertical = Control.SIZE_SHRINK_END
+		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		catalog_panel.size_flags_vertical = Control.SIZE_FILL
 	else:
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(catalog_panel)
 	var catalog_column := VBoxContainer.new()
 	catalog_column.add_theme_constant_override("separation", 8)
@@ -505,26 +530,112 @@ func _build_interface() -> void:
 	block_list.icon_mode = ItemList.ICON_MODE_LEFT
 	block_list.fixed_icon_size = Vector2i(34, 34)
 	block_list.max_text_lines = 2
-	block_list.custom_minimum_size = Vector2(0, 95) if is_mobile else Vector2(0, 260)
+	block_list.custom_minimum_size = Vector2(0, 120) if is_mobile else Vector2(0, 260)
 	block_list.add_theme_constant_override("h_separation", 10)
 	block_list.add_theme_constant_override("v_separation", 5)
 	block_list.select_mode = ItemList.SELECT_SINGLE
 	block_list.add_theme_font_size_override("font_size", 12)
 	block_list.item_selected.connect(_on_catalog_item_selected)
 	catalog_column.add_child(block_list)
-	var hint := Label.new()
-	hint.text = "Texturas originales desde los assets locales de Minecraft; sin texturas disponibles se usan muestras de color."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 10)
-	hint.add_theme_color_override("font_color", Color("#8793a2"))
-	catalog_column.add_child(hint)
+	catalog_hint = Label.new()
+	catalog_hint.text = "Texturas originales desde los assets locales de Minecraft; sin texturas disponibles se usan muestras de color."
+	catalog_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	catalog_hint.add_theme_font_size_override("font_size", 10)
+	catalog_hint.add_theme_color_override("font_color", Color("#8793a2"))
+	catalog_column.add_child(catalog_hint)
 	texture_status_label = Label.new()
 	texture_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	texture_status_label.add_theme_font_size_override("font_size", 10)
 	texture_status_label.add_theme_color_override("font_color", Color("#9fc9a9"))
 	catalog_column.add_child(texture_status_label)
 	_update_texture_status()
+	call_deferred("_on_editor_resized")
 
+func _on_editor_resized() -> void:
+	if root_layout == null:
+		return
+	var mobile := OS.has_feature("mobile")
+	var viewport_size := get_viewport_rect().size
+	_set_responsive_layout(mobile, mobile and viewport_size.x > viewport_size.y)
+
+func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
+	if root_layout == null or center_panel == null or catalog_panel == null:
+		return
+	is_mobile_landscape = mobile and landscape
+	root_layout.vertical = mobile and not landscape
+	if editor_margin != null:
+		var margin_value := 6 if mobile else 10
+		for item in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
+			editor_margin.add_theme_constant_override(item, margin_value)
+
+	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if mobile and landscape:
+		# Wide phone layout: keep the block library docked on the right.
+		catalog_panel.custom_minimum_size = Vector2(264, 0)
+		catalog_panel.size_flags_horizontal = Control.SIZE_FILL
+		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		viewport_container.custom_minimum_size = Vector2(180, 130)
+		block_list.custom_minimum_size = Vector2(0, 95)
+		if catalog_hint != null:
+			catalog_hint.visible = false
+		if texture_status_label != null:
+			texture_status_label.visible = false
+		if selected_block_preview != null:
+			selected_block_preview.custom_minimum_size = Vector2(44, 44)
+		if tool_panel_container != null:
+			tool_panel_container.custom_minimum_size = Vector2(0, 112)
+		if tool_scroll_container != null:
+			tool_scroll_container.custom_minimum_size = Vector2(0, 36)
+		if options_scroll_container != null:
+			options_scroll_container.custom_minimum_size = Vector2(0, 30)
+		if mobile_camera_controls != null:
+			mobile_camera_controls.custom_minimum_size = Vector2(0, 36)
+	elif mobile:
+		# Tall phone layout: the library becomes a full-width lower panel.
+		catalog_panel.custom_minimum_size = Vector2(0, 240)
+		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		catalog_panel.size_flags_vertical = Control.SIZE_FILL
+		viewport_container.custom_minimum_size = Vector2(0, 230)
+		block_list.custom_minimum_size = Vector2(0, 120)
+		if catalog_hint != null:
+			catalog_hint.visible = true
+		if texture_status_label != null:
+			texture_status_label.visible = true
+		if selected_block_preview != null:
+			selected_block_preview.custom_minimum_size = Vector2(52, 52)
+		if tool_panel_container != null:
+			tool_panel_container.custom_minimum_size = Vector2(0, 142)
+		if tool_scroll_container != null:
+			tool_scroll_container.custom_minimum_size = Vector2(0, 44)
+		if options_scroll_container != null:
+			options_scroll_container.custom_minimum_size = Vector2(0, 38)
+		if mobile_camera_controls != null:
+			mobile_camera_controls.custom_minimum_size = Vector2(0, 40)
+	else:
+		# Desktop layout remains unchanged: 3D workspace left, block library right.
+		catalog_panel.custom_minimum_size = Vector2(370, 0)
+		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
+		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		viewport_container.custom_minimum_size = Vector2(0, 350)
+		block_list.custom_minimum_size = Vector2(0, 260)
+		if catalog_hint != null:
+			catalog_hint.visible = true
+		if texture_status_label != null:
+			texture_status_label.visible = true
+		if selected_block_preview != null:
+			selected_block_preview.custom_minimum_size = Vector2(58, 58)
+		if tool_panel_container != null:
+			tool_panel_container.custom_minimum_size = Vector2(0, 176)
+		if tool_scroll_container != null:
+			tool_scroll_container.custom_minimum_size = Vector2(0, 44)
+		if options_scroll_container != null:
+			options_scroll_container.custom_minimum_size = Vector2(0, 38)
+	
+	if block_list != null:
+		block_list.queue_sort()
+	if root_layout != null:
+		root_layout.queue_sort()
 
 func _go_home() -> void:
 	var confirmation := ConfirmationDialog.new()
@@ -539,6 +650,7 @@ func _go_home() -> void:
 
 func _add_mobile_camera_controls(parent: VBoxContainer) -> void:
 	var controls := HBoxContainer.new()
+	mobile_camera_controls = controls
 	controls.alignment = BoxContainer.ALIGNMENT_CENTER
 	controls.add_theme_constant_override("separation", 8)
 	parent.add_child(controls)
@@ -552,7 +664,7 @@ func _add_mobile_camera_controls(parent: VBoxContainer) -> void:
 func _add_camera_button(parent: HBoxContainer, label_text: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = label_text
-	button.custom_minimum_size = Vector2(48, 40)
+	button.custom_minimum_size = Vector2(44, 38)
 	button.add_theme_font_size_override("font_size", 19)
 	button.pressed.connect(callback)
 	parent.add_child(button)
@@ -569,7 +681,7 @@ func _mobile_camera_zoom(factor: float) -> void:
 func _add_header_button(parent: HBoxContainer, text_value: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = text_value
-	button.custom_minimum_size = Vector2(75, 34)
+	button.custom_minimum_size = Vector2(82, 40)
 	button.pressed.connect(callback)
 	parent.add_child(button)
 
@@ -592,6 +704,8 @@ func _make_spinbox(minimum: float, maximum: float, initial: float, step_value: f
 func _panel_style(color_hex: String, radius: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(color_hex)
+	style.border_color = Color("#344253")
+	style.set_border_width_all(1)
 	style.corner_radius_top_left = radius
 	style.corner_radius_top_right = radius
 	style.corner_radius_bottom_left = radius
