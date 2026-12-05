@@ -763,7 +763,7 @@ func _add_choice_button(parent: Node, text_value: String, group: ButtonGroup, ca
 	button.text = text_value
 	button.toggle_mode = true
 	button.button_group = group
-	button.custom_minimum_size = Vector2(42, 30)
+	button.custom_minimum_size = Vector2(56, 40)
 	button.add_theme_font_size_override("font_size", 11)
 	button.pressed.connect(callback.bind(value))
 	parent.add_child(button)
@@ -826,7 +826,7 @@ func _add_tool_button(parent: HBoxContainer, label_text: String, tool_name: Stri
 	var button := Button.new()
 	button.text = label_text
 	button.toggle_mode = true
-	button.custom_minimum_size = Vector2(112, 38)
+	button.custom_minimum_size = Vector2(116, 44)
 	button.pressed.connect(func() -> void: _set_tool(tool_name))
 	parent.add_child(button)
 	toolbar_buttons[tool_name] = button
@@ -834,7 +834,7 @@ func _add_tool_button(parent: HBoxContainer, label_text: String, tool_name: Stri
 func _add_action_button(parent: Container, label_text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = label_text
-	button.custom_minimum_size = Vector2(105, 38)
+	button.custom_minimum_size = Vector2(110, 44)
 	button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
@@ -2416,9 +2416,54 @@ func _build_brush_editor() -> void:
 	close_button.text = "Cerrar"
 	close_button.pressed.connect(func() -> void: brush_window.hide())
 	actions.add_child(close_button)
+	for drag_button in actions.get_children():
+		if drag_button is Control:
+			_attach_window_drag_handle(drag_button, brush_window)
+	var resize_row := HBoxContainer.new()
+	var resize_spacer := Control.new()
+	resize_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resize_row.add_child(resize_spacer)
+	var resize_grip := Button.new()
+	resize_grip.text = "↘"
+	resize_grip.tooltip_text = "Arrastra para cambiar el tamaño de la ventana"
+	resize_grip.custom_minimum_size = Vector2(48, 42)
+	resize_row.add_child(resize_grip)
+	root_box.add_child(resize_row)
+	_attach_window_resize_grip(resize_grip, brush_window)
 	brush_window.size_changed.connect(_on_brush_window_resized)
 	brush_window.close_requested.connect(func() -> void: brush_window.hide())
 	_add_brush_row(selected_block_id, 100.0)
+
+func _attach_window_drag_handle(control: Control, target_window: Window) -> void:
+	var drag_state := {"active": false, "moved": false}
+	control.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				drag_state.active = true
+				drag_state.moved = false
+			else:
+				drag_state.active = false
+		elif event is InputEventMouseMotion and bool(drag_state.active):
+			var motion := event as InputEventMouseMotion
+			if motion.relative.length() > 1.0:
+				drag_state.moved = true
+				target_window.position += Vector2i(roundi(motion.relative.x), roundi(motion.relative.y))
+				control.accept_event()
+	)
+
+func _attach_window_resize_grip(grip: Button, target_window: Window) -> void:
+	var resize_state := {"active": false}
+	grip.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			resize_state.active = event.pressed
+		elif event is InputEventMouseMotion and bool(resize_state.active):
+			var motion := event as InputEventMouseMotion
+			target_window.size = Vector2i(
+				maxi(target_window.min_size.x, target_window.size.x + roundi(motion.relative.x)),
+				maxi(target_window.min_size.y, target_window.size.y + roundi(motion.relative.y))
+			)
+			grip.accept_event()
+	)
 
 func _on_brush_window_resized() -> void:
 	if brush_window == null:
@@ -3059,6 +3104,20 @@ func _open_template_manager() -> void:
 	_add_action_button(buttons, "Actualizar", func() -> void: _update_selected_template(list))
 	_add_action_button(buttons, "Renombrar", func() -> void: _prompt_template_name("rename", _selected_template_id(list), list))
 	_add_action_button(buttons, "Eliminar", func() -> void: _delete_selected_template(list))
+	for drag_button in buttons.get_children():
+		if drag_button is Control:
+			_attach_window_drag_handle(drag_button, window)
+	var resize_row := HBoxContainer.new()
+	var resize_spacer := Control.new()
+	resize_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	resize_row.add_child(resize_spacer)
+	var resize_grip := Button.new()
+	resize_grip.text = "↘"
+	resize_grip.tooltip_text = "Arrastra para cambiar el tamaño de la ventana"
+	resize_grip.custom_minimum_size = Vector2(48, 42)
+	resize_row.add_child(resize_grip)
+	column.add_child(resize_row)
+	_attach_window_resize_grip(resize_grip, window)
 	window.popup_centered()
 
 func _refresh_template_list(list: ItemList) -> void:
