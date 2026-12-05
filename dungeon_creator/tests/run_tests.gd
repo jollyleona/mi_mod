@@ -109,8 +109,8 @@ func _run_tests() -> void:
 	var marked_doors: Array = editor.get("room_doors")
 	if not _check(marked_doors.size() == 2 and marked_doors[1].get("blocks", []).size() == 3, "La puerta no conserva la lista de bloques existentes marcados."):
 		return
-	var selection: Dictionary = editor.get("selected_blocks")
-	if not _check(selection.size() == 3, "Los bloques marcados como puerta no quedan seleccionados visualmente."):
+	var door_selection: Dictionary = editor.get("selected_blocks")
+	if not _check(door_selection.size() == 3, "Los bloques marcados como puerta no quedan seleccionados visualmente."):
 		return
 	var block_nodes: Dictionary = editor.get("block_nodes")
 	var first_selected: StaticBody3D = block_nodes[Vector3i(1,0,2)]

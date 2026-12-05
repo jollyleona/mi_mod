@@ -1309,7 +1309,6 @@ func _rebuild_door_markers() -> void:
 				marker_bar.position = Vector3(p3.x + 0.5, p3.y * 0.5 + 0.5, p3.z + 0.5)
 				var marker_material := StandardMaterial3D.new()
 				marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				marker_material.fill_mode = BaseMaterial3D.FILL_WIREFRAME
 				marker_material.albedo_color = Color("#40e0b0")
 				marker_material.emission_enabled = true
 				marker_material.emission = Color("#18a77e")
