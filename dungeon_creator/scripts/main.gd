@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.0"
+const APP_VERSION := "0.8.1"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -345,7 +345,9 @@ func _build_interface() -> void:
 	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	viewport_container.custom_minimum_size = Vector2(0, 220) if is_mobile else Vector2(0, 350)
-	viewport_container.stretch = false
+	# El SubViewport se escala al rectángulo real del teléfono; nunca conserva
+	# una resolución fija que pueda sobresalir del contenedor en horizontal.
+	viewport_container.stretch = true
 	viewport_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	viewport_container.gui_input.connect(_on_viewport_gui_input)
 	center.add_child(viewport_container)
@@ -585,7 +587,9 @@ func _on_editor_resized() -> void:
 	if root_layout == null:
 		return
 	var mobile := OS.has_feature("mobile")
-	var viewport_size := size
+	var viewport_size := get_viewport_rect().size
+	if size.x > 1.0 and size.y > 1.0:
+		viewport_size = size
 	_set_responsive_layout(mobile, mobile and viewport_size.x > viewport_size.y)
 	call_deferred("_sync_subviewport_size")
 
@@ -606,30 +610,37 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 	block_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
 	if mobile and landscape:
-		# Wide phone: retain the block selector at the right and give the viewport the remaining width.
-		catalog_panel.custom_minimum_size = Vector2(264, 0)
+		# Horizontal: visor ancho a la izquierda y biblioteca compacta a la derecha.
+		# El panel lateral se dimensiona según el ancho real, no con una medida fija.
+		var screen_width := maxf(1.0, size.x)
+		var side_width := clampf(screen_width * 0.30, 176.0, 236.0)
+		catalog_panel.custom_minimum_size = Vector2(side_width, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		viewport_container.custom_minimum_size = Vector2(170, 120)
-		block_list.custom_minimum_size = Vector2(0, 90)
+		viewport_container.custom_minimum_size = Vector2(1, 1)
+		viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		block_list.custom_minimum_size = Vector2(0, 72)
 		catalog_hint.visible = false
 		texture_status_label.visible = false
-		selected_block_preview.custom_minimum_size = Vector2(42, 42)
-		tool_panel_container.custom_minimum_size = Vector2(0, 104)
-		tool_scroll_container.custom_minimum_size = Vector2(0, 36)
-		options_scroll_container.custom_minimum_size = Vector2(0, 28)
+		selected_block_preview.custom_minimum_size = Vector2(36, 36)
+		tool_panel_container.custom_minimum_size = Vector2(0, 94)
+		tool_scroll_container.custom_minimum_size = Vector2(0, 32)
+		options_scroll_container.custom_minimum_size = Vector2(0, 24)
 		if mobile_camera_controls != null:
-			mobile_camera_controls.custom_minimum_size = Vector2(0, 34)
+			mobile_camera_controls.custom_minimum_size = Vector2(0, 30)
+		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
+			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 30)
 	elif mobile:
 		# Portrait is a dedicated stacked workspace: compact top bar, tall live viewport,
 		# touch strip, compact tools, and a short full-width block library below.
-		var screen_height := size.y
-		var library_height := clampf(screen_height * 0.30, 240.0, 290.0)
+		var screen_height := maxf(1.0, size.y)
+		var library_height := clampf(screen_height * 0.27, 180.0, 250.0)
 		catalog_panel.custom_minimum_size = Vector2(0, library_height)
 		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_FILL
-		viewport_container.custom_minimum_size = Vector2(0, clampf(screen_height * 0.19, 138.0, 220.0))
-		block_list.custom_minimum_size = Vector2(0, maxf(76.0, library_height - 128.0))
+		viewport_container.custom_minimum_size = Vector2(0, clampf(screen_height * 0.25, 160.0, 250.0))
+		block_list.custom_minimum_size = Vector2(0, maxf(64.0, library_height - 128.0))
 		catalog_hint.visible = false
 		texture_status_label.visible = false
 		selected_block_preview.custom_minimum_size = Vector2(38, 38)
@@ -665,7 +676,9 @@ func _sync_subviewport_size() -> void:
 	var target_size := viewport_container.size
 	if target_size.x <= 1.0 or target_size.y <= 1.0:
 		return
-	world_viewport.size = Vector2i(maxi(320, roundi(target_size.x)), maxi(240, roundi(target_size.y)))
+	# Con stretch=true el SubViewport y el contenedor comparten exactamente
+	# el mismo rectángulo, incluso en teléfonos estrechos o con barras del sistema.
+	world_viewport.size = Vector2i(maxi(1, roundi(target_size.x)), maxi(1, roundi(target_size.y)))
 
 func _go_home() -> void:
 	var confirmation := ConfirmationDialog.new()
