@@ -358,14 +358,19 @@ func _run_tests() -> void:
 	if not _check(placed.has(Vector3i(1,0,2)) and placed.has(Vector3i(10,0,2)) and not placed.has(Vector3i(2,0,2)), "Limpiar la previsualización eliminó bloques originales o dejó filas temporales."):
 		return
 	editor.set("gizmo_dragging", false)
-	print("TEST: searchable brush materials")
+	print("TEST: searchable brush materials in live result list")
 	editor.call("_open_brush_editor")
 	editor.call("_on_brush_material_search_changed", "diamond")
-	var brush_results: OptionButton = editor.get("brush_material_results")
+	await create_timer(0.25).timeout
+	var brush_results: ItemList = editor.get("brush_material_results")
 	if not _check(brush_results != null and brush_results.item_count > 0, "La búsqueda de materiales del pincel no devuelve resultados para diamond."):
 		return
 	var first_brush_material := str(brush_results.get_item_metadata(0))
 	if not _check(first_brush_material.contains("diamond"), "El buscador del pincel no filtra por identificador de material."):
+		return
+	editor.call("_on_brush_material_search_changed", "Mena Tier I")
+	await create_timer(0.25).timeout
+	if not _check(brush_results.item_count == 1 and str(brush_results.get_item_metadata(0)) == "mi_mod:mine_ore_marker", "El buscador no encuentra Mena Tier I en la categoría Mi Mod."):
 		return
 	print("TEST: deleting saved brush presets")
 	editor.set("brush_presets", {"TestBrush":[{"id":"minecraft:stone","weight":100.0}]})
