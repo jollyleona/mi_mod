@@ -1234,7 +1234,6 @@ func _update_selection_gizmo() -> void:
 	var colors := [Color("#ff5b5b"), Color("#70e08b"), Color("#62aaff")]
 	for i in range(3):
 		var axis_root := Node3D.new()
-		var axis := [Vector3.RIGHT, Vector3.UP, Vector3.FORWARD][i]
 		if i == 0:
 			axis_root.rotation.z = -PI * 0.5
 		elif i == 2:
