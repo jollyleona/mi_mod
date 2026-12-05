@@ -161,7 +161,7 @@ func _run_tests() -> void:
 	editor.call("_on_mirror_axis_changed", 1)
 	if not _check(int(editor.get("mirror_axis_value")) == 1, "La selección directa de eje no actualiza el eje activo."):
 		return
-	if not _check(editor.get("mirror_mode_group") is ButtonGroup and editor.get("mirror_axis_group") is ButtonGroup and editor.get("door_side_group") is ButtonGroup and editor.get("slab_half_group") is ButtonGroup, "Las opciones básicas no usan botones directos sin desplegables."):
+	if not _check(editor.get("mirror_mode_group") is ButtonGroup and editor.get("mirror_axis_group") is ButtonGroup and editor.get("slab_half_group") is ButtonGroup and editor.get("stair_facing_group") is ButtonGroup and editor.get("stair_half_group") is ButtonGroup, "Las opciones de losas y escaleras no usan botones directos."):
 		return
 	var y_mirrored: Array = editor.call("_mirror_positions", Vector3i(3,4,5))
 	if not _check(y_mirrored.has(Vector3i(3,-4,5)), "El espejo en el eje Y no refleja alrededor del centro configurado."):
@@ -348,6 +348,12 @@ func _run_tests() -> void:
 	editor.call("_delete_selected_brush_preset")
 	if not _check(not (editor.get("brush_presets") as Dictionary).has("TestBrush"), "No se pudo eliminar un pincel guardado."):
 		return
+	print("TEST: linked square and free rectangular base")
+	editor.set("base_linked", true)
+	editor.call("_on_base_width_changed", 30)
+	if not _check(is_equal_approx(float(editor.get("base_width")), 30.0) and is_equal_approx(float(editor.get("base_length")), 30.0), "La base vinculada no mantiene dimensiones cuadradas."):
+		return
+	editor.set("base_linked", false)
 	print("TEST: fixed 1-block grid and symmetric base resizing")
 	if not _check(is_equal_approx(float(editor.get("grid_spacing")), 1.0), "El tamaño de los cuadrados de la cuadrícula debe ser siempre de un bloque."):
 		return
@@ -385,6 +391,6 @@ func _run_tests() -> void:
 	if not _check(placed.has(Vector3i(7,0,2)), "Repetir patrón no clonó el patrón hacia X."):
 		return
 
-	print("PASS: catálogo, texturas, colocación, losas, .mroom, puerta, undo/redo y transformaciones.")
+	print("PASS: catálogo, texturas, colocación, losas, escaleras, base vinculada/libre, .mroom, puertas, undo/redo y transformaciones.")
 	editor.queue_free()
 	quit(0)
