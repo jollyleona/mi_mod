@@ -64,7 +64,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path dungeon_creator --script res://tests/run_tests.gd
+          timeout 90s "$GODOT_BIN" --headless --path dungeon_creator --script res://tests/run_tests.gd
 
       - name: Export Windows application
         shell: bash
