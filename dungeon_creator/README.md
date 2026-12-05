@@ -1,5 +1,13 @@
 # Mi Mod — Dungeon Creator
 
+## Versión 0.6.9 (Android)
+
+- Se incorpora exportación Android en APK para dispositivos ARM64.
+- Orientación horizontal para aprovechar el editor 3D.
+- Se activa la emulación de ratón desde la pantalla táctil para permitir interacción básica con los controles existentes.
+- La compilación Android se valida y publica como artefacto de GitHub Actions.
+
+
 Editor independiente de habitaciones 3D para Mi Mod.
 
 ## Versión 0.6.8
