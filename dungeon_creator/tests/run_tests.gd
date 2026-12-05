@@ -27,6 +27,11 @@ func _run_tests() -> void:
 	menu_instance.queue_free()
 	await process_frame
 
+	var initial_project_count := (menu_instance.get("projects") as Array).size()
+	if not _check(initial_project_count >= 1, "La biblioteca no crea un proyecto inicial."):
+		return
+	menu_instance.queue_free()
+	await process_frame
 	print("TEST: compile main editor script")
 	var main_script := load("res://scripts/main.gd") as Script
 	if not _check(main_script != null and main_script.can_instantiate(), "El script principal no compila o no se puede instanciar."):
@@ -54,7 +59,7 @@ func _run_tests() -> void:
 	editor.call("_set_responsive_layout", true, false)
 	if not _check(mobile_layout.vertical, "El modo vertical no reorganiza la interfaz en columnas."):
 		return
-	if not _check(mobile_catalog.custom_minimum_size.y >= 240.0, "La biblioteca inferior no reserva espacio en orientación vertical."):
+	if not _check(mobile_catalog.custom_minimum_size.y >= 240.0 and (editor.get("world_viewport") as SubViewport).size == Vector2i(720, 1280), "El modo vertical no adapta el visor y la biblioteca al formato alto del teléfono.")
 		return
 	editor.call("_set_responsive_layout", false, false)
 	if not _check(not mobile_layout.vertical and is_equal_approx(mobile_catalog.custom_minimum_size.x, 370.0), "El diseño de escritorio ha cambiado inesperadamente."):
@@ -162,6 +167,12 @@ func _run_tests() -> void:
 		return
 	if not _check(room_data.get("doors", []).size() == 1, "El .mroom no conserva la entrada."):
 		return
+	if not _check(room_data.get("base", []) == [48, 48] and room_data.get("layers", []).size() >= 4, "El .mroom no conserva el tamaño de base y las capas."):
+		return
+	if not _check(room_data.get("blocks", [])[0].has("layer"), "Los bloques guardados no indican su capa."):
+		return
+	if not _check(room_data.get("doors", []).size() == 1, "El .mroom no conserva la entrada.")
+		return
 
 	editor.call("_load_room_from_path", room_path)
 	placed = editor.get("placed_blocks")
@@ -191,6 +202,14 @@ func _run_tests() -> void:
 	if not _check(restored == nbt, "El GZIP no se descomprime al NBT original."):
 		return
 	print("PASS: NBT GZIP generado y descomprimible.")
+	var nbt_reader_script := load("res://scripts/nbt_reader.gd") as Script
+	if not _check(nbt_reader_script != null and nbt_reader_script.can_instantiate(), "El lector NBT no se puede cargar."):
+		return
+	var nbt_reader: Variant = nbt_reader_script.new()
+	var imported_data: Dictionary = nbt_reader.parse_file(nbt_path)
+	if not _check(imported_data.has("root") and imported_data["root"].get("palette", []).size() > 0 and imported_data["root"].get("blocks", []).size() > 0, "El lector no interpreta la palette y los bloques del NBT exportado."):
+		return
+	print("PASS: NBT import parser reads compressed structure palette and blocks.")
 
 	print("TEST: door tool marks existing blocks without creating a frame")
 	var before_door_count: int = (editor.get("placed_blocks") as Dictionary).size()
@@ -295,19 +314,21 @@ func _run_tests() -> void:
 	print("TEST: fixed 1-block grid and symmetric base resizing")
 	if not _check(is_equal_approx(float(editor.get("grid_spacing")), 1.0), "El tamaño de los cuadrados de la cuadrícula debe ser siempre de un bloque."):
 		return
-	editor.call("_on_base_size_changed", 32)
+	editor.call("_on_base_width_changed", 32)
+	editor.call("_on_base_length_changed", 24)
 	var floor_mesh_node: MeshInstance3D = editor.get("floor_mesh_instance")
 	var floor_plane := floor_mesh_node.mesh as PlaneMesh
 	var floor_body_node: StaticBody3D = editor.get("floor_body")
 	var floor_box := (editor.get("floor_shape") as CollisionShape3D).shape as BoxShape3D
-	if not _check(is_equal_approx(float(editor.get("base_width")), 32.0) and is_equal_approx(float(editor.get("base_length")), 32.0) and floor_plane.size == Vector2(32.0, 32.0) and floor_box.size == Vector3(32.0, 0.2, 32.0), "La base visual o su colisión no se redimensionan.")
+	if not _check(is_equal_approx(float(editor.get("base_width")), 32.0) and is_equal_approx(float(editor.get("base_length")), 24.0) and floor_plane.size == Vector2(32.0, 24.0) and floor_box.size == Vector3(32.0, 0.2, 24.0), "La base visual o su colisión no se redimensionan.")
 		return
 	if not _check(floor_mesh_node.position.x == 8.0 and floor_mesh_node.position.z == 8.0 and floor_body_node.position.x == 8.0 and floor_body_node.position.z == 8.0, "El centro de la base se desplaza al cambiar su tamaño."):
 		return
 	var grid_instance: MeshInstance3D = editor.get("grid_mesh_instance")
 	if not _check(grid_instance.mesh is ImmediateMesh, "No se reconstruye la cuadrícula al cambiar el tamaño de la base."):
 		return
-	editor.call("_on_base_size_changed", 48)
+	editor.call("_on_base_width_changed", 48)
+	editor.call("_on_base_length_changed", 48)
 	if not _check(is_equal_approx(float(editor.get("base_width")), 48.0) and is_equal_approx(float(editor.get("base_length")), 48.0), "No se puede restaurar el tamaño inicial de la base.")
 		return
 	if not _check(str(editor.call("_choose_brush_block_id")) == str(editor.get("selected_block_id")), "El pincel normal no respeta el bloque activo."):
