@@ -1377,7 +1377,7 @@ func _commit_history_action() -> void:
 	if not history_active:
 		return
 	var after := _snapshot_room_state()
-	var changed := history_before.get("blocks", {}) != after.get("blocks", {}) or history_before.get("doors", []) != after.get("doors", [])
+	var changed: bool = bool(history_before.get("blocks", {}) != after.get("blocks", {}) or history_before.get("doors", []) != after.get("doors", []))
 	if changed:
 		undo_stack.append(history_before)
 		if undo_stack.size() > 100:
