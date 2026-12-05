@@ -339,6 +339,7 @@ func _build_interface() -> void:
 	mirror_adjustments = HBoxContainer.new()
 	mirror_adjustments.add_theme_constant_override("separation", 6)
 	options.add_child(mirror_adjustments)
+	mirror_adjustments.visible = false
 	_add_small_label(mirror_adjustments, "Eje")
 	mirror_axis_option = OptionButton.new()
 	mirror_axis_option.add_item("X", 0)
@@ -1043,8 +1044,8 @@ func _update_mirror_plane() -> void:
 	mirror_plane_node.position = Vector3(mirror_center.x, mirror_center_y, mirror_center.y)
 	mirror_plane_node.rotation = Vector3.ZERO
 	if axis == 0:
-		mirror_plane_node.rotation.y = PI * 0.5
-	elif axis == 1:
+		mirror_plane_node.rotation.z = PI * 0.5
+	elif axis == 2:
 		mirror_plane_node.rotation.x = PI * 0.5
 
 func _on_mirror_mode_changed(_index: int) -> void:
@@ -1238,7 +1239,7 @@ func _update_selection_gizmo() -> void:
 		if i == 0:
 			axis_root.rotation.z = -PI * 0.5
 		elif i == 2:
-			axis_root.rotation.x = PI * 0.5
+			axis_root.rotation.x = -PI * 0.5
 		var shaft := MeshInstance3D.new()
 		var shaft_mesh := CylinderMesh.new()
 		shaft_mesh.top_radius = 0.035

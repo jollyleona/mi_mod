@@ -27,7 +27,7 @@ def download_one(item: tuple[str, str]) -> tuple[str, bool]:
         request = urllib.request.Request(url, headers={"User-Agent": UA})
         with urllib.request.urlopen(request, timeout=30) as response:
             payload = response.read()
-        if not payload.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
             return name, False
         destination.write_bytes(payload)
         return name, True
