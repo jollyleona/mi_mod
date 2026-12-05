@@ -594,74 +594,67 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 	is_mobile_landscape = mobile and landscape
 	root_layout.vertical = mobile and not landscape
 	if editor_margin != null:
-		var margin_value := 6 if mobile else 10
+		var margin_value := 4 if mobile else 10
 		for item in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
 			editor_margin.add_theme_constant_override(item, margin_value)
 
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	block_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
 	if mobile and landscape:
-		# Wide phone layout: keep the block library docked on the right.
-		catalog_panel.custom_minimum_size = Vector2(264, 0)
+		# Wide phone: retain the block selector at the right and give the viewport the remaining width.
+		catalog_panel.custom_minimum_size = Vector2(238, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		viewport_container.custom_minimum_size = Vector2(180, 130)
-		block_list.custom_minimum_size = Vector2(0, 95)
-		if catalog_hint != null:
-			catalog_hint.visible = false
-		if texture_status_label != null:
-			texture_status_label.visible = false
-		if selected_block_preview != null:
-			selected_block_preview.custom_minimum_size = Vector2(44, 44)
-		if tool_panel_container != null:
-			tool_panel_container.custom_minimum_size = Vector2(0, 112)
-		if tool_scroll_container != null:
-			tool_scroll_container.custom_minimum_size = Vector2(0, 36)
-		if options_scroll_container != null:
-			options_scroll_container.custom_minimum_size = Vector2(0, 30)
-		if mobile_camera_controls != null:
-			mobile_camera_controls.custom_minimum_size = Vector2(0, 36)
+		viewport_container.custom_minimum_size = Vector2(170, 120)
+		world_viewport.size = Vector2i(1280, 720)
+		block_list.custom_minimum_size = Vector2(0, 90)
+		catalog_hint.visible = false
+		texture_status_label.visible = false
+		selected_block_preview.custom_minimum_size = Vector2(42, 42)
+		tool_panel_container.custom_minimum_size = Vector2(0, 104)
+		tool_scroll_container.custom_minimum_size = Vector2(0, 36)
+		options_scroll_container.custom_minimum_size = Vector2(0, 28)
+		mobile_camera_controls.custom_minimum_size = Vector2(0, 34)
 	elif mobile:
-		# Tall phone layout: the library becomes a full-width lower panel.
-		catalog_panel.custom_minimum_size = Vector2(0, 240)
+		# Portrait is a dedicated stacked workspace: compact top bar, tall live viewport,
+		# touch strip, compact tools, and a short full-width block library below.
+		var screen_height := get_viewport_rect().size.y
+		var library_height := clampf(screen_height * 0.30, 184.0, 268.0)
+		catalog_panel.custom_minimum_size = Vector2(0, library_height)
 		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_FILL
-		viewport_container.custom_minimum_size = Vector2(0, 230)
-		block_list.custom_minimum_size = Vector2(0, 120)
-		if catalog_hint != null:
-			catalog_hint.visible = true
-		if texture_status_label != null:
-			texture_status_label.visible = true
-		if selected_block_preview != null:
-			selected_block_preview.custom_minimum_size = Vector2(52, 52)
-		if tool_panel_container != null:
-			tool_panel_container.custom_minimum_size = Vector2(0, 142)
-		if tool_scroll_container != null:
-			tool_scroll_container.custom_minimum_size = Vector2(0, 44)
-		if options_scroll_container != null:
-			options_scroll_container.custom_minimum_size = Vector2(0, 38)
-		if mobile_camera_controls != null:
-			mobile_camera_controls.custom_minimum_size = Vector2(0, 40)
+		viewport_container.custom_minimum_size = Vector2(0, clampf(screen_height * 0.19, 138.0, 220.0))
+		world_viewport.size = Vector2i(720, 1280)
+		block_list.custom_minimum_size = Vector2(0, maxf(76.0, library_height - 128.0))
+		catalog_hint.visible = false
+		texture_status_label.visible = false
+		selected_block_preview.custom_minimum_size = Vector2(38, 38)
+		tool_panel_container.custom_minimum_size = Vector2(0, 100)
+		tool_scroll_container.custom_minimum_size = Vector2(0, 35)
+		options_scroll_container.custom_minimum_size = Vector2(0, 25)
+		mobile_camera_controls.custom_minimum_size = Vector2(0, 32)
+		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
+			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 32)
 	else:
-		# Desktop layout remains unchanged: 3D workspace left, block library right.
+		# Desktop layout remains workspace-left and block library-right.
 		catalog_panel.custom_minimum_size = Vector2(370, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		viewport_container.custom_minimum_size = Vector2(0, 350)
+		world_viewport.size = Vector2i(1280, 720)
 		block_list.custom_minimum_size = Vector2(0, 260)
-		if catalog_hint != null:
-			catalog_hint.visible = true
-		if texture_status_label != null:
-			texture_status_label.visible = true
-		if selected_block_preview != null:
-			selected_block_preview.custom_minimum_size = Vector2(58, 58)
-		if tool_panel_container != null:
-			tool_panel_container.custom_minimum_size = Vector2(0, 176)
-		if tool_scroll_container != null:
-			tool_scroll_container.custom_minimum_size = Vector2(0, 44)
-		if options_scroll_container != null:
-			options_scroll_container.custom_minimum_size = Vector2(0, 38)
-	
+		catalog_hint.visible = true
+		texture_status_label.visible = true
+		selected_block_preview.custom_minimum_size = Vector2(58, 58)
+		tool_panel_container.custom_minimum_size = Vector2(0, 176)
+		tool_scroll_container.custom_minimum_size = Vector2(0, 44)
+		options_scroll_container.custom_minimum_size = Vector2(0, 38)
+		if mobile_camera_controls != null:
+			mobile_camera_controls.custom_minimum_size = Vector2(0, 40)
 	if root_layout != null:
 		root_layout.queue_sort()
 
@@ -692,7 +685,7 @@ func _add_mobile_camera_controls(parent: VBoxContainer) -> void:
 func _add_camera_button(parent: HBoxContainer, label_text: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = label_text
-	button.custom_minimum_size = Vector2(44, 38)
+	button.custom_minimum_size = Vector2(48, 34) if OS.has_feature("mobile") else Vector2(44, 38)
 	button.add_theme_font_size_override("font_size", 19)
 	button.pressed.connect(callback)
 	parent.add_child(button)
@@ -709,7 +702,7 @@ func _mobile_camera_zoom(factor: float) -> void:
 func _add_header_button(parent: HBoxContainer, text_value: String, callback: Callable) -> void:
 	var button := Button.new()
 	button.text = text_value
-	button.custom_minimum_size = Vector2(82, 40)
+	button.custom_minimum_size = Vector2(68, 34) if OS.has_feature("mobile") else Vector2(82, 40)
 	button.pressed.connect(callback)
 	parent.add_child(button)
 
@@ -879,7 +872,40 @@ func _update_camera() -> void:
 	camera.look_at(camera_target, Vector3.UP)
 
 func _on_viewport_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			touch_points[touch.index] = touch.position
+			if touch_points.size() >= 2:
+				touch_gesture_active = true
+				mouse_painting = false
+				orbiting = false
+				panning = true
+		else:
+			touch_points.erase(touch.index)
+			if touch_points.size() < 2:
+				touch_gesture_active = false
+				panning = false
+			viewport_container.accept_event()
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if touch_points.size() >= 2:
+			camera_yaw -= drag.relative.x * 0.009
+			camera_pitch = clampf(camera_pitch + drag.relative.y * 0.009, deg_to_rad(12.0), deg_to_rad(82.0))
+			_update_camera()
+			touch_points[drag.index] = drag.position
+			viewport_container.accept_event()
+	elif event is InputEventMagnifyGesture:
+		var magnify := event as InputEventMagnifyGesture
+		camera_distance = clampf(camera_distance / maxf(magnify.factor, 0.1), 4.0, 70.0)
+		_update_camera()
+		viewport_container.accept_event()
+	elif event is InputEventPanGesture:
+		var pan := event as InputEventPanGesture
+		camera_target += (-camera.global_transform.basis.x * pan.delta.x + camera.global_transform.basis.y * pan.delta.y) * camera_distance * 0.0015
+		_update_camera()
+		viewport_container.accept_event()
+	elif event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
 		if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
 			orbiting = mouse_event.pressed
@@ -1195,10 +1221,13 @@ func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}) 
 		return false
 	return _add_block_visual(normalized, block_id, props)
 
-func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary, refresh_selection: bool = true) -> bool:
+func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary, refresh_selection: bool = true, requested_layer: String = "") -> bool:
 	if pos.y < 0 or not _is_inside_build_base(pos):
 		return false
-	var layer_name := active_layer_name
+	var layer_name := requested_layer if not requested_layer.is_empty() else active_layer_name
+	if not layer_names.has(layer_name):
+		layer_names.append(layer_name)
+		layer_visibility[layer_name] = true
 	placed_blocks[pos] = {"id": block_id, "properties": properties.duplicate(true), "layer": layer_name}
 	if block_id in AIR_IDS:
 		if refresh_selection:
@@ -2557,6 +2586,7 @@ func _serialize_room() -> String:
 		"origin":[origin.x,origin.y,origin.z],
 		"size":[size.x,size.y,size.z],
 		"base":[int(base_width),int(base_length)],
+		"layers":layer_names,
 		"blocks":block_rows,
 		"doors":doors
 	},"\t")
@@ -2594,6 +2624,15 @@ func _load_room_from_path(path: String) -> void:
 	var origin:=Vector3i(int(origin_data[0]),int(origin_data[1]),int(origin_data[2]))
 	_begin_history_action()
 	_clear_room()
+	layer_names = []
+	for layer in parsed.get("layers", ["Suelo", "Paredes", "Techo", "Decoración"]):
+		if not layer_names.has(str(layer)):
+			layer_names.append(str(layer))
+	if layer_names.is_empty():
+		layer_names = ["Suelo", "Paredes", "Techo", "Decoración"]
+	for layer in layer_names:
+		if not layer_visibility.has(layer):
+			layer_visibility[layer] = true
 	var base_data: Array = parsed.get("base", [int(base_width), int(base_length)])
 	if base_data.size() >= 2:
 		base_width = clampf(float(base_data[0]), 4.0, 256.0)
@@ -2743,6 +2782,333 @@ func _nbt_list_header(out: PackedByteArray,name: String,element_type: int,count:
 
 func _position_text(pos: Vector3i) -> String:
 	return "(%d, %d, %d)" % [pos.x,pos.y,pos.z]
+
+
+func _open_template_manager() -> void:
+	var window := Window.new()
+	window.title = "Plantillas de habitaciones"
+	window.size = Vector2i(560, 480)
+	window.min_size = Vector2i(340, 320)
+	window.unresizable = false
+	add_child(window)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	window.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	margin.add_child(column)
+	var note := Label.new()
+	note.text = "Plantillas incluidas y plantillas propias. Puedes aplicar, guardar una nueva, sobrescribir, renombrar o eliminar."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(note)
+	var list := ItemList.new()
+	list.name = "TemplateList"
+	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list.select_mode = ItemList.SELECT_SINGLE
+	column.add_child(list)
+	_refresh_template_list(list)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	column.add_child(buttons)
+	_add_action_button(buttons, "Aplicar", func() -> void: _apply_selected_template(list))
+	_add_action_button(buttons, "Crear desde sala", func() -> void: _prompt_template_name("create", "", list))
+	_add_action_button(buttons, "Actualizar", func() -> void: _update_selected_template(list))
+	_add_action_button(buttons, "Renombrar", func() -> void: _prompt_template_name("rename", _selected_template_id(list), list))
+	_add_action_button(buttons, "Eliminar", func() -> void: _delete_selected_template(list))
+	window.popup_centered()
+
+func _refresh_template_list(list: ItemList) -> void:
+	list.clear()
+	for item in template_store.load_all():
+		var suffix := "  ·  incluida" if bool(item.get("built_in", false)) else "  ·  propia"
+		var index := list.add_item(str(item.get("name", "Plantilla")) + suffix)
+		list.set_item_metadata(index, str(item.get("id", "")))
+
+func _selected_template_id(list: ItemList) -> String:
+	if list.get_selected_items().is_empty():
+		return ""
+	return str(list.get_item_metadata(list.get_selected_items()[0]))
+
+func _apply_selected_template(list: ItemList) -> void:
+	var selected_id := _selected_template_id(list)
+	if selected_id.is_empty():
+		_set_status("Selecciona una plantilla.")
+		return
+	for item in template_store.load_all():
+		if str(item.get("id", "")) == selected_id:
+			var temp_path := "user://dungeon_creator/template_apply.mroom"
+			var file := FileAccess.open(temp_path, FileAccess.WRITE)
+			if file == null:
+				_set_status("No se pudo preparar la plantilla.")
+				return
+			file.store_string(JSON.stringify(item.get("data", {})))
+			file.close()
+			_load_room_from_path(ProjectSettings.globalize_path(temp_path))
+			_set_status("Plantilla aplicada: " + str(item.get("name", "")))
+			return
+
+func _prompt_template_name(action: String, template_id: String, list: ItemList) -> void:
+	var dialog := Window.new()
+	dialog.title = "Nombre de la plantilla"
+	dialog.size = Vector2i(360, 150)
+	add_child(dialog)
+	var column := VBoxContainer.new()
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.add_theme_constant_override("separation", 8)
+	dialog.add_child(column)
+	var field := LineEdit.new()
+	field.placeholder_text = "Nombre"
+	if action == "rename":
+		for item in template_store.load_all():
+			if str(item.get("id", "")) == template_id:
+				field.text = str(item.get("name", ""))
+	column.add_child(field)
+	var save := Button.new()
+	save.text = "Guardar"
+	save.custom_minimum_size = Vector2(0, 40)
+	column.add_child(save)
+	save.pressed.connect(func() -> void:
+		var name := field.text.strip_edges()
+		if name.is_empty():
+			return
+		if action == "create":
+			template_store.create_template(name, JSON.parse_string(_serialize_room()))
+		else:
+			for item in template_store.load_all():
+				if str(item.get("id", "")) == template_id:
+					template_store.update_template(template_id, name, item.get("data", {}))
+					break
+		_refresh_template_list(list)
+		dialog.queue_free()
+	)
+	dialog.popup_centered()
+
+func _update_selected_template(list: ItemList) -> void:
+	var selected_id := _selected_template_id(list)
+	if selected_id.is_empty():
+		_set_status("Selecciona una plantilla que quieras modificar.")
+		return
+	var items: Array = template_store.load_all()
+	for item in items:
+		if str(item.get("id", "")) == selected_id:
+			template_store.update_template(selected_id, str(item.get("name", "Plantilla")), JSON.parse_string(_serialize_room()))
+			_refresh_template_list(list)
+			_set_status("Plantilla actualizada con el contenido de la sala actual.")
+			return
+
+func _delete_selected_template(list: ItemList) -> void:
+	var selected_id := _selected_template_id(list)
+	if selected_id.is_empty():
+		return
+	template_store.delete_template(selected_id)
+	_refresh_template_list(list)
+	_set_status("Plantilla eliminada.")
+
+func _open_layer_manager() -> void:
+	if layer_window != null and is_instance_valid(layer_window):
+		layer_window.popup_centered()
+		return
+	layer_window = Window.new()
+	layer_window.title = "Editor de capas"
+	layer_window.size = Vector2i(420, 470)
+	layer_window.min_size = Vector2i(300, 300)
+	add_child(layer_window)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	layer_window.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	margin.add_child(column)
+	var note := Label.new()
+	note.text = "Activa una capa para construir en ella. Oculta capas para aislar partes de la habitación."
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(note)
+	var active_row := HBoxContainer.new()
+	column.add_child(active_row)
+	active_row.add_child(_make_layer_label("Capa activa"))
+	layers_selector = OptionButton.new()
+	layers_selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for layer in layer_names:
+		layers_selector.add_item(layer)
+	layers_selector.select(maxi(0, layer_names.find(active_layer_name)))
+	layers_selector.item_selected.connect(func(index: int) -> void:
+		active_layer_name = layers_selector.get_item_text(index)
+		_set_status("Construcción en capa: " + active_layer_name)
+	)
+	active_row.add_child(layers_selector)
+	var visibility_title := Label.new()
+	visibility_title.text = "Visibilidad"
+	column.add_child(visibility_title)
+	for layer in layer_names:
+		var check := CheckBox.new()
+		check.text = layer
+		check.button_pressed = bool(layer_visibility.get(layer, true))
+		check.toggled.connect(func(visible: bool) -> void: _set_layer_visibility(layer, visible))
+		column.add_child(check)
+	var actions := HBoxContainer.new()
+	column.add_child(actions)
+	_add_action_button(actions, "Nueva capa", _prompt_new_layer)
+	_add_action_button(actions, "Renombrar", _prompt_rename_layer)
+	_add_action_button(actions, "Eliminar", _delete_active_layer)
+	_add_action_button(actions, "Asignar selección", _assign_selection_to_active_layer)
+	layer_window.close_requested.connect(func() -> void: layer_window.queue_free(); layer_window = null)
+	layer_window.popup_centered()
+
+func _make_layer_label(text_value: String) -> Label:
+	var label := Label.new()
+	label.text = text_value
+	return label
+
+func _set_layer_visibility(layer: String, visible: bool) -> void:
+	layer_visibility[layer] = visible
+	for position in block_nodes.keys():
+		var record: Dictionary = placed_blocks.get(position, {})
+		if str(record.get("layer", "Decoración")) == layer:
+			var body := block_nodes[position] as StaticBody3D
+			body.visible = visible
+			body.collision_layer = 1 if visible else 0
+	_set_status("Capa %s: %s." % [layer, "visible" if visible else "oculta"])
+
+func _assign_selection_to_active_layer() -> void:
+	if selected_blocks.is_empty():
+		_set_status("Selecciona bloques antes de asignarles una capa.")
+		return
+	_begin_history_action()
+	for position in selected_blocks.keys():
+		if placed_blocks.has(position):
+			placed_blocks[position]["layer"] = active_layer_name
+		_set_layer_visibility(active_layer_name, bool(layer_visibility.get(active_layer_name, true)))
+	_commit_history_action()
+	_set_status("Selección asignada a " + active_layer_name + ".")
+
+func _prompt_new_layer() -> void:
+	_prompt_layer_name("create")
+
+func _prompt_rename_layer() -> void:
+	_prompt_layer_name("rename")
+
+func _prompt_layer_name(action: String) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Nombre de capa"
+	var field := LineEdit.new()
+	field.placeholder_text = "Nombre de la capa"
+	if action == "rename":
+		field.text = active_layer_name
+	dialog.add_child(field)
+	dialog.confirmed.connect(func() -> void:
+		var new_name := field.text.strip_edges()
+		if new_name.is_empty():
+			dialog.queue_free()
+			return
+		if action == "create":
+			if not layer_names.has(new_name):
+				layer_names.append(new_name)
+				layer_visibility[new_name] = true
+				active_layer_name = new_name
+		else:
+			var old_name := active_layer_name
+			if new_name != old_name and not layer_names.has(new_name):
+				var index := layer_names.find(old_name)
+				if index >= 0:
+					layer_names[index] = new_name
+				layer_visibility[new_name] = bool(layer_visibility.get(old_name, true))
+				layer_visibility.erase(old_name)
+				for position in placed_blocks.keys():
+					if str(placed_blocks[position].get("layer", "")) == old_name:
+						placed_blocks[position]["layer"] = new_name
+				active_layer_name = new_name
+		dialog.queue_free()
+		if layer_window != null and is_instance_valid(layer_window):
+			layer_window.queue_free()
+			layer_window = null
+		_open_layer_manager()
+		_refresh_layer_visibility()
+	)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(360, 150))
+
+func _delete_active_layer() -> void:
+	if active_layer_name in ["Suelo", "Paredes", "Techo", "Decoración"]:
+		_set_status("Las capas base no se pueden eliminar; puedes ocultarlas.")
+		return
+	var old_layer := active_layer_name
+	for position in placed_blocks.keys():
+		if str(placed_blocks[position].get("layer", "")) == old_layer:
+			placed_blocks[position]["layer"] = "Decoración"
+	layer_names.erase(old_layer)
+	layer_visibility.erase(old_layer)
+	active_layer_name = "Decoración"
+	if layer_window != null and is_instance_valid(layer_window):
+		layer_window.queue_free()
+		layer_window = null
+	_open_layer_manager()
+	_refresh_layer_visibility()
+
+func _refresh_layer_visibility() -> void:
+	for position in block_nodes.keys():
+		var record: Dictionary = placed_blocks.get(position, {})
+		var visible := bool(layer_visibility.get(str(record.get("layer", "Decoración")), true))
+		var body := block_nodes[position] as StaticBody3D
+		body.visible = visible
+		body.collision_layer = 1 if visible else 0
+
+func _import_nbt_dialog() -> void:
+	_show_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Importar estructura de Minecraft", PackedStringArray(["*.nbt ; Minecraft structure NBT"]), _import_nbt_from_path)
+
+func _import_nbt_from_path(path: String) -> void:
+	var reader := NBTReaderScript.new()
+	var parsed: Dictionary = reader.parse_file(path)
+	if parsed.has("error"):
+		_set_status(str(parsed["error"]))
+		return
+	var root: Dictionary = parsed.get("root", {})
+	var palette: Array = root.get("palette", [])
+	var blocks: Array = root.get("blocks", [])
+	if palette.is_empty() or blocks.is_empty():
+		_set_status("El NBT no parece una estructura de Minecraft con palette y blocks.")
+		return
+	_begin_history_action()
+	_clear_room()
+	var dimensions: Array = root.get("size", [48, 1, 48])
+	if dimensions.size() >= 3:
+		base_width = clampf(float(dimensions[0]), 4.0, 256.0)
+		base_length = clampf(float(dimensions[2]), 4.0, 256.0)
+		_update_base_geometry()
+	var previous_layer := active_layer_name
+	for entry in blocks:
+		if not (entry is Dictionary):
+			continue
+		var position: Array = entry.get("pos", [])
+		var state_index := int(entry.get("state", -1))
+		if position.size() < 3 or state_index < 0 or state_index >= palette.size():
+			continue
+		var state: Dictionary = palette[state_index]
+		var block_id := str(state.get("Name", "minecraft:air"))
+		if block_id in AIR_IDS:
+			continue
+		var properties: Dictionary = {}
+		var raw_properties: Variant = state.get("Properties", {})
+		if raw_properties is Dictionary:
+			for key in raw_properties.keys():
+				properties[str(key)] = str(raw_properties[key])
+		var y_half := int(position[1]) * 2
+		if _is_slab(block_id) and str(properties.get("type", "bottom")) == "top":
+			y_half += 1
+		active_layer_name = "Suelo" if int(position[1]) == 0 else "Decoración"
+		_place_block(Vector3i(int(position[0]), y_half, int(position[2])), block_id, properties)
+	active_layer_name = previous_layer
+	_commit_history_action()
+	_refresh_layer_visibility()
+	_set_status("NBT importado: %d bloques. Entidades y datos de bloque especiales se omiten." % placed_blocks.size())
+
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey): return
