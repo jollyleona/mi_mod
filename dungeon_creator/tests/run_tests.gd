@@ -79,6 +79,9 @@ func _run_tests() -> void:
 	editor.call("_on_mirror_mode_changed", 1)
 	if not _check(mirror_adjustments.visible, "Los ajustes del espejo no aparecen al activarlo."):
 		return
+	var mirror_axis: OptionButton = editor.get("mirror_axis_option")
+	mirror_axis.select(1)
+	editor.call("_on_mirror_axis_changed", 1)
 	var y_mirrored: Array = editor.call("_mirror_positions", Vector3i(3,4,5))
 	if not _check(y_mirrored.has(Vector3i(3,-4,5)), "El espejo en el eje Y no refleja alrededor del centro configurado."):
 		return

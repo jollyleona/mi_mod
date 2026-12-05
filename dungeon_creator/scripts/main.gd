@@ -213,10 +213,9 @@ func _load_block_texture(block_id: String) -> Texture2D:
 		return texture_image_cache[texture_name] as Texture2D
 	var texture: Texture2D = null
 	var embedded_path := "res://data/minecraft_textures/" + texture_name + ".png"
-	var image := Image.new()
-	if FileAccess.file_exists(embedded_path) and image.load(embedded_path) == OK and not image.is_empty():
-		texture = ImageTexture.create_from_image(image)
-	else:
+	if ResourceLoader.exists(embedded_path):
+		texture = load(embedded_path) as Texture2D
+	if texture == null:
 		var path := _block_texture_path(block_id)
 		if not path.is_empty() and FileAccess.file_exists(path):
 			var local_image := Image.new()
