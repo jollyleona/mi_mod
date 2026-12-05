@@ -1,0 +1,98 @@
+name: Build Dungeon Creator
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - "dungeon_creator/**"
+      - ".github/workflows/dungeon-creator.yml"
+  pull_request:
+    paths:
+      - "dungeon_creator/**"
+      - ".github/workflows/dungeon-creator.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Validate Godot project and export Windows app
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Godot 4.7.2 stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 3 \
+            -o "$RUNNER_TEMP/godot.zip" \
+            "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/godot"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -maxdepth 1 -type f -name 'Godot*' | head -n 1)"
+          chmod +x "$GODOT_BIN"
+          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
+          "$GODOT_BIN" --version
+
+      - name: Install Windows export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 3 \
+            -o "$RUNNER_TEMP/godot-templates.tpz" \
+            "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          echo "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  $RUNNER_TEMP/godot-templates.tpz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/godot-templates"
+          unzip -q "$RUNNER_TEMP/godot-templates.tpz" -d "$RUNNER_TEMP/godot-templates"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$TEMPLATE_DIR"
+          cp -a "$RUNNER_TEMP/godot-templates/templates/." "$TEMPLATE_DIR/"
+
+      - name: Import and parse Godot project
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --editor --path dungeon_creator --quit
+
+      - name: Smoke test editor startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path dungeon_creator --quit-after 5
+
+      - name: Export Windows application
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          "$GODOT_BIN" --headless --path dungeon_creator \
+            --export-release "Windows Desktop" \
+            artifacts/MiModDungeonCreator-0.2.0.exe
+          test -s artifacts/MiModDungeonCreator-0.2.0.exe
+          cd artifacts
+          zip -9 MiModDungeonCreator-0.2.0-Windows.zip MiModDungeonCreator-0.2.0.exe
+
+      - name: Package source project
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          cd dungeon_creator
+          zip -qr ../artifacts/MiModDungeonCreator-0.2.0-source.zip . \
+            -x "./.godot/*" "./artifacts/*"
+
+      - name: Upload Dungeon Creator artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mi-mod-dungeon-creator-0.2.0
+          path: |
+            artifacts/MiModDungeonCreator-0.2.0-Windows.zip
+            artifacts/MiModDungeonCreator-0.2.0-source.zip
+          if-no-files-found: warn
+          retention-days: 30
