@@ -308,6 +308,12 @@ func _run_tests() -> void:
 	var preview: TextureRect = editor.get("selected_block_preview")
 	if not _check(catalog_list != null and catalog_list.custom_minimum_size.y >= 260 and catalog_list.item_count > 0, "El selector de bloques no está visible o no tiene espacio suficiente."):
 		return
+	var mod_category_visible := false
+	for item_index in range(catalog_list.item_count):
+		if str(catalog_list.get_item_metadata(item_index)) == "mi_mod:mine_ore_marker":
+			mod_category_visible = catalog_list.get_item_text(item_index).begins_with("Mi Mod · ")
+	if not _check(mod_category_visible, "Mena Tier I no se muestra visualmente bajo la categoría Mi Mod en la biblioteca."):
+		return
 	if not _check(preview != null and preview.texture != null, "La previsualización del bloque activo no aparece en el selector."):
 		return
 
