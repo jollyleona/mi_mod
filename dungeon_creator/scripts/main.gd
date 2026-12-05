@@ -527,7 +527,15 @@ func _build_interface() -> void:
 
 
 func _go_home() -> void:
-	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	var confirmation := ConfirmationDialog.new()
+	confirmation.title = "Volver al inicio"
+	confirmation.dialog_text = "Se cerrará el editor actual. Guarda tu habitación antes de continuar si todavía no lo has hecho."
+	confirmation.ok_button_text = "Volver al inicio"
+	confirmation.confirmed.connect(func() -> void:
+		get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+	)
+	add_child(confirmation)
+	confirmation.popup_centered(Vector2i(460, 180))
 
 func _add_mobile_camera_controls(parent: VBoxContainer) -> void:
 	var controls := HBoxContainer.new()
