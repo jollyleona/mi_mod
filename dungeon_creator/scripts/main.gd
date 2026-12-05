@@ -644,7 +644,8 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		block_list.custom_minimum_size = Vector2(0, 72)
-		catalog_hint.visible = false
+		if catalog_hint != null:
+			catalog_hint.visible = false
 		texture_status_label.visible = false
 		selected_block_preview.custom_minimum_size = Vector2(36, 36)
 		tool_panel_container.custom_minimum_size = Vector2(0, 94)
@@ -664,7 +665,8 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		catalog_panel.size_flags_vertical = Control.SIZE_FILL
 		viewport_container.custom_minimum_size = Vector2(0, clampf(screen_height * 0.25, 160.0, 250.0))
 		block_list.custom_minimum_size = Vector2(0, maxf(64.0, library_height - 128.0))
-		catalog_hint.visible = false
+		if catalog_hint != null:
+			catalog_hint.visible = false
 		texture_status_label.visible = false
 		selected_block_preview.custom_minimum_size = Vector2(38, 38)
 		tool_panel_container.custom_minimum_size = Vector2(0, 100)
@@ -681,7 +683,8 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		viewport_container.custom_minimum_size = Vector2(0, 350)
 		block_list.custom_minimum_size = Vector2(0, 260)
-		catalog_hint.visible = true
+		if catalog_hint != null:
+			catalog_hint.visible = true
 		texture_status_label.visible = true
 		selected_block_preview.custom_minimum_size = Vector2(58, 58)
 		tool_panel_container.custom_minimum_size = Vector2(0, 176)
