@@ -877,14 +877,12 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 		if touch.pressed:
 			touch_points[touch.index] = touch.position
 			if touch_points.size() >= 2:
-				touch_gesture_active = true
 				mouse_painting = false
 				orbiting = false
 				panning = true
 		else:
 			touch_points.erase(touch.index)
 			if touch_points.size() < 2:
-				touch_gesture_active = false
 				panning = false
 			viewport_container.accept_event()
 	elif event is InputEventScreenDrag:
