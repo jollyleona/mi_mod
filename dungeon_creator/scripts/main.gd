@@ -1563,6 +1563,8 @@ func _set_mirror_center_from_screen(screen_position: Vector2) -> void:
 
 func _on_mirror_mode_changed(index: int) -> void:
 	mirror_mode_value = index
+	if mirror_adjustments != null:
+		mirror_adjustments.visible = mirror_mode_value != 0
 	_update_mirror_plane()
 	_set_status("Modo espejo actualizado.")
 
@@ -2486,10 +2488,10 @@ func _add_brush_row(block_id: String = "", weight: float = 50.0) -> void:
 	percent.prefix = "%"
 	percent.custom_minimum_size = Vector2(100, 40)
 	picker.custom_minimum_size = Vector2(180, 40)
-	remove.custom_minimum_size = Vector2(78, 40)
 	row.add_child(percent)
 	var remove := Button.new()
 	remove.text = "Quitar"
+	remove.custom_minimum_size = Vector2(78, 40)
 	remove.pressed.connect(func() -> void: row.queue_free())
 	row.set_meta("block_picker", picker)
 	row.set_meta("weight_picker", percent)
