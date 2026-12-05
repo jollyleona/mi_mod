@@ -63,14 +63,16 @@ func _run_tests() -> void:
 	await process_frame
 	if not _check(mobile_layout != null and not mobile_layout.vertical, "El modo horizontal no organiza el espacio de trabajo en filas."):
 		return
-	if not _check(mobile_catalog != null and is_equal_approx(mobile_catalog.custom_minimum_size.x, 264.0), "La biblioteca de bloques no se mantiene como panel lateral en horizontal."):
+	if not _check(mobile_catalog != null and mobile_catalog.custom_minimum_size.x >= 176.0 and mobile_catalog.custom_minimum_size.x <= 236.0, "La biblioteca horizontal no calcula un ancho seguro para el teléfono."):
+		return
+	if not _check(mobile_viewport != null and mobile_viewport.stretch, "El visor horizontal no se ajusta al tamaño real disponible y podría quedar recortado."):
 		return
 	editor.size = Vector2(400, 900)
 	editor.call("_set_responsive_layout", true, false)
 	await process_frame
 	if not _check(mobile_layout.vertical, "El modo vertical no reorganiza la interfaz en columnas."):
 		return
-	if not _check(mobile_catalog.custom_minimum_size.y >= 240.0 and mobile_viewport.custom_minimum_size.y >= 138.0 and not mobile_viewport.stretch, "El modo vertical no adapta el visor y la biblioteca al formato alto del teléfono."):
+	if not _check(mobile_catalog.custom_minimum_size.y >= 180.0 and mobile_viewport.custom_minimum_size.y >= 160.0 and mobile_viewport.stretch, "El modo vertical no adapta el visor y la biblioteca al formato alto del teléfono."):
 		return
 	editor.size = Vector2(1280, 720)
 	editor.call("_set_responsive_layout", false, false)
