@@ -11,6 +11,22 @@ func _check(condition: bool, message: String) -> bool:
 	return false
 
 func _run_tests() -> void:
+
+	print("TEST: project hub and project navigation cards")
+	var menu_script := load("res://scripts/main_menu.gd") as Script
+	if not _check(menu_script != null and menu_script.can_instantiate(), "La pantalla principal no compila."):
+		return
+	var menu_scene := load("res://scenes/main_menu.tscn") as PackedScene
+	if not _check(menu_scene != null, "No se puede cargar la pantalla principal."):
+		return
+	var menu_instance := menu_scene.instantiate()
+	root.add_child(menu_instance)
+	await process_frame
+	if not _check(menu_instance.get_child_count() >= 2, "La página principal no construye su interfaz."):
+		return
+	menu_instance.queue_free()
+	await process_frame
+
 	print("TEST: compile main editor script")
 	var main_script := load("res://scripts/main.gd") as Script
 	if not _check(main_script != null and main_script.can_instantiate(), "El script principal no compila o no se puede instanciar."):

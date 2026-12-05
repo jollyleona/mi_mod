@@ -12,14 +12,16 @@ func _build_home() -> void:
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
 
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 22)
+	margin.add_theme_constant_override("margin_bottom", 22)
+	add_child(margin)
 	var root := VBoxContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_theme_constant_override("separation", 18)
-	root.add_theme_constant_override("margin_left", 28)
-	root.add_theme_constant_override("margin_right", 28)
-	root.add_theme_constant_override("margin_top", 22)
-	root.add_theme_constant_override("margin_bottom", 22)
-	add_child(root)
+	margin.add_child(root)
 
 	var top := HBoxContainer.new()
 	root.add_child(top)
@@ -59,7 +61,7 @@ func _build_home() -> void:
 	welcome_content.add_child(welcome_text)
 
 	var projects := GridContainer.new()
-	projects.columns = 2 if size.x >= 760 else 1
+	projects.columns = 1 if OS.has_feature("mobile") and size.x < 760 else 2
 	projects.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	projects.add_theme_constant_override("h_separation", 16)
 	projects.add_theme_constant_override("v_separation", 16)

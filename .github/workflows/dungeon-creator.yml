@@ -81,7 +81,7 @@ jobs:
           "$GODOT_BIN" --headless --path dungeon_creator --export-release "Windows Desktop" "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.7.0.exe"
           test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.7.0.exe"
           cd "$GITHUB_WORKSPACE/artifacts"
-          zip -9 MiModDungeonCreator-0.7.0-Windows.zip MiModDungeonCreator-0.6.8.exe
+          zip -9 MiModDungeonCreator-0.7.0-Windows.zip MiModDungeonCreator-0.7.0.exe
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -112,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           "$GODOT_BIN" --headless --path dungeon_creator --export-debug "Android" "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.7.0.apk"
-          test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.6.9.apk"
+          test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.7.0.apk"
 
       - name: Package source project
         if: success()

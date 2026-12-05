@@ -319,7 +319,7 @@ func _build_interface() -> void:
 	add_child(selection_rect)
 
 	world_viewport = SubViewport.new()
-	world_viewport.size = Vector2i(960, 540) if is_mobile else Vector2i(1280, 720)
+	world_viewport.size = Vector2i(960, 540) if OS.has_feature("mobile") else Vector2i(1280, 720)
 	world_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	world_viewport.handle_input_locally = false
 	viewport_container.add_child(world_viewport)
