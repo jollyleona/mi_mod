@@ -886,6 +886,7 @@ func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary) 
 	shape_node.shape = shape
 	body.add_child(shape_node)
 	var mesh_node := MeshInstance3D.new()
+	mesh_node.name = "MeshInstance3D"
 	var cube := BoxMesh.new()
 	cube.size = Vector3(1.0, height, 1.0)
 	mesh_node.mesh = cube
