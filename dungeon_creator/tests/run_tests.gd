@@ -27,6 +27,15 @@ func _run_tests() -> void:
 	var initial_project_count := (menu_instance.get("projects") as Array).size()
 	if not _check(initial_project_count >= 1, "La biblioteca no crea un proyecto inicial."):
 		return
+	var test_project: Dictionary = menu_instance.call("_create_project_record", "Test Dungeon", ["ci", "stone"], "Pruebas", false)
+	menu_instance.call("_toggle_favorite", str(test_project.get("id", "")))
+	var saved_projects: Array = menu_instance.get("projects")
+	var favorite_found := false
+	for saved_project in saved_projects:
+		if str(saved_project.get("id", "")) == str(test_project.get("id", "")):
+			favorite_found = bool(saved_project.get("favorite", false)) and saved_project.get("tags", []).size() == 2
+	if not _check(favorite_found, "La biblioteca no conserva favoritos y etiquetas por proyecto."):
+		return
 	menu_instance.queue_free()
 	await process_frame
 	print("TEST: compile main editor script")
@@ -205,6 +214,27 @@ func _run_tests() -> void:
 	if not _check(imported_data.has("root") and imported_data["root"].get("palette", []).size() > 0 and imported_data["root"].get("blocks", []).size() > 0, "El lector no interpreta la palette y los bloques del NBT exportado."):
 		return
 	print("PASS: NBT import parser reads compressed structure palette and blocks.")
+	var exported_block_count: int = imported_data["root"].get("blocks", []).size()
+	editor.call("_import_nbt_from_path", nbt_path)
+	if not _check((editor.get("placed_blocks") as Dictionary).size() == exported_block_count, "La importación NBT no reconstruye todos los bloques exportados."):
+		return
+	editor.call("_load_room_from_path", room_path)
+	if not _check((editor.get("placed_blocks") as Dictionary).size() == 3, "La restauración de la sala tras la prueba NBT ha fallado."):
+		return
+
+	print("TEST: built-in and editable room templates")
+	var template_script := load("res://scripts/template_store.gd") as Script
+	if not _check(template_script != null and template_script.can_instantiate(), "El gestor de plantillas no se puede cargar."):
+		return
+	var template_store: Variant = template_script.new()
+	var built_in_templates: Array = template_store.load_all()
+	if not _check(built_in_templates.size() >= 5, "No se han creado las plantillas iniciales."):
+		return
+	var test_template_id: String = template_store.create_template("CI template", JSON.parse_string(editor.call("_serialize_room")))
+	if not _check(not test_template_id.is_empty() and template_store.update_template(test_template_id, "CI template updated", JSON.parse_string(editor.call("_serialize_room"))), "No se pudo crear o modificar una plantilla."):
+		return
+	if not _check(template_store.delete_template(test_template_id), "No se pudo eliminar una plantilla propia."):
+		return
 
 	print("TEST: door tool marks existing blocks without creating a frame")
 	var before_door_count: int = (editor.get("placed_blocks") as Dictionary).size()
