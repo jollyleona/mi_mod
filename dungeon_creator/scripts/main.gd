@@ -345,7 +345,7 @@ func _build_interface() -> void:
 	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	viewport_container.custom_minimum_size = Vector2(0, 220) if is_mobile else Vector2(0, 350)
-	viewport_container.stretch = true
+	viewport_container.stretch = false
 	viewport_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	viewport_container.gui_input.connect(_on_viewport_gui_input)
 	center.add_child(viewport_container)
@@ -585,8 +585,9 @@ func _on_editor_resized() -> void:
 	if root_layout == null:
 		return
 	var mobile := OS.has_feature("mobile")
-	var viewport_size := get_viewport_rect().size
+	var viewport_size := size
 	_set_responsive_layout(mobile, mobile and viewport_size.x > viewport_size.y)
+	call_deferred("_sync_subviewport_size")
 
 func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 	if root_layout == null or center_panel == null or catalog_panel == null:
@@ -610,7 +611,6 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		catalog_panel.size_flags_horizontal = Control.SIZE_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		viewport_container.custom_minimum_size = Vector2(170, 120)
-		world_viewport.size = Vector2i(1280, 720)
 		block_list.custom_minimum_size = Vector2(0, 90)
 		catalog_hint.visible = false
 		texture_status_label.visible = false
@@ -618,17 +618,17 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		tool_panel_container.custom_minimum_size = Vector2(0, 104)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 36)
 		options_scroll_container.custom_minimum_size = Vector2(0, 28)
-		mobile_camera_controls.custom_minimum_size = Vector2(0, 34)
+		if mobile_camera_controls != null:
+			mobile_camera_controls.custom_minimum_size = Vector2(0, 34)
 	elif mobile:
 		# Portrait is a dedicated stacked workspace: compact top bar, tall live viewport,
 		# touch strip, compact tools, and a short full-width block library below.
-		var screen_height := get_viewport_rect().size.y
+		var screen_height := size.y
 		var library_height := clampf(screen_height * 0.30, 240.0, 290.0)
 		catalog_panel.custom_minimum_size = Vector2(0, library_height)
 		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_FILL
 		viewport_container.custom_minimum_size = Vector2(0, clampf(screen_height * 0.19, 138.0, 220.0))
-		world_viewport.size = Vector2i(720, 1280)
 		block_list.custom_minimum_size = Vector2(0, maxf(76.0, library_height - 128.0))
 		catalog_hint.visible = false
 		texture_status_label.visible = false
@@ -636,7 +636,8 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		tool_panel_container.custom_minimum_size = Vector2(0, 100)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 35)
 		options_scroll_container.custom_minimum_size = Vector2(0, 25)
-		mobile_camera_controls.custom_minimum_size = Vector2(0, 32)
+		if mobile_camera_controls != null:
+			mobile_camera_controls.custom_minimum_size = Vector2(0, 32)
 		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
 			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 32)
 	else:
@@ -645,7 +646,6 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		viewport_container.custom_minimum_size = Vector2(0, 350)
-		world_viewport.size = Vector2i(1280, 720)
 		block_list.custom_minimum_size = Vector2(0, 260)
 		catalog_hint.visible = true
 		texture_status_label.visible = true
@@ -657,6 +657,15 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 			mobile_camera_controls.custom_minimum_size = Vector2(0, 40)
 	if root_layout != null:
 		root_layout.queue_sort()
+	call_deferred("_sync_subviewport_size")
+
+func _sync_subviewport_size() -> void:
+	if world_viewport == null or viewport_container == null:
+		return
+	var target_size := viewport_container.size
+	if target_size.x <= 1.0 or target_size.y <= 1.0:
+		return
+	world_viewport.size = Vector2i(maxi(320, roundi(target_size.x)), maxi(240, roundi(target_size.y)))
 
 func _go_home() -> void:
 	var confirmation := ConfirmationDialog.new()
