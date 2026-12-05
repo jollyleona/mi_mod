@@ -92,13 +92,11 @@ Editor independiente de habitaciones 3D para Mi Mod.
 - Se elimina el panel lateral izquierdo y el visor 3D ocupa ese espacio.
 - Copiar, pegar y clonar quedan como atajos y ya no ocupan botones inferiores.
 
-## Texturas de Minecraft
+## Apariencia de los bloques
 
-El creador busca la carpeta de assets de Minecraft en la ubicación habitual de Windows. Si no la detecta, pulsa el botón Texturas y selecciona manualmente la carpeta assets de .minecraft. El programa utiliza el índice de recursos instalado y la caché local de objetos para localizar las imágenes. El catálogo y el visor usan filtrado nearest-neighbour para conservar el estilo pixel art.
+El editor carga los recursos de bloque incluidos en la compilación. No hay un botón independiente de «Texturas» ni se necesita configurar una carpeta desde la interfaz. Si una textura no está disponible, se conserva la previsualización alternativa del catálogo.
 
-Para respetar los archivos originales del juego, el repositorio contiene el mapa de nombres de bloque a textura, pero no incluye copias de las imágenes oficiales. Si no hay una instalación local disponible, el editor conserva iconos de color de reserva.
-
-Nota: esta versión aplica una misma textura cuadrada a las caras visibles del cubo de previsualización. Los modelos de geometría especial y los bloques con texturas distintas por cara todavía pueden verse simplificados respecto al juego.
+Nota: la previsualización 3D aplica una textura común a las caras del cubo; los modelos especiales y las texturas diferentes por cara pueden verse simplificados respecto al juego.
 
 ## Versiones anteriores
 
