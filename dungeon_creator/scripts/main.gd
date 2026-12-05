@@ -585,17 +585,11 @@ func _build_interface() -> void:
 	block_list.item_selected.connect(_on_catalog_item_selected)
 	catalog_column.add_child(block_list)
 	catalog_hint = Label.new()
-	catalog_hint.text = "Texturas originales desde los assets locales de Minecraft; sin texturas disponibles se usan muestras de color."
+	catalog_hint.text = "Catálogo de bloques de Minecraft Java 1.21.1."
 	catalog_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	catalog_hint.add_theme_font_size_override("font_size", 10)
 	catalog_hint.add_theme_color_override("font_color", Color("#8793a2"))
 	catalog_column.add_child(catalog_hint)
-	texture_status_label = Label.new()
-	texture_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	texture_status_label.add_theme_font_size_override("font_size", 10)
-	texture_status_label.add_theme_color_override("font_color", Color("#9fc9a9"))
-	catalog_column.add_child(texture_status_label)
-	_update_texture_status()
 	call_deferred("_on_editor_resized")
 
 func _on_editor_resized() -> void:
@@ -1841,8 +1835,6 @@ func _refresh_selection_visuals() -> void:
 		else:
 			if outline != null:
 				outline.queue_free()
-	if selection_actions_container != null:
-		selection_actions_container.visible = not selected_blocks.is_empty()
 	if selection_actions_container != null:
 		selection_actions_container.visible = not selected_blocks.is_empty()
 	_update_selection_gizmo()
