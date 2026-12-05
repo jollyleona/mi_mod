@@ -646,7 +646,8 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		block_list.custom_minimum_size = Vector2(0, 72)
 		if catalog_hint != null:
 			catalog_hint.visible = false
-		texture_status_label.visible = false
+		if texture_status_label != null:
+			texture_status_label.visible = false
 		selected_block_preview.custom_minimum_size = Vector2(36, 36)
 		tool_panel_container.custom_minimum_size = Vector2(0, 94)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 32)
@@ -667,7 +668,8 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		block_list.custom_minimum_size = Vector2(0, maxf(64.0, library_height - 128.0))
 		if catalog_hint != null:
 			catalog_hint.visible = false
-		texture_status_label.visible = false
+		if texture_status_label != null:
+			texture_status_label.visible = false
 		selected_block_preview.custom_minimum_size = Vector2(38, 38)
 		tool_panel_container.custom_minimum_size = Vector2(0, 100)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 35)
@@ -685,7 +687,8 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		block_list.custom_minimum_size = Vector2(0, 260)
 		if catalog_hint != null:
 			catalog_hint.visible = true
-		texture_status_label.visible = true
+		if texture_status_label != null:
+			texture_status_label.visible = true
 		selected_block_preview.custom_minimum_size = Vector2(58, 58)
 		tool_panel_container.custom_minimum_size = Vector2(0, 176)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 44)
@@ -2481,7 +2484,9 @@ func _on_brush_window_resized() -> void:
 		if child is Button:
 			child.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-func _on_brush_material_search_changed(_query: String) -> void:
+func _on_brush_material_search_changed(query: String) -> void:
+	if brush_material_search != null and brush_material_search.text != query:
+		brush_material_search.text = query
 	if brush_search_timer != null:
 		brush_search_timer.start()
 
