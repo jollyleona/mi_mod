@@ -63,6 +63,10 @@ var target_block_label: Label
 var texture_status_label: Label
 var status_label: Label
 var toolbar_buttons: Dictionary = {}
+var toolbar_drag_suppress_click := false
+var mirror_coordinate_buttons: Dictionary = {}
+var mirror_coordinate_adjusters: Dictionary = {}
+var brush_results_scroll: ScrollContainer
 var mirror_mode_value := 0
 var mirror_axis_value := 0
 var base_linked := true
@@ -412,6 +416,7 @@ func _build_interface() -> void:
 	tool_scroll.custom_minimum_size = Vector2(0, 44)
 	tool_column.add_child(tool_scroll)
 	var toolbar := HBoxContainer.new()
+	toolbar.name = "ToolButtonStrip"
 	toolbar.add_theme_constant_override("separation", 6)
 	tool_scroll.add_child(toolbar)
 	_add_tool_button(toolbar, "Seleccionar [V]", "select")
@@ -422,6 +427,9 @@ func _build_interface() -> void:
 	_add_action_button(toolbar, "Girar [R]", _rotate_selection)
 	var brush_button := _add_action_button(toolbar, "Pincel", _open_brush_editor)
 	brush_button.custom_minimum_size = Vector2(76, 38)
+	for toolbar_child in toolbar.get_children():
+		if toolbar_child is Button:
+			_attach_toolbar_drag_handle(toolbar_child, tool_scroll)
 	selection_actions_container = HBoxContainer.new()
 	selection_actions_container.add_theme_constant_override("separation", 6)
 	selection_actions_container.visible = false
@@ -451,11 +459,38 @@ func _build_interface() -> void:
 	mirror_pick_button.pressed.connect(_toggle_mirror_coordinate_pick)
 	options.add_child(mirror_pick_button)
 	mirror_center_label = Label.new()
-	mirror_center_label.text = "Centro: sin definir"
+	mirror_center_label.text = "Centro: X 8 · Y 0 · Z 8"
 	mirror_center_label.add_theme_color_override("font_color", Color("#b5bfcb"))
 	options.add_child(mirror_center_label)
 	mirror_adjustments = HBoxContainer.new()
+	mirror_adjustments.add_theme_constant_override("separation", 8)
 	mirror_adjustments.visible = false
+	options.add_child(mirror_adjustments)
+	for coordinate in ["X", "Y", "Z"]:
+		var coordinate_group := HBoxContainer.new()
+		coordinate_group.add_theme_constant_override("separation", 3)
+		var coordinate_button := Button.new()
+		coordinate_button.text = coordinate + ": " + str(_get_mirror_coordinate(coordinate))
+		coordinate_button.custom_minimum_size = Vector2(76, 34)
+		coordinate_button.pressed.connect(_toggle_mirror_coordinate_adjuster.bind(coordinate))
+		coordinate_group.add_child(coordinate_button)
+		mirror_coordinate_buttons[coordinate] = coordinate_button
+		var adjuster_column := VBoxContainer.new()
+		adjuster_column.add_theme_constant_override("separation", 1)
+		var plus_button := Button.new()
+		plus_button.text = "+"
+		plus_button.custom_minimum_size = Vector2(34, 17)
+		plus_button.pressed.connect(_adjust_mirror_coordinate.bind(coordinate, 1.0))
+		adjuster_column.add_child(plus_button)
+		var minus_button := Button.new()
+		minus_button.text = "−"
+		minus_button.custom_minimum_size = Vector2(34, 17)
+		minus_button.pressed.connect(_adjust_mirror_coordinate.bind(coordinate, -1.0))
+		adjuster_column.add_child(minus_button)
+		coordinate_group.add_child(adjuster_column)
+		mirror_adjustments.add_child(coordinate_group)
+		mirror_coordinate_adjusters[coordinate] = adjuster_column
+		adjuster_column.visible = false
 	_add_small_label(options, "Base")
 	base_width_spin = _make_spinbox(4, 256, 48, 1)
 	base_width_spin.prefix = "X "
@@ -526,11 +561,6 @@ func _build_interface() -> void:
 	status_label.add_theme_font_size_override("font_size", 11)
 	status_label.clip_text = true
 	footer.add_child(status_label)
-	var footer_templates := Button.new()
-	footer_templates.text = "Plantillas"
-	footer_templates.custom_minimum_size = Vector2(92, 36)
-	footer_templates.pressed.connect(_open_template_manager)
-	footer.add_child(footer_templates)
 
 	catalog_panel = PanelContainer.new()
 	catalog_panel.custom_minimum_size = Vector2(0, 240) if is_mobile else Vector2(370, 0)
@@ -812,6 +842,9 @@ func _make_spinbox(minimum: float, maximum: float, initial: float, step_value: f
 	spin.step = step_value
 	spin.custom_minimum_size = Vector2(92, 38)
 	spin.add_theme_constant_override("buttons_width", 30)
+	var spin_line_edit := spin.get_line_edit()
+	if spin_line_edit != null:
+		spin_line_edit.select_all_on_focus = false
 	return spin
 
 func _panel_style(color_hex: String, radius: int) -> StyleBoxFlat:
@@ -834,7 +867,12 @@ func _add_tool_button(parent: HBoxContainer, label_text: String, tool_name: Stri
 	button.text = label_text
 	button.toggle_mode = true
 	button.custom_minimum_size = Vector2(116, 44)
-	button.pressed.connect(func() -> void: _set_tool(tool_name))
+	button.pressed.connect(func() -> void:
+		if parent.name == "ToolButtonStrip" and toolbar_drag_suppress_click:
+			toolbar_drag_suppress_click = false
+			return
+		_set_tool(tool_name)
+	)
 	parent.add_child(button)
 	toolbar_buttons[tool_name] = button
 
@@ -842,7 +880,15 @@ func _add_action_button(parent: Container, label_text: String, callback: Callabl
 	var button := Button.new()
 	button.text = label_text
 	button.custom_minimum_size = Vector2(110, 44)
-	button.pressed.connect(callback)
+	if parent.name == "ToolButtonStrip":
+		button.pressed.connect(func() -> void:
+			if toolbar_drag_suppress_click:
+				toolbar_drag_suppress_click = false
+				return
+			callback.call()
+		)
+	else:
+		button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
 
@@ -1534,6 +1580,34 @@ func _update_mirror_plane() -> void:
 	elif axis == 2:
 		mirror_plane_node.rotation.x = PI * 0.5
 
+func _get_mirror_coordinate(axis: String) -> int:
+	match axis:
+		"X": return roundi(mirror_center.x)
+		"Y": return roundi(mirror_center_y)
+		"Z": return roundi(mirror_center.y)
+	return 0
+
+func _refresh_mirror_coordinate_buttons() -> void:
+	for axis in ["X", "Y", "Z"]:
+		var coordinate_button := mirror_coordinate_buttons.get(axis) as Button
+		if coordinate_button != null:
+			coordinate_button.text = axis + ": " + str(_get_mirror_coordinate(axis))
+	if mirror_center_label != null:
+		mirror_center_label.text = "Centro: X %d · Y %d · Z %d" % [roundi(mirror_center.x), roundi(mirror_center_y), roundi(mirror_center.y)]
+
+func _toggle_mirror_coordinate_adjuster(axis: String) -> void:
+	var adjuster := mirror_coordinate_adjusters.get(axis) as Control
+	if adjuster != null:
+		adjuster.visible = not adjuster.visible
+
+func _adjust_mirror_coordinate(axis: String, amount: float) -> void:
+	match axis:
+		"X": mirror_center.x = clampf(mirror_center.x + amount, -256.0, 256.0)
+		"Y": mirror_center_y = clampf(mirror_center_y + amount, -128.0, 128.0)
+		"Z": mirror_center.y = clampf(mirror_center.y + amount, -256.0, 256.0)
+	_refresh_mirror_coordinate_buttons()
+	_update_mirror_plane()
+
 func _toggle_mirror_coordinate_pick() -> void:
 	mirror_pick_active = true
 	mirror_mode_value = 1
@@ -1558,13 +1632,14 @@ func _set_mirror_center_from_screen(screen_position: Vector2) -> void:
 		return
 	var hit := ray_origin + ray_direction * distance
 	mirror_center = Vector2(roundf(hit.x), roundf(hit.z))
+	mirror_center_y = roundf(hit.y)
+	_refresh_mirror_coordinate_buttons()
 	mirror_pick_active = false
 	mirror_mode_value = 1
 	if mirror_pick_button != null:
 		mirror_pick_button.button_pressed = false
 		mirror_pick_button.text = "Cambiar coordenada"
-	if mirror_center_label != null:
-		mirror_center_label.text = "Centro: X %d · Z %d" % [roundi(mirror_center.x), roundi(mirror_center.y)]
+	_refresh_mirror_coordinate_buttons()
 	_update_mirror_plane()
 	_set_status("Plano de espejo colocado en X %d, Z %d." % [roundi(mirror_center.x), roundi(mirror_center.y)])
 
@@ -1581,14 +1656,17 @@ func _on_mirror_axis_changed(index: int) -> void:
 
 func _on_mirror_center_y_changed(value: float) -> void:
 	mirror_center_y = value
+	_refresh_mirror_coordinate_buttons()
 	_update_mirror_plane()
 
 func _on_mirror_center_x_changed(value: float) -> void:
 	mirror_center.x = value
+	_refresh_mirror_coordinate_buttons()
 	_update_mirror_plane()
 
 func _on_mirror_center_z_changed(value: float) -> void:
 	mirror_center.y = value
+	_refresh_mirror_coordinate_buttons()
 	_update_mirror_plane()
 
 func _on_slab_half_changed(index: int) -> void:
@@ -2351,15 +2429,17 @@ func _build_brush_editor() -> void:
 	brush_material_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brush_material_search.text_changed.connect(_on_brush_material_search_changed)
 	material_search_row.add_child(brush_material_search)
-	var results_scroll := ScrollContainer.new()
-	results_scroll.custom_minimum_size = Vector2(0, 128)
-	results_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_box.add_child(results_scroll)
+	brush_results_scroll = ScrollContainer.new()
+	brush_results_scroll.custom_minimum_size = Vector2(0, 160)
+	brush_results_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	brush_results_scroll.visible = false
+	brush_results_scroll.add_theme_stylebox_override("panel", _panel_style("#171d25", 7))
+	root_box.add_child(brush_results_scroll)
 	brush_material_results = ItemList.new()
 	brush_material_results.custom_minimum_size = Vector2(0, 120)
 	brush_material_results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brush_material_results.select_mode = ItemList.SELECT_SINGLE
-	results_scroll.add_child(brush_material_results)
+	brush_results_scroll.add_child(brush_material_results)
 	var add_found_button := Button.new()
 	add_found_button.text = "Añadir material seleccionado"
 	add_found_button.custom_minimum_size = Vector2(0, 40)
@@ -2393,11 +2473,18 @@ func _build_brush_editor() -> void:
 	brush_name_field = LineEdit.new()
 	brush_name_field.placeholder_text = "Nombre del pincel"
 	root_box.add_child(brush_name_field)
+	var materials_title := Label.new()
+	materials_title.text = "Materiales que componen el pincel"
+	materials_title.add_theme_color_override("font_color", Color("#e8edf4"))
+	root_box.add_child(materials_title)
 	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 130)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_theme_stylebox_override("panel", _panel_style("#171d25", 7))
 	root_box.add_child(scroll)
 	brush_rows = VBoxContainer.new()
 	brush_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brush_rows.custom_minimum_size = Vector2(0, 110)
 	scroll.add_child(brush_rows)
 	var actions := GridContainer.new()
 	actions.name = "BrushActions"
@@ -2424,10 +2511,6 @@ func _build_brush_editor() -> void:
 		if action_button is Button:
 			action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			action_button.custom_minimum_size = Vector2(0, 40)
-	var close_button := Button.new()
-	close_button.text = "Cerrar"
-	close_button.pressed.connect(func() -> void: brush_window.hide())
-	actions.add_child(close_button)
 	for drag_button in actions.get_children():
 		if drag_button is Control:
 			_attach_window_drag_handle(drag_button, brush_window)
@@ -2445,6 +2528,24 @@ func _build_brush_editor() -> void:
 	brush_window.size_changed.connect(_on_brush_window_resized)
 	brush_window.close_requested.connect(func() -> void: brush_window.hide())
 	_add_brush_row(selected_block_id, 100.0)
+
+func _attach_toolbar_drag_handle(control: Control, target_scroll: ScrollContainer) -> void:
+	var drag_state := {"active": false, "dragging": false}
+	control.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				drag_state.active = true
+				drag_state.dragging = false
+			else:
+				drag_state.active = false
+		elif event is InputEventMouseMotion and bool(drag_state.active):
+			var motion := event as InputEventMouseMotion
+			if absf(motion.relative.x) > 2.0:
+				drag_state.dragging = true
+				toolbar_drag_suppress_click = true
+				target_scroll.scroll_horizontal = maxi(0, target_scroll.scroll_horizontal - roundi(motion.relative.x))
+				control.accept_event()
+	)
 
 func _attach_window_drag_handle(control: Control, target_window: Window) -> void:
 	var drag_state := {"active": false, "moved": false}
@@ -2484,7 +2585,7 @@ func _on_brush_window_resized() -> void:
 	if actions == null:
 		return
 	var available_width := brush_window.size.x
-	actions.columns = 2 if available_width < 520 else (3 if available_width < 760 else 5)
+	actions.columns = 2 if available_width < 520 else (3 if available_width < 760 else 4)
 	for child in actions.get_children():
 		if child is Button:
 			child.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2492,6 +2593,8 @@ func _on_brush_window_resized() -> void:
 func _on_brush_material_search_changed(query: String) -> void:
 	if brush_material_search != null and brush_material_search.text != query:
 		brush_material_search.text = query
+	if brush_results_scroll != null:
+		brush_results_scroll.visible = not query.strip_edges().is_empty()
 	if brush_search_timer != null:
 		brush_search_timer.start()
 
@@ -2500,6 +2603,8 @@ func _refresh_brush_material_results() -> void:
 		return
 	brush_material_results.clear()
 	var normalized_query := brush_material_search.text.strip_edges().to_lower() if brush_material_search != null else ""
+	if brush_results_scroll != null:
+		brush_results_scroll.visible = not normalized_query.is_empty()
 	var matches: Array[Dictionary] = []
 	for entry in block_catalog:
 		var id := str(entry.get("id", ""))
