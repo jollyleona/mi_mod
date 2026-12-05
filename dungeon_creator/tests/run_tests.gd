@@ -167,6 +167,25 @@ func _run_tests() -> void:
 	editor.call("_on_mirror_axis_changed", 1)
 	if not _check(int(editor.get("mirror_axis_value")) == 1, "La selección directa de eje no actualiza el eje activo."):
 		return
+	var coordinate_buttons: Dictionary = editor.get("mirror_coordinate_buttons")
+	var coordinate_adjusters: Dictionary = editor.get("mirror_coordinate_adjusters")
+	if not _check(coordinate_buttons.size() == 3 and coordinate_adjusters.size() == 3, "El espejo no muestra controles independientes para X, Y y Z."):
+		return
+	var old_x := float((editor.get("mirror_center") as Vector2).x)
+	editor.call("_adjust_mirror_coordinate", "X", 1.0)
+	if not _check(is_equal_approx(float((editor.get("mirror_center") as Vector2).x), old_x + 1.0), "El botón + de X no desplaza el plano del espejo."):
+		return
+	var old_y := float(editor.get("mirror_center_y"))
+	editor.call("_adjust_mirror_coordinate", "Y", -1.0)
+	if not _check(is_equal_approx(float(editor.get("mirror_center_y")), old_y - 1.0), "El botón - de Y no desplaza el plano del espejo."):
+		return
+	var old_z := float((editor.get("mirror_center") as Vector2).y)
+	editor.call("_adjust_mirror_coordinate", "Z", 1.0)
+	if not _check(is_equal_approx(float((editor.get("mirror_center") as Vector2).y), old_z + 1.0), "El botón + de Z no desplaza el plano del espejo."):
+		return
+	var base_spin := editor.get("base_width_spin") as SpinBox
+	if not _check(base_spin.get_line_edit() != null and not base_spin.get_line_edit().select_all_on_focus, "Pulsar las flechas de un control numérico selecciona el texto del número."):
+		return
 	if not _check(editor.get("mirror_mode_group") is ButtonGroup and editor.get("mirror_axis_group") is ButtonGroup and editor.get("slab_half_group") is ButtonGroup and editor.get("stair_facing_group") is ButtonGroup and editor.get("stair_half_group") is ButtonGroup, "Las opciones de losas y escaleras no usan botones directos."):
 		return
 	editor.set("selected_block_id", "minecraft:stone")
@@ -370,7 +389,19 @@ func _run_tests() -> void:
 	await create_timer(0.25).timeout
 	var brush_results: ItemList = editor.get("brush_material_results")
 	if not _check(brush_results != null and brush_results.item_count > 0, "La búsqueda de materiales del pincel no devuelve resultados para diamond."):
+		return	var brush_results_scroll := editor.get("brush_results_scroll") as ScrollContainer
+	if not _check(brush_results_scroll != null and brush_results_scroll.visible, "Los resultados del buscador no aparecen como desplegable al buscar."):
 		return
+	if not _check(editor.find_child("BrushActions", true, false) != null and editor.find_child("Materiales que componen el pincel", true, false) == null, "No se construyó correctamente la zona de composición del pincel."):
+		return
+	var brush_actions := editor.find_child("BrushActions", true, false) as GridContainer
+	var close_exists := false
+	for action in brush_actions.get_children():
+		if action is Button and (action as Button).text == "Cerrar":
+			close_exists = true
+	if not _check(not close_exists, "El editor de pinceles todavía muestra un botón Cerrar."):
+		return
+
 	var first_brush_material := str(brush_results.get_item_metadata(0))
 	if not _check(first_brush_material.contains("diamond"), "El buscador del pincel no filtra por identificador de material."):
 		return
