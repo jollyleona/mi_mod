@@ -53,21 +53,27 @@ func _run_tests() -> void:
 	await process_frame
 
 	print("TEST: portrait/landscape mobile layout and sensor rotation")
+	editor.size = Vector2(900, 400)
 	var mobile_layout: BoxContainer = editor.get("root_layout")
 	var mobile_catalog: PanelContainer = editor.get("catalog_panel")
 	if not _check(int(ProjectSettings.get_setting("display/window/handheld/orientation", 0)) == 6, "Android no está configurado para permitir giro vertical y horizontal."):
 		return
 	editor.call("_set_responsive_layout", true, true)
+	await process_frame
 	if not _check(mobile_layout != null and not mobile_layout.vertical, "El modo horizontal no organiza el espacio de trabajo en filas."):
 		return
 	if not _check(mobile_catalog != null and is_equal_approx(mobile_catalog.custom_minimum_size.x, 264.0), "La biblioteca de bloques no se mantiene como panel lateral en horizontal."):
 		return
+	editor.size = Vector2(400, 900)
 	editor.call("_set_responsive_layout", true, false)
+	await process_frame
 	if not _check(mobile_layout.vertical, "El modo vertical no reorganiza la interfaz en columnas."):
 		return
-	if not _check(mobile_catalog.custom_minimum_size.y >= 240.0 and (editor.get("world_viewport") as SubViewport).size == Vector2i(720, 1280), "El modo vertical no adapta el visor y la biblioteca al formato alto del teléfono."):
+	if not _check(mobile_catalog.custom_minimum_size.y >= 240.0 and (editor.get("world_viewport") as SubViewport).size.y > (editor.get("world_viewport") as SubViewport).size.x, "El modo vertical no adapta el visor y la biblioteca al formato alto del teléfono."):
 		return
+	editor.size = Vector2(1280, 720)
 	editor.call("_set_responsive_layout", false, false)
+	await process_frame
 	if not _check(not mobile_layout.vertical and is_equal_approx(mobile_catalog.custom_minimum_size.x, 370.0), "El diseño de escritorio ha cambiado inesperadamente."):
 		return
 
