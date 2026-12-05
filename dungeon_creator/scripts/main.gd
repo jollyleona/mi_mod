@@ -1275,8 +1275,8 @@ func _extend_selection_preview(axis_index: int, signed_offset: int) -> void:
 			var source_value := source.x if axis_index == 0 else source.y if axis_index == 1 else source.z
 			if source_value != source_edge:
 				continue
-			var delta := direction * layer * unit_step
-			var target := source + (Vector3i(delta, 0, 0) if axis_index == 0 else Vector3i(0, delta, 0) if axis_index == 1 else Vector3i(0, 0, delta))
+			var target_axis := max_value + layer * unit_step if direction > 0 else min_value - layer * unit_step
+			var target := Vector3i(target_axis, source.y, source.z) if axis_index == 0 else Vector3i(source.x, target_axis, source.z) if axis_index == 1 else Vector3i(source.x, source.y, target_axis)
 			if _find_block_in_cell(target.x, floori(float(target.y) / 2.0), target.z) != null:
 				continue
 			var record: Dictionary = entry["record"]
