@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.2"
+const APP_VERSION := "0.8.3"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -65,15 +65,20 @@ var status_label: Label
 var toolbar_buttons: Dictionary = {}
 var mirror_mode_value := 0
 var mirror_axis_value := 0
-var door_side_value := 0
+var base_linked := true
+var stair_facing_value := "north"
+var stair_half_value := "bottom"
 var mirror_mode_group: ButtonGroup
 var mirror_axis_group: ButtonGroup
-var door_side_group: ButtonGroup
 var slab_half_group: ButtonGroup
+var stair_facing_group: ButtonGroup
+var stair_half_group: ButtonGroup
+var slab_options_container: HBoxContainer
+var stair_options_container: HBoxContainer
+var selection_actions_container: HBoxContainer
+var base_link_button: Button
 var mirror_center_x: SpinBox
 var mirror_center_z: SpinBox
-var door_width_spin: SpinBox
-var door_height_spin: SpinBox
 var move_x_spin: SpinBox
 var move_y_spin: SpinBox
 var move_z_spin: SpinBox
@@ -326,14 +331,19 @@ func _build_interface() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
 	_add_header_button(header, "Inicio", _go_home)
-	_add_header_button(header, "Nuevo", _new_room)
-	_add_header_button(header, "Abrir", _open_room_dialog)
-	_add_header_button(header, "Guardar", _save_room_dialog)
-	_add_header_button(header, "Importar NBT", _import_nbt_dialog)
-	_add_header_button(header, "Exportar NBT", _export_nbt_dialog)
-	_add_header_button(header, "Plantillas", _open_template_manager)
+	var file_menu_button := MenuButton.new()
+	file_menu_button.text = "Archivo"
+	file_menu_button.custom_minimum_size = Vector2(92, 36)
+	var file_menu := file_menu_button.get_popup()
+	file_menu.add_item("Nuevo", 0)
+	file_menu.add_item("Abrir", 1)
+	file_menu.add_item("Guardar", 2)
+	file_menu.add_separator()
+	file_menu.add_item("Importar NBT", 3)
+	file_menu.add_item("Exportar NBT", 4)
+	file_menu.id_pressed.connect(_on_file_menu_action)
+	header.add_child(file_menu_button)
 	_add_header_button(header, "Capas", _open_layer_manager)
-	_add_header_button(header, "Texturas", _open_texture_directory_dialog)
 
 	viewport_container = SubViewportContainer.new()
 	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -388,11 +398,17 @@ func _build_interface() -> void:
 	_add_tool_button(toolbar, "Sustituir [T]", "replace")
 	_add_tool_button(toolbar, "Puerta [G]", "door")
 	_add_action_button(toolbar, "Girar [R]", _rotate_selection)
-	_add_action_button(toolbar, "Reflejar X [H]", _reflect_selection_x)
-	_add_action_button(toolbar, "Reflejar Z [J]", _reflect_selection_z)
-	_add_action_button(toolbar, "Pinceles", _open_brush_editor)
-	_add_action_button(toolbar, "Capas", _open_layer_manager)
-	_add_action_button(toolbar, "Plantillas", _open_template_manager)
+	var brush_button := _add_action_button(toolbar, "Pincel", _open_brush_editor)
+	brush_button.custom_minimum_size = Vector2(76, 38)
+	selection_actions_container = HBoxContainer.new()
+	selection_actions_container.add_theme_constant_override("separation", 6)
+	selection_actions_container.visible = false
+	tool_column.add_child(selection_actions_container)
+	var selection_label := Label.new()
+	selection_label.text = "Selección:"
+	selection_actions_container.add_child(selection_label)
+	_add_action_button(selection_actions_container, "Reflejar X [H]", _reflect_selection_x)
+	_add_action_button(selection_actions_container, "Reflejar Z [J]", _reflect_selection_z)
 
 	var options_scroll := ScrollContainer.new()
 	options_scroll_container = options_scroll
@@ -431,31 +447,46 @@ func _build_interface() -> void:
 	mirror_center_z = _make_spinbox(-256, 256, 8, 0.5)
 	mirror_center_z.value_changed.connect(_on_mirror_center_z_changed)
 	mirror_adjustments.add_child(mirror_center_z)
-	_add_small_label(options, "Ancho base")
+	_add_small_label(options, "Base")
 	base_width_spin = _make_spinbox(4, 256, 48, 1)
+	base_width_spin.prefix = "X "
 	base_width_spin.value_changed.connect(_on_base_width_changed)
 	options.add_child(base_width_spin)
-	_add_small_label(options, "Largo base")
 	base_length_spin = _make_spinbox(4, 256, 48, 1)
+	base_length_spin.prefix = "Z "
 	base_length_spin.value_changed.connect(_on_base_length_changed)
 	options.add_child(base_length_spin)
-	_add_small_label(options, "Entrada")
-	door_side_group = ButtonGroup.new()
-	for choice in [{"label":"N","id":0},{"label":"E","id":1},{"label":"S","id":2},{"label":"O","id":3}]:
-		var choice_button := _add_choice_button(options, str(choice.label), door_side_group, _on_door_side_changed, int(choice.id))
-		if int(choice.id) == 0:
-			choice_button.button_pressed = true
-	_add_small_label(options, "Ancho")
-	door_width_spin = _make_spinbox(1, 15, 3, 1)
-	options.add_child(door_width_spin)
-	_add_small_label(options, "Alto")
-	door_height_spin = _make_spinbox(1, 15, 3, 1)
-	options.add_child(door_height_spin)
-	_add_small_label(options, "Losa")
+	base_link_button = Button.new()
+	base_link_button.text = "Cuadrada ✓"
+	base_link_button.toggle_mode = true
+	base_link_button.button_pressed = true
+	base_link_button.custom_minimum_size = Vector2(94, 30)
+	base_link_button.tooltip_text = "Vincular dimensiones para mantener una base cuadrada"
+	base_link_button.pressed.connect(_toggle_base_link)
+	options.add_child(base_link_button)
+	slab_options_container = HBoxContainer.new()
+	slab_options_container.add_theme_constant_override("separation", 4)
+	options.add_child(slab_options_container)
+	_add_small_label(slab_options_container, "Losa")
 	slab_half_group = ButtonGroup.new()
-	var slab_bottom_button := _add_choice_button(options, "Losa inferior", slab_half_group, _on_slab_half_changed, 0)
+	var slab_bottom_button := _add_choice_button(slab_options_container, "Inferior", slab_half_group, _on_slab_half_changed, 0)
 	slab_bottom_button.button_pressed = true
-	_add_choice_button(options, "Losa superior", slab_half_group, _on_slab_half_changed, 1)
+	_add_choice_button(slab_options_container, "Superior", slab_half_group, _on_slab_half_changed, 1)
+	stair_options_container = HBoxContainer.new()
+	stair_options_container.add_theme_constant_override("separation", 4)
+	options.add_child(stair_options_container)
+	_add_small_label(stair_options_container, "Escalera")
+	stair_facing_group = ButtonGroup.new()
+	for choice in [{"label":"N","id":"north"},{"label":"E","id":"east"},{"label":"S","id":"south"},{"label":"O","id":"west"}]:
+		var facing_button := _add_choice_button(stair_options_container, str(choice.label), stair_facing_group, _on_stair_facing_changed, str(choice.id))
+		if str(choice.id) == stair_facing_value:
+			facing_button.button_pressed = true
+	stair_half_group = ButtonGroup.new()
+	var stair_bottom_button := _add_choice_button(stair_options_container, "Inferior", stair_half_group, _on_stair_half_changed, "bottom")
+	stair_bottom_button.button_pressed = true
+	_add_choice_button(stair_options_container, "Superior", stair_half_group, _on_stair_half_changed, "top")
+	slab_options_container.visible = false
+	stair_options_container.visible = false
 
 	# Kept as non-visible compatibility controls for scripted tests; transforms are now performed with the 3D gizmo.
 	move_x_spin = _make_spinbox(-256, 256, 0, 1)
@@ -664,6 +695,14 @@ func _sync_subviewport_size() -> void:
 	# el mismo rectángulo, incluso en teléfonos estrechos o con barras del sistema.
 	world_viewport.size = Vector2i(maxi(1, roundi(target_size.x)), maxi(1, roundi(target_size.y)))
 
+func _on_file_menu_action(id: int) -> void:
+	match id:
+		0: _new_room()
+		1: _open_room_dialog()
+		2: _save_room_dialog()
+		3: _import_nbt_dialog()
+		4: _export_nbt_dialog()
+
 func _go_home() -> void:
 	var confirmation := ConfirmationDialog.new()
 	confirmation.title = "Volver al inicio"
@@ -723,8 +762,26 @@ func _add_choice_button(parent: Node, text_value: String, group: ButtonGroup, ca
 	parent.add_child(button)
 	return button
 
-func _on_door_side_changed(value: int) -> void:
-	door_side_value = value
+func _on_stair_facing_changed(value: String) -> void:
+	stair_facing_value = value
+
+func _on_stair_half_changed(value: String) -> void:
+	stair_half_value = value
+
+func _refresh_block_property_controls() -> void:
+	if slab_options_container != null:
+		slab_options_container.visible = _is_slab(selected_block_id)
+	if stair_options_container != null:
+		stair_options_container.visible = _is_stairs(selected_block_id)
+
+func _toggle_base_link() -> void:
+	base_linked = not base_linked
+	if base_link_button != null:
+		base_link_button.button_pressed = base_linked
+		base_link_button.text = "Cuadrada ✓" if base_linked else "Rectángulo"
+	if base_linked:
+		base_length = base_width
+		_update_base_geometry()
 
 func _add_small_label(parent: HBoxContainer, text_value: String) -> void:
 	var label := Label.new()
@@ -766,12 +823,13 @@ func _add_tool_button(parent: HBoxContainer, label_text: String, tool_name: Stri
 	parent.add_child(button)
 	toolbar_buttons[tool_name] = button
 
-func _add_action_button(parent: Container, label_text: String, callback: Callable) -> void:
+func _add_action_button(parent: Container, label_text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = label_text
 	button.custom_minimum_size = Vector2(105, 38)
 	button.pressed.connect(callback)
 	parent.add_child(button)
+	return button
 
 func _build_world() -> void:
 	world_root = Node3D.new()
@@ -825,10 +883,14 @@ func _create_floor_and_grid() -> void:
 
 func _on_base_width_changed(value: float) -> void:
 	base_width = clampf(roundf(value), 4.0, 256.0)
+	if base_linked:
+		base_length = base_width
 	_update_base_geometry()
 
 func _on_base_length_changed(value: float) -> void:
 	base_length = clampf(roundf(value), 4.0, 256.0)
+	if base_linked:
+		base_width = base_length
 	_update_base_geometry()
 
 func _update_base_geometry() -> void:
@@ -836,6 +898,9 @@ func _update_base_geometry() -> void:
 		base_width_spin.set_value_no_signal(base_width)
 	if base_length_spin != null and not is_equal_approx(base_length_spin.value, base_length):
 		base_length_spin.set_value_no_signal(base_length)
+	if base_link_button != null:
+		base_link_button.button_pressed = base_linked
+		base_link_button.text = "Cuadrada ✓" if base_linked else "Rectángulo"
 	if floor_mesh_instance != null and floor_mesh_instance.mesh is PlaneMesh:
 		(floor_mesh_instance.mesh as PlaneMesh).size = Vector2(base_width, base_length)
 	if floor_shape != null and floor_shape.shape is BoxShape3D:
@@ -1094,7 +1159,7 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 					target.y = paint_layer_y
 			if not is_drag or paint_last_cell != target:
 				var brush_id := _choose_brush_block_id()
-				var brush_props: Dictionary = _default_properties_for_selected() if brush_id == selected_block_id else ({"type":"bottom","waterlogged":"false"} if _is_slab(brush_id) else {})
+				var brush_props: Dictionary = _default_properties_for_block(brush_id)
 				_place_block_with_mirror(target, brush_id, brush_props)
 				paint_last_cell = target
 	_update_hover_indicator(mouse_position)
@@ -1202,10 +1267,20 @@ func _target_position_from_hit(hit_pos: Vector3, normal: Vector3, is_slab: bool)
 	return Vector3i(x, y_half, z)
 
 func _default_properties_for_selected() -> Dictionary:
-	return {"type": selected_slab_half, "waterlogged": "false"} if _is_slab(selected_block_id) else {}
+	return _default_properties_for_block(selected_block_id)
+
+func _default_properties_for_block(block_id: String) -> Dictionary:
+	if _is_slab(block_id):
+		return {"type": selected_slab_half, "waterlogged": "false"}
+	if _is_stairs(block_id):
+		return {"facing": stair_facing_value, "half": stair_half_value, "shape": "straight", "waterlogged": "false"}
+	return {}
 
 func _is_slab(block_id: String) -> bool:
 	return block_id.ends_with("_slab")
+
+func _is_stairs(block_id: String) -> bool:
+	return block_id.ends_with("_stairs")
 
 func _find_block_in_cell(x: int, y_block: int, z: int) -> Variant:
 	for key in placed_blocks.keys():
@@ -1766,6 +1841,8 @@ func _refresh_selection_visuals() -> void:
 		else:
 			if outline != null:
 				outline.queue_free()
+	if selection_actions_container != null:
+		selection_actions_container.visible = not selected_blocks.is_empty()
 	_update_selection_gizmo()
 
 func _add_selection_edge(parent: Node3D, dimensions: Vector3, offset: Vector3, material: Material) -> void:
@@ -2008,18 +2085,6 @@ func _transform_properties(properties: Dictionary, operation: String) -> Diction
 			result["shape"] = {"ascending_north":"ascending_south","ascending_south":"ascending_north","south_east":"north_east","north_east":"south_east","south_west":"north_west","north_west":"south_west"}.get(shape, shape)
 	return result
 
-func _add_door(pos: Vector3i) -> void:
-	var sides := ["north", "east", "south", "west"]
-	var side_id := door_side_value
-	room_doors.append({
-		"side": sides[clampi(side_id, 0, 3)],
-		"pos": [pos.x, floori(float(pos.y) / 2.0), pos.z],
-		"width": int(door_width_spin.value) if door_width_spin != null else 3,
-		"height": int(door_height_spin.value) if door_height_spin != null else 3
-	})
-	_rebuild_door_markers()
-	_set_status("Entrada creada: %s (%d×%d)." % [sides[clampi(side_id,0,3)], int(door_width_spin.value), int(door_height_spin.value)])
-
 func _rebuild_door_markers() -> void:
 	for node in door_nodes:
 		if is_instance_valid(node):
@@ -2186,14 +2251,20 @@ func _on_search_changed(_value: String) -> void:
 func _open_brush_editor() -> void:
 	if brush_window == null:
 		_build_brush_editor()
+	var screen_size := get_viewport_rect().size
+	var mobile_brush := OS.has_feature("mobile")
+	var target := Vector2i(maxi(280, roundi(screen_size.x * (0.92 if mobile_brush else 0.72))), maxi(300, roundi(screen_size.y * (0.82 if mobile_brush else 0.78))))
+	brush_window.size = target
 	_load_brush_presets()
-	brush_window.popup_centered(Vector2i(620, 560))
+	brush_window.popup_centered(target)
 
 func _build_brush_editor() -> void:
 	brush_window = Window.new()
 	brush_window.title = "Pinceles aleatorizadores"
-	brush_window.size = Vector2i(620, 560)
-	brush_window.min_size = Vector2i(520, 420)
+	var screen_size := get_viewport_rect().size
+	var mobile_brush := OS.has_feature("mobile")
+	brush_window.size = Vector2i(maxi(280, roundi(screen_size.x * (0.92 if mobile_brush else 0.72))), maxi(300, roundi(screen_size.y * (0.82 if mobile_brush else 0.78))))
+	brush_window.min_size = Vector2i(0, 0)
 	brush_window.transient = true
 	brush_window.exclusive = true
 	add_child(brush_window)
@@ -2271,6 +2342,10 @@ func _build_brush_editor() -> void:
 	clear_button.text = "Desactivar"
 	clear_button.pressed.connect(_deactivate_brush)
 	actions.add_child(clear_button)
+	var close_button := Button.new()
+	close_button.text = "Cerrar"
+	close_button.pressed.connect(func() -> void: brush_window.hide())
+	actions.add_child(close_button)
 	brush_window.close_requested.connect(func() -> void: brush_window.hide())
 	_add_brush_row(selected_block_id, 100.0)
 
@@ -2428,6 +2503,7 @@ func _on_catalog_item_selected(index: int) -> void:
 	var entry: Dictionary = visible_catalog[index]
 	selected_block_id = str(entry.get("id","minecraft:stone"))
 	selected_block_name = str(entry.get("name",selected_block_id))
+	_refresh_block_property_controls()
 	_update_selected_block_label()
 	_set_status("Bloque seleccionado: " + selected_block_id)
 
