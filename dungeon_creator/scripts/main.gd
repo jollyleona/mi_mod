@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.6.9"
+const APP_VERSION := "0.7.0"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -118,6 +118,7 @@ func _ready() -> void:
 	_update_camera()
 	_update_selected_block_label()
 	_set_status("Listo. Arrastra para pintar; Supr elimina; Ctrl+Z / Ctrl+Y deshacen y rehacen.")
+	set_process(not OS.has_feature("mobile"))
 
 func _load_catalog() -> void:
 	if not FileAccess.file_exists(CATALOG_PATH):
@@ -255,7 +256,8 @@ func _build_interface() -> void:
 		margin.add_theme_constant_override(item, 10)
 	add_child(margin)
 
-	var layout := HBoxContainer.new()
+	var is_mobile := OS.has_feature("mobile")
+	var layout: BoxContainer = VBoxContainer.new() if is_mobile else HBoxContainer.new()
 	layout.add_theme_constant_override("separation", 10)
 	margin.add_child(layout)
 
@@ -266,8 +268,16 @@ func _build_interface() -> void:
 	layout.add_child(center)
 
 	var header := HBoxContainer.new()
-	header.custom_minimum_size = Vector2(0, 40)
-	center.add_child(header)
+	header.custom_minimum_size = Vector2(900, 40) if is_mobile else Vector2(0, 40)
+	if is_mobile:
+		var header_scroll := ScrollContainer.new()
+		header_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+		header_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		header_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header_scroll.add_child(header)
+		center.add_child(header_scroll)
+	else:
+		center.add_child(header)
 	var title := Label.new()
 	title.text = "MI MOD  /  DUNGEON CREATOR"
 	title.add_theme_font_size_override("font_size", 19)
@@ -280,6 +290,7 @@ func _build_interface() -> void:
 	version.text = "v" + APP_VERSION + "  ·  Minecraft Java " + MINECRAFT_VERSION
 	version.add_theme_color_override("font_color", Color("#aeb6c2"))
 	header.add_child(version)
+	_add_header_button(header, "Inicio", _go_home)
 	_add_header_button(header, "Nuevo", _new_room)
 	_add_header_button(header, "Abrir", _open_room_dialog)
 	_add_header_button(header, "Guardar", _save_room_dialog)
@@ -289,11 +300,13 @@ func _build_interface() -> void:
 	viewport_container = SubViewportContainer.new()
 	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	viewport_container.custom_minimum_size = Vector2(0, 350)
+	viewport_container.custom_minimum_size = Vector2(0, 220) if is_mobile else Vector2(0, 350)
 	viewport_container.stretch = true
 	viewport_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	viewport_container.gui_input.connect(_on_viewport_gui_input)
 	center.add_child(viewport_container)
+	if is_mobile:
+		_add_mobile_camera_controls(center)
 	selection_rect = Panel.new()
 	selection_rect.visible = false
 	selection_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -306,13 +319,13 @@ func _build_interface() -> void:
 	add_child(selection_rect)
 
 	world_viewport = SubViewport.new()
-	world_viewport.size = Vector2i(1280, 720)
-	world_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	world_viewport.size = Vector2i(960, 540) if is_mobile else Vector2i(1280, 720)
+	world_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	world_viewport.handle_input_locally = false
 	viewport_container.add_child(world_viewport)
 
 	var toolbar_panel := PanelContainer.new()
-	toolbar_panel.custom_minimum_size = Vector2(0, 176)
+	toolbar_panel.custom_minimum_size = Vector2(0, 142) if is_mobile else Vector2(0, 176)
 	toolbar_panel.add_theme_stylebox_override("panel", _panel_style("#222832", 10))
 	center.add_child(toolbar_panel)
 	var tool_column := VBoxContainer.new()
@@ -431,9 +444,13 @@ func _build_interface() -> void:
 	footer.add_child(status_label)
 
 	var catalog_panel := PanelContainer.new()
-	catalog_panel.custom_minimum_size = Vector2(370, 0)
+	catalog_panel.custom_minimum_size = Vector2(0, 190) if is_mobile else Vector2(370, 0)
 	catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	catalog_panel.add_theme_stylebox_override("panel", _panel_style("#20252d", 10))
+	if is_mobile:
+		catalog_panel.size_flags_vertical = Control.SIZE_SHRINK_END
+	else:
+		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	layout.add_child(catalog_panel)
 	var catalog_column := VBoxContainer.new()
 	catalog_column.add_theme_constant_override("separation", 8)
@@ -488,7 +505,7 @@ func _build_interface() -> void:
 	block_list.icon_mode = ItemList.ICON_MODE_LEFT
 	block_list.fixed_icon_size = Vector2i(34, 34)
 	block_list.max_text_lines = 2
-	block_list.custom_minimum_size = Vector2(0, 260)
+	block_list.custom_minimum_size = Vector2(0, 95) if is_mobile else Vector2(0, 260)
 	block_list.add_theme_constant_override("h_separation", 10)
 	block_list.add_theme_constant_override("v_separation", 5)
 	block_list.select_mode = ItemList.SELECT_SINGLE
@@ -507,6 +524,39 @@ func _build_interface() -> void:
 	texture_status_label.add_theme_color_override("font_color", Color("#9fc9a9"))
 	catalog_column.add_child(texture_status_label)
 	_update_texture_status()
+
+
+func _go_home() -> void:
+	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+
+func _add_mobile_camera_controls(parent: VBoxContainer) -> void:
+	var controls := HBoxContainer.new()
+	controls.alignment = BoxContainer.ALIGNMENT_CENTER
+	controls.add_theme_constant_override("separation", 8)
+	parent.add_child(controls)
+	_add_camera_button(controls, "↶", func() -> void: _mobile_camera_nudge(-0.18, 0.0))
+	_add_camera_button(controls, "↑", func() -> void: _mobile_camera_nudge(0.0, 0.10))
+	_add_camera_button(controls, "↓", func() -> void: _mobile_camera_nudge(0.0, -0.10))
+	_add_camera_button(controls, "↷", func() -> void: _mobile_camera_nudge(0.18, 0.0))
+	_add_camera_button(controls, "−", func() -> void: _mobile_camera_zoom(1.15))
+	_add_camera_button(controls, "+", func() -> void: _mobile_camera_zoom(0.87))
+
+func _add_camera_button(parent: HBoxContainer, label_text: String, callback: Callable) -> void:
+	var button := Button.new()
+	button.text = label_text
+	button.custom_minimum_size = Vector2(48, 40)
+	button.add_theme_font_size_override("font_size", 19)
+	button.pressed.connect(callback)
+	parent.add_child(button)
+
+func _mobile_camera_nudge(yaw_delta: float, pitch_delta: float) -> void:
+	camera_yaw += yaw_delta
+	camera_pitch = clampf(camera_pitch + pitch_delta, deg_to_rad(12.0), deg_to_rad(82.0))
+	_update_camera()
+
+func _mobile_camera_zoom(factor: float) -> void:
+	camera_distance = clampf(camera_distance * factor, 4.0, 70.0)
+	_update_camera()
 
 func _add_header_button(parent: HBoxContainer, text_value: String, callback: Callable) -> void:
 	var button := Button.new()
@@ -576,7 +626,7 @@ func _build_world() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52.0, -32.0, 0.0)
 	sun.light_energy = 1.25
-	sun.shadow_enabled = true
+	sun.shadow_enabled = not OS.has_feature("mobile")
 	world_root.add_child(sun)
 	camera = Camera3D.new()
 	camera.current = true

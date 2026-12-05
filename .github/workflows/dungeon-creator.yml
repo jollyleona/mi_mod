@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   build:
-    name: Validate Godot project and export Windows and Android apps
+    name: Validate Godot project, tests, and Windows/Android exports
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -78,10 +78,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/artifacts" "$GITHUB_WORKSPACE/dungeon_creator/artifacts"
-          "$GODOT_BIN" --headless --path dungeon_creator --export-release "Windows Desktop" "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.6.9.exe"
-          test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.6.8.exe"
+          "$GODOT_BIN" --headless --path dungeon_creator --export-release "Windows Desktop" "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.7.0.exe"
+          test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.7.0.exe"
           cd "$GITHUB_WORKSPACE/artifacts"
-          zip -9 MiModDungeonCreator-0.6.9-Windows.zip MiModDungeonCreator-0.6.8.exe
+          zip -9 MiModDungeonCreator-0.7.0-Windows.zip MiModDungeonCreator-0.6.8.exe
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -97,6 +103,7 @@ jobs:
           [gd_resource type="EditorSettings" format=3]
           [resource]
           export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
           export/android/debug_keystore = "$HOME/.android/debug.keystore"
           EOF
 
@@ -104,7 +111,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          "$GODOT_BIN" --headless --path dungeon_creator --export-debug "Android" "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.6.9.apk"
+          "$GODOT_BIN" --headless --path dungeon_creator --export-debug "Android" "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.7.0.apk"
           test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.6.9.apk"
 
       - name: Package source project
@@ -114,15 +121,16 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           cd dungeon_creator
-          zip -qr ../artifacts/MiModDungeonCreator-0.6.9-source.zip . -x "./.godot/*" "./artifacts/*"
+          zip -qr ../artifacts/MiModDungeonCreator-0.7.0-source.zip . -x "./.godot/*" "./artifacts/*"
 
       - name: Upload Dungeon Creator artifacts
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: mi-mod-dungeon-creator-0.6.9
+          name: mi-mod-dungeon-creator-0.7.0
           path: |
-            artifacts/MiModDungeonCreator-0.6.8-Windows.zip
-            artifacts/MiModDungeonCreator-0.6.8-source.zip
+            artifacts/MiModDungeonCreator-0.7.0-Windows.zip
+            artifacts/MiModDungeonCreator-0.7.0.apk
+            artifacts/MiModDungeonCreator-0.7.0-source.zip
           if-no-files-found: warn
           retention-days: 30

@@ -1,5 +1,15 @@
 # Mi Mod — Dungeon Creator
 
+## Versión 0.7.0 — Android y página de proyectos
+
+- Nueva pantalla principal con tarjetas para abrir Dungeon Creator y acceder al repositorio de Mi Mod.
+- Navegación de regreso a la página principal desde el editor.
+- Diseño adaptable a móviles Android en orientación horizontal, con catálogo reorganizado debajo del visor y controles táctiles de cámara.
+- Renderizado del visor a resolución reducida en dispositivos móviles y sombras desactivadas en móviles para reducir carga gráfica.
+- Límite de 60 FPS y actualización del SubViewport solo cuando está visible.
+- Exportación APK Android ARM64, además de Windows.
+
+
 ## Versión 0.6.9 (Android)
 
 - Se incorpora exportación Android en APK para dispositivos ARM64.
