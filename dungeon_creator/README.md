@@ -1,3 +1,13 @@
+## Versión 0.8.4 — controles accesibles, espejo por coordenada y bloques de Mi Mod
+
+- Se amplían los botones y los controles numéricos para facilitar la pulsación y evitar que el foco caiga accidentalmente en los campos de texto.
+- El espejo se configura seleccionando directamente una coordenada sobre el visor; desaparecen los selectores de número de lados y los campos manuales del centro.
+- Se recupera el acceso a Plantillas tanto en el encabezado como en la zona inferior del editor.
+- Se refuerzan los bordes de los paneles y se añade un control visible para redimensionar las ventanas de pinceles y plantillas; sus botones permiten también arrastrarlas.
+- El editor de pinceles elimina el texto introductorio y muestra una lista de resultados bajo la búsqueda, ordenada por coincidencia y actualizada con una breve pausa al escribir.
+- Los botones del editor de pinceles se reorganizan según el ancho de la ventana.
+- Se añade «Mena Tier I» en una categoría independiente «Mi Mod», con el identificador de bloque `mi_mod:mine_ore_marker`, sin mezclarlo con el catálogo vanilla.
+
 ## Versión 0.8.3 — controles contextuales y herramientas móviles
 
 - Se eliminan los controles de entrada, ancho y alto: las puertas se siguen marcando sobre bloques existentes y ya no dependen de una orientación o tamaño configurado.
