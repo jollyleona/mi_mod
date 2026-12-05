@@ -2318,7 +2318,7 @@ func _build_brush_editor() -> void:
 	var screen_size := get_viewport_rect().size
 	var mobile_brush := OS.has_feature("mobile")
 	brush_window.size = Vector2i(maxi(280, roundi(screen_size.x * (0.92 if mobile_brush else 0.72))), maxi(300, roundi(screen_size.y * (0.82 if mobile_brush else 0.78))))
-	brush_window.min_size = Vector2i(0, 0)
+	brush_window.min_size = Vector2i(300, 300) if mobile_brush else Vector2i(420, 360)
 	brush_window.transient = true
 	brush_window.exclusive = true
 	add_child(brush_window)
