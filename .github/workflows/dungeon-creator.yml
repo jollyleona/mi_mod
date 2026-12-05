@@ -27,9 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -L --fail --retry 3 \
-            -o "$RUNNER_TEMP/godot.zip" \
-            "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
+          curl -L --fail --retry 3 -o "$RUNNER_TEMP/godot.zip" "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip"
           echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/godot"
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
@@ -42,9 +40,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -L --fail --retry 3 \
-            -o "$RUNNER_TEMP/godot-templates.tpz" \
-            "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          curl -L --fail --retry 3 -o "$RUNNER_TEMP/godot-templates.tpz" "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
           echo "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  $RUNNER_TEMP/godot-templates.tpz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/godot-templates"
           unzip -q "$RUNNER_TEMP/godot-templates.tpz" -d "$RUNNER_TEMP/godot-templates"
@@ -53,28 +49,24 @@ jobs:
           cp -a "$RUNNER_TEMP/godot-templates/templates/." "$TEMPLATE_DIR/"
 
       - name: Import and parse Godot project
-        shell: bash
-        run: |
-          set -euo pipefail
-          "$GODOT_BIN" --headless --editor --path dungeon_creator --quit
+        run: "$GODOT_BIN" --headless --editor --path dungeon_creator --quit
 
       - name: Smoke test editor startup
-        shell: bash
-        run: |
-          set -euo pipefail
-          "$GODOT_BIN" --headless --path dungeon_creator --quit-after 5
+        run: "$GODOT_BIN" --headless --path dungeon_creator --quit-after 5
+
+      - name: Test editor data and NBT export
+        run: "$GODOT_BIN" --headless --path dungeon_creator --script res://tests/run_tests.gd
 
       - name: Export Windows application
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/artifacts" "$GITHUB_WORKSPACE/dungeon_creator/artifacts"
-          "$GODOT_BIN" --headless --path dungeon_creator \
-            --export-release "Windows Desktop" \
-            "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.2.0.exe"
-          test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.2.0.exe"
+          "$GODOT_BIN" --headless --path dungeon_creator --export-release "Windows Desktop" "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.6.0.exe"
+          test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.6.0.exe"
           cd "$GITHUB_WORKSPACE/artifacts"
-          zip -9 MiModDungeonCreator-0.2.0-Windows.zip MiModDungeonCreator-0.2.0.exe
+          zip -9 MiModDungeonCreator-0.6.0-Windows.zip MiModDungeonCreator-0.6.0.exe
+
       - name: Package source project
         if: always()
         shell: bash
@@ -82,16 +74,15 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           cd dungeon_creator
-          zip -qr ../artifacts/MiModDungeonCreator-0.2.0-source.zip . \
-            -x "./.godot/*" "./artifacts/*"
+          zip -qr ../artifacts/MiModDungeonCreator-0.6.0-source.zip . -x "./.godot/*" "./artifacts/*"
 
       - name: Upload Dungeon Creator artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mi-mod-dungeon-creator-0.2.0
+          name: mi-mod-dungeon-creator-0.6.0
           path: |
-            artifacts/MiModDungeonCreator-0.2.0-Windows.zip
-            artifacts/MiModDungeonCreator-0.2.0-source.zip
+            artifacts/MiModDungeonCreator-0.6.0-Windows.zip
+            artifacts/MiModDungeonCreator-0.6.0-source.zip
           if-no-files-found: warn
           retention-days: 30
