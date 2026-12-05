@@ -632,8 +632,6 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		if options_scroll_container != null:
 			options_scroll_container.custom_minimum_size = Vector2(0, 38)
 	
-	if block_list != null:
-		block_list.queue_sort()
 	if root_layout != null:
 		root_layout.queue_sort()
 
