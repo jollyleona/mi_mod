@@ -1,7 +1,8 @@
 extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
-const APP_VERSION := "0.6.0"
+const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
+const APP_VERSION := "0.6.1"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -9,6 +10,10 @@ const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
 var block_catalog: Array = []
 var visible_catalog: Array = []
 var icon_cache: Dictionary = {}
+var block_texture_map: Dictionary = {}
+var minecraft_asset_objects: Dictionary = {}
+var texture_image_cache: Dictionary = {}
+var minecraft_assets_root := ""
 var selected_block_id := "minecraft:stone"
 var selected_block_name := "Stone"
 var selected_slab_half := "bottom"
@@ -20,6 +25,14 @@ var selected_blocks: Dictionary = {}
 var selected_grid_pos: Variant = null
 var clipboard_blocks: Array = []
 var clipboard_valid := false
+var undo_stack: Array = []
+var redo_stack: Array = []
+var history_before: Dictionary = {}
+var history_active := false
+var mouse_painting := false
+var paint_last_cell: Variant = null
+var paint_layer_y := 0
+var door_drag_start: Dictionary = {}
 var room_doors: Array = []
 var door_nodes: Array = []
 
@@ -31,6 +44,8 @@ var block_list: ItemList
 var search_field: LineEdit
 var catalog_count_label: Label
 var selected_block_label: Label
+var target_block_label: Label
+var texture_status_label: Label
 var status_label: Label
 var toolbar_buttons: Dictionary = {}
 var mirror_mode_option: OptionButton
@@ -41,6 +56,12 @@ var door_side_option: OptionButton
 var door_width_spin: SpinBox
 var door_height_spin: SpinBox
 var slab_half_option: OptionButton
+var move_x_spin: SpinBox
+var move_y_spin: SpinBox
+var move_z_spin: SpinBox
+var repeat_x_spin: SpinBox
+var repeat_y_spin: SpinBox
+var repeat_z_spin: SpinBox
 
 var camera_target := Vector3(8.0, 0.0, 8.0)
 var camera_yaw := deg_to_rad(38.0)
@@ -52,13 +73,14 @@ var mirror_center := Vector2(8.0, 8.0)
 
 func _ready() -> void:
 	_load_catalog()
+	_load_texture_map()
 	_build_interface()
 	_build_world()
 	_refresh_catalog()
 	_set_tool("place")
 	_update_camera()
 	_update_selected_block_label()
-	_set_status("Listo. B coloca, V selecciona, X elimina. Guarda como .mroom.")
+	_set_status("Listo. Arrastra para pintar; Supr elimina; Ctrl+Z / Ctrl+Y deshacen y rehacen.")
 
 func _load_catalog() -> void:
 	if not FileAccess.file_exists(CATALOG_PATH):
@@ -69,6 +91,113 @@ func _load_catalog() -> void:
 		block_catalog = parsed.get("blocks", [])
 	else:
 		push_error("El catálogo de bloques no tiene un formato válido.")
+
+func _load_texture_map() -> void:
+	if not FileAccess.file_exists(TEXTURE_MAP_PATH):
+		push_warning("No se encontró el mapa de texturas de Minecraft.")
+		return
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(TEXTURE_MAP_PATH))
+	if parsed is Dictionary:
+		block_texture_map = parsed
+	_auto_find_minecraft_assets()
+
+func _auto_find_minecraft_assets() -> void:
+	var candidates: Array[String] = []
+	var appdata := OS.get_environment("APPDATA")
+	if not appdata.is_empty():
+		candidates.append(appdata.path_join(".minecraft").path_join("assets"))
+	var home := OS.get_environment("HOME")
+	if not home.is_empty():
+		candidates.append(home.path_join(".minecraft").path_join("assets"))
+	for candidate in candidates:
+		if DirAccess.dir_exists_absolute(candidate):
+			_set_minecraft_assets_root(candidate)
+			if not minecraft_asset_objects.is_empty():
+				return
+
+func _set_minecraft_assets_root(path: String) -> void:
+	minecraft_assets_root = path
+	minecraft_asset_objects.clear()
+	texture_image_cache.clear()
+	var index_path := path.path_join("indexes")
+	var dir := DirAccess.open(index_path)
+	if dir == null:
+		_update_texture_status()
+		return
+	var files: Array[String] = []
+	dir.list_dir_begin()
+	var file_name := dir.get_next()
+	while not file_name.is_empty():
+		if not dir.current_is_dir() and file_name.ends_with(".json"):
+			files.append(file_name)
+		file_name = dir.get_next()
+	dir.list_dir_end()
+	files.sort()
+	files.reverse()
+	for index_file in files:
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(index_path.path_join(index_file)))
+		if not (parsed is Dictionary):
+			continue
+		var objects: Variant = parsed.get("objects", {})
+		if not (objects is Dictionary):
+			continue
+		for object_path in objects.keys():
+			var key := str(object_path)
+			if key.begins_with("minecraft/textures/block/") and key.ends_with(".png"):
+				var record: Dictionary = objects[object_path]
+				minecraft_asset_objects[key] = str(record.get("hash", ""))
+		if not minecraft_asset_objects.is_empty():
+			break
+	icon_cache.clear()
+	for key in block_nodes.keys():
+		var body: StaticBody3D = block_nodes[key]
+		var mesh_node := body.get_node_or_null("MeshInstance3D") as MeshInstance3D
+		if mesh_node != null:
+			mesh_node.material_override = _material_for_block(str(placed_blocks[key].get("id", "minecraft:stone")), selected_blocks.has(key))
+	_refresh_catalog()
+	_update_texture_status()
+
+func _update_texture_status() -> void:
+	if texture_status_label == null:
+		return
+	if minecraft_asset_objects.is_empty():
+		texture_status_label.text = "Texturas no detectadas · pulsa «Texturas» para elegir assets"
+	else:
+		texture_status_label.text = "Texturas de Minecraft localizadas · %d referencias disponibles" % minecraft_asset_objects.size()
+
+func _open_texture_directory_dialog() -> void:
+	var dialog := FileDialog.new()
+	dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.title = "Selecciona la carpeta assets de Minecraft"
+	dialog.dir_selected.connect(_set_minecraft_assets_root)
+	add_child(dialog)
+	dialog.popup_centered_ratio(0.8)
+
+func _block_texture_path(block_id: String) -> String:
+	var texture_name := str(block_texture_map.get(block_id, ""))
+	if texture_name.is_empty() or minecraft_assets_root.is_empty():
+		return ""
+	var asset_key := "minecraft/textures/block/" + texture_name + ".png"
+	var hash := str(minecraft_asset_objects.get(asset_key, ""))
+	if hash.is_empty():
+		return ""
+	return minecraft_assets_root.path_join("objects").path_join(hash.substr(0, 2)).path_join(hash)
+
+func _load_block_texture(block_id: String) -> Texture2D:
+	var texture_name := str(block_texture_map.get(block_id, ""))
+	if texture_name.is_empty():
+		return null
+	if texture_image_cache.has(texture_name):
+		return texture_image_cache[texture_name] as Texture2D
+	var path := _block_texture_path(block_id)
+	var texture: Texture2D = null
+	if not path.is_empty() and FileAccess.file_exists(path):
+		var image := Image.new()
+		if image.load(path) == OK and not image.is_empty():
+			texture = ImageTexture.create_from_image(image)
+	texture_image_cache[texture_name] = texture
+	return texture
 
 func _build_interface() -> void:
 	var bg := ColorRect.new()
@@ -87,12 +216,7 @@ func _build_interface() -> void:
 	layout.add_theme_constant_override("separation", 10)
 	margin.add_child(layout)
 
-	# Intentionally blank left area, as requested.
-	var blank := Control.new()
-	blank.custom_minimum_size = Vector2(18, 0)
-	layout.add_child(blank)
-
-	var center := VBoxContainer.new()
+remove blank panel	var center := VBoxContainer.new()
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.add_theme_constant_override("separation", 7)
@@ -117,6 +241,7 @@ func _build_interface() -> void:
 	_add_header_button(header, "Abrir", _open_room_dialog)
 	_add_header_button(header, "Guardar", _save_room_dialog)
 	_add_header_button(header, "Exportar NBT", _export_nbt_dialog)
+	_add_header_button(header, "Texturas", _open_texture_directory_dialog)
 
 	viewport_container = SubViewportContainer.new()
 	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -134,7 +259,7 @@ func _build_interface() -> void:
 	viewport_container.add_child(world_viewport)
 
 	var toolbar_panel := PanelContainer.new()
-	toolbar_panel.custom_minimum_size = Vector2(0, 125)
+	toolbar_panel.custom_minimum_size = Vector2(0, 176)
 	toolbar_panel.add_theme_stylebox_override("panel", _panel_style("#222832", 10))
 	center.add_child(toolbar_panel)
 	var tool_column := VBoxContainer.new()
@@ -154,16 +279,18 @@ func _build_interface() -> void:
 	_add_tool_button(toolbar, "Eliminar [X]", "erase")
 	_add_tool_button(toolbar, "Sustituir [T]", "replace")
 	_add_tool_button(toolbar, "Puerta [G]", "door")
-	_add_action_button(toolbar, "Copiar [Ctrl+C]", _copy_selection)
-	_add_action_button(toolbar, "Pegar [Ctrl+V]", _paste_selection_default)
-	_add_action_button(toolbar, "Clonar [Ctrl+D]", _clone_selection)
-	_add_action_button(toolbar, "Girar [R]", _rotate_selection)
+remove clipboard toolbar	_add_action_button(toolbar, "Girar [R]", _rotate_selection)
 	_add_action_button(toolbar, "Reflejar X [H]", _reflect_selection_x)
 	_add_action_button(toolbar, "Reflejar Z [J]", _reflect_selection_z)
 
+	var options_scroll := ScrollContainer.new()
+	options_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	options_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	options_scroll.custom_minimum_size = Vector2(0, 38)
+	tool_column.add_child(options_scroll)
 	var options := HBoxContainer.new()
 	options.add_theme_constant_override("separation", 7)
-	tool_column.add_child(options)
+	options_scroll.add_child(options)
 	_add_small_label(options, "Espejo")
 	mirror_mode_option = OptionButton.new()
 	mirror_mode_option.add_item("Desactivado", 0)
@@ -205,13 +332,55 @@ func _build_interface() -> void:
 	slab_half_option.item_selected.connect(_on_slab_half_changed)
 	options.add_child(slab_half_option)
 
+	var transform_scroll := ScrollContainer.new()
+	transform_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	transform_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	transform_scroll.custom_minimum_size = Vector2(0, 38)
+	tool_column.add_child(transform_scroll)
+	var transform_row := HBoxContainer.new()
+	transform_row.add_theme_constant_override("separation", 7)
+	transform_scroll.add_child(transform_row)
+	_add_small_label(transform_row, "Mover ΔX")
+	move_x_spin = _make_spinbox(-256, 256, 0, 1)
+	transform_row.add_child(move_x_spin)
+	_add_small_label(transform_row, "ΔY")
+	move_y_spin = _make_spinbox(-128, 128, 0, 0.5)
+	transform_row.add_child(move_y_spin)
+	_add_small_label(transform_row, "ΔZ")
+	move_z_spin = _make_spinbox(-256, 256, 0, 1)
+	transform_row.add_child(move_z_spin)
+	var move_button := Button.new()
+	move_button.text = "Mover selección"
+	move_button.pressed.connect(_move_selection)
+	transform_row.add_child(move_button)
+	_add_small_label(transform_row, "Repetir X")
+	repeat_x_spin = _make_spinbox(1, 16, 1, 1)
+	transform_row.add_child(repeat_x_spin)
+	_add_small_label(transform_row, "Y")
+	repeat_y_spin = _make_spinbox(1, 16, 1, 1)
+	transform_row.add_child(repeat_y_spin)
+	_add_small_label(transform_row, "Z")
+	repeat_z_spin = _make_spinbox(1, 16, 1, 1)
+	transform_row.add_child(repeat_z_spin)
+	var repeat_button := Button.new()
+	repeat_button.text = "Repetir patrón"
+	repeat_button.pressed.connect(_repeat_selection)
+	transform_row.add_child(repeat_button)
+
 	var footer := HBoxContainer.new()
 	tool_column.add_child(footer)
 	selected_block_label = Label.new()
 	selected_block_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	selected_block_label.add_theme_color_override("font_color", Color("#e8edf4"))
 	selected_block_label.clip_text = true
+	selected_block_label.text = "Bloque activo: " + selected_block_id
 	footer.add_child(selected_block_label)
+	target_block_label = Label.new()
+	target_block_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	target_block_label.clip_text = true
+	target_block_label.add_theme_color_override("font_color", Color("#b8c5d6"))
+	target_block_label.text = "Cursor: —"
+	footer.add_child(target_block_label)
 	status_label = Label.new()
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -257,11 +426,17 @@ func _build_interface() -> void:
 	block_list.item_selected.connect(_on_catalog_item_selected)
 	catalog_column.add_child(block_list)
 	var hint := Label.new()
-	hint.text = "Iconos provisionales. Identificadores y estados vanilla."
+	hint.text = "Texturas originales desde los assets locales de Minecraft; sin texturas disponibles se usan muestras de color."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 10)
 	hint.add_theme_color_override("font_color", Color("#8793a2"))
 	catalog_column.add_child(hint)
+	texture_status_label = Label.new()
+	texture_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	texture_status_label.add_theme_font_size_override("font_size", 10)
+	texture_status_label.add_theme_color_override("font_color", Color("#9fc9a9"))
+	catalog_column.add_child(texture_status_label)
+	_update_texture_status()
 
 func _add_header_button(parent: HBoxContainer, text_value: String, callback: Callable) -> void:
 	var button := Button.new()
@@ -400,8 +575,29 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			camera_distance = clampf(camera_distance * 1.13, 4.0, 70.0)
 			_update_camera()
 			viewport_container.accept_event()
-		elif mouse_event.pressed and mouse_event.button_index == MOUSE_BUTTON_LEFT:
-			_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed)
+		elif mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
+			if current_tool in ["place", "erase", "replace", "door"]:
+				_begin_history_action()
+			if current_tool == "door":
+				_start_door_drag(mouse_event.position)
+		else:
+				if current_tool == "place" or current_tool == "erase" or current_tool == "replace":
+					mouse_painting = true
+					paint_last_cell = null
+					_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
+				else:
+					_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
+			viewport_container.accept_event()
+		elif mouse_event.button_index == MOUSE_BUTTON_LEFT and not mouse_event.pressed:
+			if current_tool == "door" and not door_drag_start.is_empty():
+				var end_hit := _raycast_world(mouse_event.position)
+				if not end_hit.is_empty():
+					_create_dragged_door(door_drag_start, end_hit)
+				door_drag_start.clear()
+			if mouse_painting:
+				mouse_painting = false
+				paint_last_cell = null
+			_commit_history_action()
 			viewport_container.accept_event()
 	elif event is InputEventMouseMotion:
 		var motion := event as InputEventMouseMotion
@@ -414,8 +610,17 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			camera_target += (-camera.global_transform.basis.x * motion.relative.x + camera.global_transform.basis.y * motion.relative.y) * camera_distance * 0.0015
 			_update_camera()
 			viewport_container.accept_event()
+		elif mouse_painting and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			_handle_world_click(motion.position, false, false, true)
+			viewport_container.accept_event()
+		else:
+			_update_hover_indicator(motion.position)
+			if current_tool == "door" and not door_drag_start.is_empty():
+				_update_door_drag_status(motion.position)
 
-func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, shift_pressed: bool = false) -> void:
+func _raycast_world(mouse_position: Vector2) -> Dictionary:
+	if viewport_container == null or world_viewport == null or camera == null:
+		return {}
 	var size := viewport_container.size
 	var scaled := Vector2(mouse_position.x * float(world_viewport.size.x) / maxf(size.x, 1.0), mouse_position.y * float(world_viewport.size.y) / maxf(size.y, 1.0))
 	var origin := camera.project_ray_origin(scaled)
@@ -423,6 +628,30 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 	var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 250.0)
 	var hit := camera.get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
+		return {}
+	var collider: Object = hit.get("collider")
+	if collider is StaticBody3D and (collider as StaticBody3D).has_meta("grid_pos"):
+		hit["grid_pos"] = (collider as StaticBody3D).get_meta("grid_pos")
+	return hit
+
+func _update_hover_indicator(mouse_position: Vector2) -> void:
+	if target_block_label == null:
+		return
+	var hit := _raycast_world(mouse_position)
+	if hit.is_empty():
+		target_block_label.text = "Cursor: —"
+		return
+	var collider: Object = hit.get("collider")
+	if collider is StaticBody3D and (collider as StaticBody3D).has_meta("block_id"):
+		var block_id := str((collider as StaticBody3D).get_meta("block_id"))
+		target_block_label.text = "Bajo cursor: " + block_id
+	else:
+		target_block_label.text = "Bajo cursor: suelo"
+
+func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, shift_pressed: bool = false, is_drag: bool = false) -> void:
+	var hit := _raycast_world(mouse_position)
+	if hit.is_empty():
+		_update_hover_indicator(mouse_position)
 		return
 	var collider: Object = hit.get("collider")
 	var is_block := collider is StaticBody3D and (collider as StaticBody3D).has_meta("grid_pos")
@@ -430,11 +659,12 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 	var hit_normal: Vector3 = hit.get("normal", Vector3.UP)
 	var existing := Vector3i.ZERO
 	if is_block:
-		existing = (collider as StaticBody3D).get_meta("grid_pos")
+		existing = hit["grid_pos"]
 	match current_tool:
 		"erase":
-			if is_block:
+			if is_block and (not is_drag or paint_last_cell != existing):
 				_remove_block(existing)
+				paint_last_cell = existing
 				_set_status("Bloque eliminado.")
 		"select":
 			if is_block:
@@ -445,13 +675,104 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 				_refresh_selection_visuals()
 				_set_status("Selección quitada.")
 		"replace":
-			if is_block:
+			if is_block and (not is_drag or paint_last_cell != existing):
 				_replace_block(existing, selected_block_id)
-		"door":
-			_add_door(Vector3i(floori(hit_pos.x), floori(hit_pos.y), floori(hit_pos.z)))
+				paint_last_cell = existing
 		"place":
 			var target := _target_position_from_hit(hit_pos, hit_normal, _is_slab(selected_block_id))
-			_place_block_with_mirror(target, selected_block_id, _default_properties_for_selected())
+			if mouse_painting:
+				if not is_drag:
+					paint_layer_y = target.y
+				else:
+					target.y = paint_layer_y
+			if not is_drag or paint_last_cell != target:
+				_place_block_with_mirror(target, selected_block_id, _default_properties_for_selected())
+				paint_last_cell = target
+	_update_hover_indicator(mouse_position)
+
+func _start_door_drag(mouse_position: Vector2) -> void:
+	var hit := _raycast_world(mouse_position)
+	if hit.is_empty():
+		_set_status("Empieza a arrastrar la puerta sobre una pared o superficie.")
+		return
+	var hit_pos: Vector3 = hit.get("position", Vector3.ZERO)
+	var pos := Vector3i(floori(hit_pos.x), maxi(0, floori(hit_pos.y)), floori(hit_pos.z))
+	if hit.has("grid_pos"):
+		var grid_pos: Vector3i = hit["grid_pos"]
+		pos = Vector3i(grid_pos.x, floori(float(grid_pos.y) / 2.0), grid_pos.z)
+	door_drag_start = {"pos": pos, "normal": hit.get("normal", Vector3.UP)}
+	_set_status("Puerta: arrastra hasta la esquina opuesta del hueco.")
+
+func _update_door_drag_status(mouse_position: Vector2) -> void:
+	var hit := _raycast_world(mouse_position)
+	if hit.is_empty():
+		return
+	var start_pos: Vector3i = door_drag_start.get("pos", Vector3i.ZERO)
+	var end_pos: Vector3i = hit.get("grid_pos", Vector3i(floori(hit.position.x), floori(hit.position.y), floori(hit.position.z)))
+	var width := absi(end_pos.x - start_pos.x) + 1
+	var height := absi(floori(float(end_pos.y) / 2.0) - start_pos.y) + 1
+	_set_status("Tamaño del hueco: %d × %d · suelta para crear marco y aire." % [width, height])
+
+func _create_dragged_door(start_data: Dictionary, end_hit: Dictionary) -> void:
+	var start_pos: Vector3i = start_data.get("pos", Vector3i.ZERO)
+	var end_pos: Vector3i = end_hit.get("grid_pos", Vector3i(floori(end_hit.position.x), floori(end_hit.position.y), floori(end_hit.position.z)))
+	end_pos.y = floori(float(end_pos.y) / 2.0)
+	var normal: Vector3 = start_data.get("normal", Vector3.UP)
+	var side_id := door_side_option.get_selected_id() if door_side_option != null else 0
+	var along_x := true
+	var side := "north"
+	var plane := start_pos.z
+	if absf(normal.z) >= absf(normal.x) and absf(normal.z) > 0.1:
+		along_x = true
+		plane = start_pos.z
+		side = "north" if normal.z < 0.0 else "south"
+	elif absf(normal.x) > 0.1:
+		along_x = false
+		plane = start_pos.x
+		side = "west" if normal.x < 0.0 else "east"
+	else:
+		side = ["north", "east", "south", "west"][clampi(side_id, 0, 3)]
+		along_x = side in ["north", "south"]
+		plane = start_pos.z if along_x else start_pos.x
+	var start_axis := start_pos.x if along_x else start_pos.z
+	var end_axis := end_pos.x if along_x else end_pos.z
+	var min_axis := mini(start_axis, end_axis)
+	var width := absi(end_axis - start_axis) + 1
+	var min_y := mini(start_pos.y, end_pos.y)
+	var height := absi(end_pos.y - start_pos.y) + 1
+	if width == 1:
+		width = int(door_width_spin.value) if door_width_spin != null else 3
+	if height == 1:
+		height = int(door_height_spin.value) if door_height_spin != null else 3
+	height = maxi(height, 2)
+	var frame_id := selected_block_id if selected_block_id not in AIR_IDS else "minecraft:stone"
+	var props := _default_properties_for_selected() if frame_id == selected_block_id else {}
+	for y in range(min_y, min_y + height):
+		var left_pos := Vector3i(min_axis - 1, y * 2, plane) if along_x else Vector3i(plane, y * 2, min_axis - 1)
+		var right_axis := min_axis + width
+		var right_pos := Vector3i(right_axis, y * 2, plane) if along_x else Vector3i(plane, y * 2, right_axis)
+		_set_block_overwriting(left_pos, frame_id, props)
+		_set_block_overwriting(right_pos, frame_id, props)
+	for axis_pos in range(min_axis - 1, min_axis + width + 1):
+		var top_pos := Vector3i(axis_pos, (min_y + height) * 2, plane) if along_x else Vector3i(plane, (min_y + height) * 2, axis_pos)
+		var bottom_pos := Vector3i(axis_pos, (min_y - 1) * 2, plane) if along_x else Vector3i(plane, (min_y - 1) * 2, axis_pos)
+		if min_y > 0:
+			_set_block_overwriting(bottom_pos, frame_id, props)
+		_set_block_overwriting(top_pos, frame_id, props)
+	for axis_pos in range(min_axis, min_axis + width):
+		for y in range(min_y, min_y + height):
+			var opening_pos := Vector3i(axis_pos, y * 2, plane) if along_x else Vector3i(plane, y * 2, axis_pos)
+			_set_block_overwriting(opening_pos, "minecraft:air", {})
+	var door_pos := [min_axis, min_y, plane] if along_x else [plane, min_y, min_axis]
+	room_doors.append({"side": side, "pos": door_pos, "width": width, "height": height})
+	_rebuild_door_markers()
+	_set_status("Puerta %s creada: hueco %d × %d con marco y bloques de aire." % [side, width, height])
+
+func _set_block_overwriting(pos: Vector3i, block_id: String, properties: Dictionary) -> void:
+	var occupied: Variant = _find_block_in_cell(pos.x, floori(float(pos.y) / 2.0), pos.z)
+	if occupied != null:
+		_remove_block(occupied)
+	_place_block(pos, block_id, properties)
 
 func _target_position_from_hit(hit_pos: Vector3, normal: Vector3, is_slab: bool) -> Vector3i:
 	var x := floori(hit_pos.x)
@@ -483,7 +804,7 @@ func _find_block_in_cell(x: int, y_block: int, z: int) -> Variant:
 	return null
 
 func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}) -> bool:
-	if pos.y < 0 or block_id in AIR_IDS:
+	if pos.y < 0:
 		return false
 	var y_block := floori(float(pos.y) / 2.0)
 	var normalized := pos
@@ -512,6 +833,10 @@ func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}) 
 	return _add_block_visual(normalized, block_id, props)
 
 func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary) -> bool:
+	placed_blocks[pos] = {"id": block_id, "properties": properties.duplicate(true)}
+	if block_id in AIR_IDS:
+		_refresh_selection_visuals()
+		return true
 	var is_slab := _is_slab(block_id)
 	var double_slab := is_slab and str(properties.get("type", "bottom")) == "double"
 	var height := 1.0 if not is_slab or double_slab else 0.5
@@ -529,25 +854,23 @@ func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary) 
 	var cube := BoxMesh.new()
 	cube.size = Vector3(1.0, height, 1.0)
 	mesh_node.mesh = cube
-	var material := StandardMaterial3D.new()
-	material.albedo_color = _color_for_block(block_id)
-	material.roughness = 0.92
+	var material := _material_for_block(block_id, false)
 	mesh_node.material_override = material
 	body.add_child(mesh_node)
 	world_root.add_child(body)
-	placed_blocks[pos] = {"id": block_id, "properties": properties.duplicate(true)}
 	block_nodes[pos] = body
 	_refresh_selection_visuals()
 	return true
 
 func _remove_block(pos: Vector3i) -> void:
-	if not block_nodes.has(pos):
+	if not placed_blocks.has(pos):
 		return
-	var node: Node3D = block_nodes[pos]
-	block_nodes.erase(pos)
+	if block_nodes.has(pos):
+		var node: Node3D = block_nodes[pos]
+		block_nodes.erase(pos)
+		node.queue_free()
 	placed_blocks.erase(pos)
 	selected_blocks.erase(pos)
-	node.queue_free()
 	if selected_grid_pos == pos:
 		selected_grid_pos = null
 	_refresh_selection_visuals()
@@ -635,6 +958,21 @@ func _select_block(pos: Vector3i, ctrl_pressed: bool, shift_pressed: bool) -> vo
 	_refresh_selection_visuals()
 	_set_status("Seleccionados %d bloque(s)." % selected_blocks.size())
 
+func _material_for_block(block_id: String, is_selected: bool) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	var texture := _load_block_texture(block_id)
+	if texture != null:
+		material.albedo_texture = texture
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	else:
+		material.albedo_color = _color_for_block(block_id)
+	material.roughness = 0.92
+	if is_selected:
+		material.emission_enabled = true
+		material.emission = Color("#ffd65a")
+		material.emission_energy_multiplier = 0.35
+	return material
+
 func _refresh_selection_visuals() -> void:
 	for key in block_nodes.keys():
 		var body: StaticBody3D = block_nodes[key]
@@ -642,14 +980,7 @@ func _refresh_selection_visuals() -> void:
 		if mesh_node == null:
 			continue
 		var record: Dictionary = placed_blocks.get(key, {})
-		var material := StandardMaterial3D.new()
-		material.albedo_color = _color_for_block(str(record.get("id", "minecraft:stone")))
-		material.roughness = 0.92
-		if selected_blocks.has(key):
-			material.emission_enabled = true
-			material.emission = Color("#ffd65a")
-			material.emission_energy_multiplier = 0.35
-		mesh_node.material_override = material
+		mesh_node.material_override = _material_for_block(str(record.get("id", "minecraft:stone")), selected_blocks.has(key))
 
 func _copy_selection() -> void:
 	if selected_blocks.is_empty():
@@ -688,6 +1019,7 @@ func _paste_selection(offset: Vector3i) -> void:
 			anchor.x = mini(anchor.x, p.x)
 			anchor.y = mini(anchor.y, p.y)
 			anchor.z = mini(anchor.z, p.z)
+	_begin_history_action()
 	var count := 0
 	var new_selection: Dictionary = {}
 	for item in clipboard_blocks:
@@ -700,6 +1032,7 @@ func _paste_selection(offset: Vector3i) -> void:
 		selected_blocks = new_selection
 		selected_grid_pos = null
 		_refresh_selection_visuals()
+	_commit_history_action()
 	_set_status("Pegados %d bloque(s)." % count)
 
 func _clone_selection() -> void:
@@ -718,6 +1051,78 @@ func _reflect_selection_x() -> void:
 func _reflect_selection_z() -> void:
 	_transform_selection("mirror_z")
 
+func _move_selection() -> void:
+	if selected_blocks.is_empty():
+		_set_status("Selecciona bloques para moverlos.")
+		return
+	var offset := Vector3i(roundi(move_x_spin.value), roundi(move_y_spin.value * 2.0), roundi(move_z_spin.value))
+	if offset == Vector3i.ZERO:
+		_set_status("Indica un desplazamiento distinto de cero.")
+		return
+	_begin_history_action()
+	var entries: Array = []
+	for key in selected_blocks.keys():
+		entries.append({"pos": key, "record": placed_blocks[key].duplicate(true)})
+	for entry in entries:
+		_remove_block(entry["pos"])
+	var moved: Dictionary = {}
+	for entry in entries:
+		var target: Vector3i = entry["pos"] + offset
+		var record: Dictionary = entry["record"]
+		if _place_block(target, str(record["id"]), record.get("properties", {})):
+			moved[target] = true
+	selected_blocks = moved
+	selected_grid_pos = null
+	_refresh_selection_visuals()
+	_commit_history_action()
+	_set_status("Selección desplazada %s." % _position_text(offset))
+
+func _repeat_selection() -> void:
+	if selected_blocks.is_empty():
+		_set_status("Selecciona bloques para repetir el patrón.")
+		return
+	var repeat_x := maxi(1, roundi(repeat_x_spin.value))
+	var repeat_y := maxi(1, roundi(repeat_y_spin.value))
+	var repeat_z := maxi(1, roundi(repeat_z_spin.value))
+	if repeat_x == 1 and repeat_y == 1 and repeat_z == 1:
+		_set_status("Aumenta al menos un eje para repetir el patrón.")
+		return
+	var min_x := 2147483647
+	var min_y := 2147483647
+	var min_z := 2147483647
+	var max_x := -2147483647
+	var max_y := -2147483647
+	var max_z := -2147483647
+	var entries: Array = []
+	for key in selected_blocks.keys():
+		var pos: Vector3i = key
+		min_x = mini(min_x, pos.x); max_x = maxi(max_x, pos.x)
+		min_y = mini(min_y, pos.y); max_y = maxi(max_y, pos.y)
+		min_z = mini(min_z, pos.z); max_z = maxi(max_z, pos.z)
+		entries.append({"pos": pos, "record": placed_blocks[pos].duplicate(true)})
+	var step_x := max_x - min_x + 1
+	var step_y := max_y - min_y + 2
+	var step_z := max_z - min_z + 1
+	_begin_history_action()
+	var new_selection: Dictionary = {}
+	for ix in range(repeat_x):
+		for iy in range(repeat_y):
+			for iz in range(repeat_z):
+				for entry in entries:
+					var old_pos: Vector3i = entry["pos"]
+					var target := old_pos + Vector3i(ix * step_x, iy * step_y, iz * step_z)
+					var record: Dictionary = entry["record"]
+					if placed_blocks.has(target):
+						new_selection[target] = true
+						continue
+					if _place_block(target, str(record["id"]), record.get("properties", {})):
+						new_selection[target] = true
+	selected_blocks = new_selection
+	selected_grid_pos = null
+	_refresh_selection_visuals()
+	_commit_history_action()
+	_set_status("Patrón repetido: %d × %d × %d." % [repeat_x, repeat_y, repeat_z])
+
 func _transform_selection(operation: String) -> void:
 	if selected_blocks.is_empty():
 		_set_status("Selecciona bloques antes de transformar.")
@@ -733,6 +1138,7 @@ func _transform_selection(operation: String) -> void:
 		max_x = maxi(max_x, p.x)
 		min_z = mini(min_z, p.z)
 		max_z = maxi(max_z, p.z)
+	_begin_history_action()
 	var entries: Array = []
 	for key in keys:
 		entries.append({"pos":key,"record":placed_blocks[key].duplicate(true)})
@@ -756,6 +1162,7 @@ func _transform_selection(operation: String) -> void:
 	selected_blocks = new_selection
 	selected_grid_pos = null
 	_refresh_selection_visuals()
+	_commit_history_action()
 	_set_status("Transformación aplicada a %d bloque(s)." % selected_blocks.size())
 
 func _transform_properties(properties: Dictionary, operation: String) -> Dictionary:
@@ -877,6 +1284,13 @@ func _block_tooltip(entry: Dictionary) -> String:
 func _icon_for_block(id: String) -> Texture2D:
 	if icon_cache.has(id):
 		return icon_cache[id]
+	var source_texture := _load_block_texture(id)
+	if source_texture != null:
+		var textured_image := source_texture.get_image()
+		textured_image.resize(26, 26, Image.INTERPOLATE_NEAREST)
+		var textured_icon := ImageTexture.create_from_image(textured_image)
+		icon_cache[id] = textured_icon
+		return textured_icon
 	var image := Image.create(26,26,false,Image.FORMAT_RGBA8)
 	var base := _color_for_block(id)
 	for y in range(26):
@@ -926,7 +1340,7 @@ func _on_catalog_item_selected(index: int) -> void:
 
 func _update_selected_block_label() -> void:
 	if selected_block_label != null:
-		selected_block_label.text = selected_block_name + "  ·  " + selected_block_id
+		selected_block_label.text = "Bloque activo: " + selected_block_name + "  ·  " + selected_block_id
 
 func _set_tool(name: String) -> void:
 	current_tool = name
@@ -939,8 +1353,87 @@ func _set_status(message: String) -> void:
 		status_label.text = message
 		status_label.tooltip_text = message
 
+func _snapshot_room_state() -> Dictionary:
+	var blocks_copy: Dictionary = {}
+	for key in placed_blocks.keys():
+		blocks_copy[key] = placed_blocks[key].duplicate(true)
+	return {"blocks": blocks_copy, "doors": room_doors.duplicate(true)}
+
+func _begin_history_action() -> void:
+	if history_active:
+		return
+	history_before = _snapshot_room_state()
+	history_active = true
+
+func _commit_history_action() -> void:
+	if not history_active:
+		return
+	var after := _snapshot_room_state()
+	var changed := history_before.get("blocks", {}) != after.get("blocks", {}) or history_before.get("doors", []) != after.get("doors", [])
+	if changed:
+		undo_stack.append(history_before)
+		if undo_stack.size() > 100:
+			undo_stack.pop_front()
+		redo_stack.clear()
+	history_before.clear()
+	history_active = false
+
+func _restore_room_state(snapshot: Dictionary) -> void:
+	for node in block_nodes.values():
+		if is_instance_valid(node):
+			(node as Node3D).queue_free()
+	block_nodes.clear()
+	placed_blocks.clear()
+	selected_blocks.clear()
+	selected_grid_pos = null
+	var restored_blocks: Dictionary = snapshot.get("blocks", {}).duplicate(true)
+	for key in restored_blocks.keys():
+		placed_blocks[key] = restored_blocks[key].duplicate(true)
+	for key in placed_blocks.keys():
+		var record: Dictionary = placed_blocks[key]
+		if str(record.get("id", "minecraft:air")) not in AIR_IDS:
+			_add_block_visual(key, str(record.get("id", "minecraft:stone")), record.get("properties", {}))
+	room_doors = snapshot.get("doors", []).duplicate(true)
+	_rebuild_door_markers()
+	_refresh_selection_visuals()
+
+func _undo() -> void:
+	if undo_stack.is_empty():
+		_set_status("No hay acciones que deshacer.")
+		return
+	if history_active:
+		_commit_history_action()
+	redo_stack.append(_snapshot_room_state())
+	var snapshot: Dictionary = undo_stack.pop_back()
+	_restore_room_state(snapshot)
+	_set_status("Acción deshecha. Ctrl+Y para rehacer.")
+
+func _redo() -> void:
+	if redo_stack.is_empty():
+		_set_status("No hay acciones que rehacer.")
+		return
+	undo_stack.append(_snapshot_room_state())
+	var snapshot: Dictionary = redo_stack.pop_back()
+	_restore_room_state(snapshot)
+	_set_status("Acción rehecha. Ctrl+Z para deshacer.")
+
+func _delete_block_under_mouse() -> void:
+	if viewport_container == null:
+		return
+	var hit := _raycast_world(viewport_container.get_local_mouse_position())
+	if hit.is_empty() or not hit.has("grid_pos"):
+		_set_status("No hay ningún bloque bajo el cursor.")
+		return
+	var pos: Vector3i = hit["grid_pos"]
+	_begin_history_action()
+	_remove_block(pos)
+	_commit_history_action()
+	_set_status("Bloque eliminado al instante: " + str(hit.get("collider").get_meta("block_id", "")))
+
 func _new_room() -> void:
+	_begin_history_action()
 	_clear_room()
+	_commit_history_action()
 	_set_status("Habitación nueva.")
 
 func _clear_room() -> void:
@@ -1051,6 +1544,7 @@ func _load_room_from_path(path: String) -> void:
 		return
 	var origin_data: Array=parsed.get("origin",[0,0,0])
 	var origin:=Vector3i(int(origin_data[0]),int(origin_data[1]),int(origin_data[2]))
+	_begin_history_action()
 	_clear_room()
 	for entry in parsed.get("blocks",[]):
 		var rel: Array=entry.get("pos",[0,0,0])
@@ -1061,6 +1555,7 @@ func _load_room_from_path(path: String) -> void:
 		var p: Array=door.get("pos",[0,0,0])
 		room_doors.append({"side":door.get("side","north"),"pos":[origin.x+int(p[0]),origin.y+int(p[1]),origin.z+int(p[2])],"width":int(door.get("width",3)),"height":int(door.get("height",3))})
 	_rebuild_door_markers()
+	_commit_history_action()
 	_set_status("Habitación cargada: %d bloques, %d entradas." % [placed_blocks.size(),room_doors.size()])
 
 func _export_nbt_to_path(path: String) -> void:
@@ -1178,14 +1673,19 @@ func _position_text(pos: Vector3i) -> String:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey): return
-	var key:=event as InputEventKey
+	var key := event as InputEventKey
 	if not key.pressed or key.echo: return
 	if get_viewport().gui_get_focus_owner() is LineEdit: return
+	if key.keycode == KEY_DELETE or key.keycode == KEY_BACKSPACE:
+		_delete_block_under_mouse()
+		return
 	if key.ctrl_pressed:
 		match key.keycode:
 			KEY_C: _copy_selection()
 			KEY_V: _paste_selection_default()
 			KEY_D: _clone_selection()
+			KEY_Z: _undo()
+			KEY_Y: _redo()
 		return
 	match key.keycode:
 		KEY_V: _set_tool("select")
@@ -1198,6 +1698,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_J: _reflect_selection_z()
 		KEY_ESCAPE:
 			selected_blocks.clear()
-			selected_grid_pos=null
+			selected_grid_pos = null
 			_refresh_selection_visuals()
 			_set_tool("select")
