@@ -1,3 +1,10 @@
+## Versión 0.8.2 — interfaz limpia y opciones directas
+
+- Se eliminan del encabezado el nombre de la aplicación, la versión y los textos de Minecraft Java; permanecen las acciones necesarias.
+- Se elimina la etiqueta secundaria de versión de Minecraft de la biblioteca de bloques.
+- Las opciones básicas de espejo, eje, orientación de entrada y losa pasan a botones de selección directa, sin desplegables.
+- Se mantienen los ajustes avanzados de espejo y las dimensiones configurables.
+
 ## Versión 0.8.1 — diseños móviles vertical y horizontal
 
 - Se separan las distribuciones móviles: en vertical, visor y biblioteca apilados; en horizontal, visor principal y biblioteca lateral con ancho calculado según el teléfono.
