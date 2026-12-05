@@ -68,14 +68,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p artifacts
+          mkdir -p "$GITHUB_WORKSPACE/artifacts" "$GITHUB_WORKSPACE/dungeon_creator/artifacts"
           "$GODOT_BIN" --headless --path dungeon_creator \
             --export-release "Windows Desktop" \
-            artifacts/MiModDungeonCreator-0.2.0.exe
-          test -s ../artifacts/MiModDungeonCreator-0.2.0.exe
-          cd artifacts
+            "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.2.0.exe"
+          test -s "$GITHUB_WORKSPACE/artifacts/MiModDungeonCreator-0.2.0.exe"
+          cd "$GITHUB_WORKSPACE/artifacts"
           zip -9 MiModDungeonCreator-0.2.0-Windows.zip MiModDungeonCreator-0.2.0.exe
-
       - name: Package source project
         if: always()
         shell: bash
