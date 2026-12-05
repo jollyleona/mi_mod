@@ -1750,9 +1750,10 @@ func _rebuild_door_markers() -> void:
 			# including empty cells between its marked blocks.
 			var overlay := MeshInstance3D.new()
 			var overlay_mesh := BoxMesh.new()
-			overlay_mesh.size = Vector3(float(max_x-min_x+1)+0.025, float(max_y-min_y+1)*0.5+0.025, float(max_z-min_z+1)+0.025)
+			var overlay_height := maxf(1.0, float(max_y-min_y)*0.5+1.0)
+			overlay_mesh.size = Vector3(float(max_x-min_x+1)+0.025, overlay_height+0.025, float(max_z-min_z+1)+0.025)
 			overlay.mesh = overlay_mesh
-			overlay.position = Vector3((float(min_x+max_x)+1.0)*0.5, (float(min_y+max_y)+1.0)*0.25, (float(min_z+max_z)+1.0)*0.5)
+			overlay.position = Vector3((float(min_x+max_x)+1.0)*0.5, float(min_y)*0.5+overlay_height*0.5, (float(min_z+max_z)+1.0)*0.5)
 			overlay.material_override = _door_overlay_material()
 			marker.add_child(overlay)
 			door_nodes.append(marker)

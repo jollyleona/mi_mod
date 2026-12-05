@@ -149,6 +149,13 @@ func _run_tests() -> void:
 	var door_selection: Dictionary = editor.get("selected_blocks")
 	if not _check(door_selection.size() == 3, "Los bloques marcados como puerta no quedan seleccionados visualmente."):
 		return
+	editor.call("_rebuild_door_markers")
+	var door_nodes: Array = editor.get("door_nodes")
+	if not _check(door_nodes.size() >= 2, "No se reconstruyeron los indicadores de puerta."):
+		return
+	var marked_overlay := (door_nodes.back() as Node3D).get_child(0) as MeshInstance3D
+	if not _check(marked_overlay != null and marked_overlay.mesh is BoxMesh and marked_overlay.material_override is StandardMaterial3D and (marked_overlay.material_override as StandardMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA, "La puerta no utiliza una superposición translúcida que cubra su área."):
+		return
 	var block_nodes: Dictionary = editor.get("block_nodes")
 	var first_selected: StaticBody3D = block_nodes[Vector3i(1,0,2)]
 	editor.call("_refresh_selection_visuals")
