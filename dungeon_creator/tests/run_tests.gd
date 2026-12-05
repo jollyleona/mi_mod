@@ -24,9 +24,6 @@ func _run_tests() -> void:
 	await process_frame
 	if not _check(menu_instance.get_child_count() >= 2, "La página principal no construye su interfaz."):
 		return
-	menu_instance.queue_free()
-	await process_frame
-
 	var initial_project_count := (menu_instance.get("projects") as Array).size()
 	if not _check(initial_project_count >= 1, "La biblioteca no crea un proyecto inicial."):
 		return
@@ -320,7 +317,7 @@ func _run_tests() -> void:
 	var floor_plane := floor_mesh_node.mesh as PlaneMesh
 	var floor_body_node: StaticBody3D = editor.get("floor_body")
 	var floor_box := (editor.get("floor_shape") as CollisionShape3D).shape as BoxShape3D
-	if not _check(is_equal_approx(float(editor.get("base_width")), 32.0) and is_equal_approx(float(editor.get("base_length")), 24.0) and floor_plane.size == Vector2(32.0, 24.0) and floor_box.size == Vector3(32.0, 0.2, 24.0), "La base visual o su colisión no se redimensionan.")
+	if not _check(is_equal_approx(float(editor.get("base_width")), 32.0) and is_equal_approx(float(editor.get("base_length")), 24.0) and floor_plane.size == Vector2(32.0, 24.0) and floor_box.size == Vector3(32.0, 0.2, 24.0), "La base visual o su colisión no se redimensionan."):
 		return
 	if not _check(floor_mesh_node.position.x == 8.0 and floor_mesh_node.position.z == 8.0 and floor_body_node.position.x == 8.0 and floor_body_node.position.z == 8.0, "El centro de la base se desplaza al cambiar su tamaño."):
 		return
