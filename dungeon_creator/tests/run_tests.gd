@@ -56,6 +56,7 @@ func _run_tests() -> void:
 	editor.size = Vector2(900, 400)
 	var mobile_layout: BoxContainer = editor.get("root_layout")
 	var mobile_catalog: PanelContainer = editor.get("catalog_panel")
+	var mobile_viewport: SubViewportContainer = editor.get("viewport_container")
 	if not _check(int(ProjectSettings.get_setting("display/window/handheld/orientation", 0)) == 6, "Android no está configurado para permitir giro vertical y horizontal."):
 		return
 	editor.call("_set_responsive_layout", true, true)
