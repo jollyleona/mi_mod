@@ -186,6 +186,9 @@ func _run_tests() -> void:
 	var base_spin := editor.get("base_width_spin") as SpinBox
 	if not _check(base_spin.get_line_edit() != null and not base_spin.get_line_edit().select_all_on_focus, "Pulsar las flechas de un control numérico selecciona el texto del número."):
 		return
+	editor.set("mirror_center", Vector2(8.0, 8.0))
+	editor.set("mirror_center_y", 0.0)
+	editor.call("_refresh_mirror_coordinate_buttons")
 	if not _check(editor.get("mirror_mode_group") is ButtonGroup and editor.get("mirror_axis_group") is ButtonGroup and editor.get("slab_half_group") is ButtonGroup and editor.get("stair_facing_group") is ButtonGroup and editor.get("stair_half_group") is ButtonGroup, "Las opciones de losas y escaleras no usan botones directos."):
 		return
 	editor.set("selected_block_id", "minecraft:stone")
