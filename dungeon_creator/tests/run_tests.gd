@@ -115,6 +115,7 @@ func _run_tests() -> void:
 	var block_nodes: Dictionary = editor.get("block_nodes")
 	var first_selected: StaticBody3D = block_nodes[Vector3i(1,0,2)]
 	editor.call("_refresh_selection_visuals")
+	print("DEBUG selection keys=", door_selection.keys(), " block keys=", block_nodes.keys(), " first children=", first_selected.get_children().map(func(n): return n.name))
 	if not _check(first_selected.get_node_or_null("SelectionOutline") != null, "Los bloques seleccionados no muestran un reborde visible."):
 		return
 	var catalog_list: ItemList = editor.get("block_list")
