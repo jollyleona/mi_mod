@@ -606,7 +606,7 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 
 	if mobile and landscape:
 		# Wide phone: retain the block selector at the right and give the viewport the remaining width.
-		catalog_panel.custom_minimum_size = Vector2(238, 0)
+		catalog_panel.custom_minimum_size = Vector2(264, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		viewport_container.custom_minimum_size = Vector2(170, 120)
@@ -623,7 +623,7 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		# Portrait is a dedicated stacked workspace: compact top bar, tall live viewport,
 		# touch strip, compact tools, and a short full-width block library below.
 		var screen_height := get_viewport_rect().size.y
-		var library_height := clampf(screen_height * 0.30, 184.0, 268.0)
+		var library_height := clampf(screen_height * 0.30, 240.0, 290.0)
 		catalog_panel.custom_minimum_size = Vector2(0, library_height)
 		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_FILL
