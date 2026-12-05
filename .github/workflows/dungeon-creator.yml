@@ -78,7 +78,7 @@ jobs:
           zip -9 MiModDungeonCreator-0.6.1-Windows.zip MiModDungeonCreator-0.6.1.exe
 
       - name: Package source project
-        if: always()
+        if: success()
         shell: bash
         run: |
           set -euo pipefail
@@ -87,7 +87,7 @@ jobs:
           zip -qr ../artifacts/MiModDungeonCreator-0.6.1-source.zip . -x "./.godot/*" "./artifacts/*"
 
       - name: Upload Dungeon Creator artifacts
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: mi-mod-dungeon-creator-0.6.1

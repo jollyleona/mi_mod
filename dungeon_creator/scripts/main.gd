@@ -279,7 +279,7 @@ func _build_interface() -> void:
 	_add_tool_button(toolbar, "Eliminar [X]", "erase")
 	_add_tool_button(toolbar, "Sustituir [T]", "replace")
 	_add_tool_button(toolbar, "Puerta [G]", "door")
-remove clipboard toolbar	_add_action_button(toolbar, "Girar [R]", _rotate_selection)
+	_add_action_button(toolbar, "Girar [R]", _rotate_selection)
 	_add_action_button(toolbar, "Reflejar X [H]", _reflect_selection_x)
 	_add_action_button(toolbar, "Reflejar Z [J]", _reflect_selection_z)
 

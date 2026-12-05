@@ -11,6 +11,11 @@ func _check(condition: bool, message: String) -> bool:
 	return false
 
 func _run_tests() -> void:
+	print("TEST: compile main editor script")
+	var main_script := load("res://scripts/main.gd") as Script
+	if not _check(main_script != null and main_script.can_instantiate(), "El script principal no compila o no se puede instanciar."):
+		return
+
 	print("TEST: load editor scene")
 	var packed := load("res://scenes/main.tscn") as PackedScene
 	if not _check(packed != null, "No se pudo cargar la escena principal."):
@@ -21,7 +26,10 @@ func _run_tests() -> void:
 	await process_frame
 
 	print("TEST: vanilla block registry and texture map")
-	var catalog: Array = editor.get("block_catalog")
+	var catalog_value: Variant = editor.get("block_catalog")
+	if not _check(catalog_value is Array, "La escena no inicializó el catálogo; el script principal puede no haber cargado."):
+		return
+	var catalog: Array = catalog_value
 	if not _check(catalog.size() == 1060, "El catálogo no contiene 1.060 bloques."):
 		return
 	var texture_map: Dictionary = editor.get("block_texture_map")
