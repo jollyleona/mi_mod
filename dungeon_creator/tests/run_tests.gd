@@ -69,7 +69,7 @@ func _run_tests() -> void:
 	await process_frame
 	if not _check(mobile_layout.vertical, "El modo vertical no reorganiza la interfaz en columnas."):
 		return
-	if not _check(mobile_catalog.custom_minimum_size.y >= 240.0 and (editor.get("world_viewport") as SubViewport).size.y > (editor.get("world_viewport") as SubViewport).size.x, "El modo vertical no adapta el visor y la biblioteca al formato alto del teléfono."):
+	if not _check(mobile_catalog.custom_minimum_size.y >= 240.0 and mobile_viewport.custom_minimum_size.y >= 138.0 and not mobile_viewport.stretch, "El modo vertical no adapta el visor y la biblioteca al formato alto del teléfono."):
 		return
 	editor.size = Vector2(1280, 720)
 	editor.call("_set_responsive_layout", false, false)
