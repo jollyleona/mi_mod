@@ -490,8 +490,12 @@ func _refresh_group_filter() -> void:
 	group_filter.add_item("Todos")
 	for group in custom_groups:
 		group_filter.add_item(group)
-	var index := group_filter.get_item_index(selected_group)
-	group_filter.select(index if index >= 0 else 0)
+	var index := 0
+	for i in range(group_filter.item_count):
+		if group_filter.get_item_text(i) == selected_group:
+			index = i
+			break
+	group_filter.select(index)
 
 func _panel_style(fill: String, border: String) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
