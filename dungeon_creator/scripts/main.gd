@@ -179,9 +179,8 @@ func _set_minecraft_assets_root(path: String) -> void:
 func _update_texture_status() -> void:
 	if texture_status_label == null:
 		return
-	var embedded_count := DirAccess.get_files_at("res://data/minecraft_textures").size() if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://data/minecraft_textures")) else 0
-	if embedded_count > 0:
-		texture_status_label.text = "Texturas originales integradas · %d archivos" % embedded_count
+	if FileAccess.file_exists("res://data/minecraft_textures/stone.png"):
+		texture_status_label.text = "Texturas originales de Minecraft integradas en la aplicación"
 	elif minecraft_asset_objects.is_empty():
 		texture_status_label.text = "Texturas no detectadas · pulsa «Texturas» para elegir assets"
 	else:
