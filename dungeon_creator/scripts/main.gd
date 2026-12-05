@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.1"
+const APP_VERSION := "0.8.2"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -63,14 +63,17 @@ var target_block_label: Label
 var texture_status_label: Label
 var status_label: Label
 var toolbar_buttons: Dictionary = {}
-var mirror_mode_option: OptionButton
-var mirror_axis_option: OptionButton
+var mirror_mode_value := 0
+var mirror_axis_value := 0
+var door_side_value := 0
+var mirror_mode_group: ButtonGroup
+var mirror_axis_group: ButtonGroup
+var door_side_group: ButtonGroup
+var slab_half_group: ButtonGroup
 var mirror_center_x: SpinBox
 var mirror_center_z: SpinBox
-var door_side_option: OptionButton
 var door_width_spin: SpinBox
 var door_height_spin: SpinBox
-var slab_half_option: OptionButton
 var move_x_spin: SpinBox
 var move_y_spin: SpinBox
 var move_z_spin: SpinBox
@@ -319,18 +322,9 @@ func _build_interface() -> void:
 		center.add_child(header_scroll)
 	else:
 		center.add_child(header)
-	var title := Label.new()
-	title.text = "MI MOD  /  DUNGEON CREATOR"
-	title.add_theme_font_size_override("font_size", 16 if is_mobile else 19)
-	title.add_theme_color_override("font_color", Color("#f1f3f5"))
-	header.add_child(title)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
-	var version := Label.new()
-	version.text = "v" + APP_VERSION + "  ·  Minecraft Java " + MINECRAFT_VERSION
-	version.add_theme_color_override("font_color", Color("#aeb6c2"))
-	header.add_child(version)
 	_add_header_button(header, "Inicio", _go_home)
 	_add_header_button(header, "Nuevo", _new_room)
 	_add_header_button(header, "Abrir", _open_room_dialog)
@@ -410,24 +404,21 @@ func _build_interface() -> void:
 	options.add_theme_constant_override("separation", 7)
 	options_scroll.add_child(options)
 	_add_small_label(options, "Espejo")
-	mirror_mode_option = OptionButton.new()
-	mirror_mode_option.add_item("Desactivado", 0)
-	mirror_mode_option.add_item("2 lados", 1)
-	mirror_mode_option.add_item("4 lados", 2)
-	mirror_mode_option.add_item("8 lados", 3)
-	mirror_mode_option.item_selected.connect(_on_mirror_mode_changed)
-	options.add_child(mirror_mode_option)
+	mirror_mode_group = ButtonGroup.new()
+	for choice in [{"label":"Sin espejo","id":0},{"label":"2 lados","id":1},{"label":"4 lados","id":2},{"label":"8 lados","id":3}]:
+		var choice_button := _add_choice_button(options, str(choice.label), mirror_mode_group, _on_mirror_mode_changed, int(choice.id))
+		if int(choice.id) == 0:
+			choice_button.button_pressed = true
 	mirror_adjustments = HBoxContainer.new()
 	mirror_adjustments.add_theme_constant_override("separation", 6)
 	options.add_child(mirror_adjustments)
 	mirror_adjustments.visible = false
 	_add_small_label(mirror_adjustments, "Eje")
-	mirror_axis_option = OptionButton.new()
-	mirror_axis_option.add_item("X", 0)
-	mirror_axis_option.add_item("Y", 1)
-	mirror_axis_option.add_item("Z", 2)
-	mirror_axis_option.item_selected.connect(_on_mirror_axis_changed)
-	mirror_adjustments.add_child(mirror_axis_option)
+	mirror_axis_group = ButtonGroup.new()
+	for choice in [{"label":"X","id":0},{"label":"Y","id":1},{"label":"Z","id":2}]:
+		var choice_button := _add_choice_button(mirror_adjustments, str(choice.label), mirror_axis_group, _on_mirror_axis_changed, int(choice.id))
+		if int(choice.id) == 0:
+			choice_button.button_pressed = true
 	_add_small_label(mirror_adjustments, "Centro X")
 	mirror_center_x = _make_spinbox(-256, 256, 8, 0.5)
 	mirror_center_x.value_changed.connect(_on_mirror_center_x_changed)
@@ -449,12 +440,11 @@ func _build_interface() -> void:
 	base_length_spin.value_changed.connect(_on_base_length_changed)
 	options.add_child(base_length_spin)
 	_add_small_label(options, "Entrada")
-	door_side_option = OptionButton.new()
-	door_side_option.add_item("Norte", 0)
-	door_side_option.add_item("Este", 1)
-	door_side_option.add_item("Sur", 2)
-	door_side_option.add_item("Oeste", 3)
-	options.add_child(door_side_option)
+	door_side_group = ButtonGroup.new()
+	for choice in [{"label":"N","id":0},{"label":"E","id":1},{"label":"S","id":2},{"label":"O","id":3}]:
+		var choice_button := _add_choice_button(options, str(choice.label), door_side_group, _on_door_side_changed, int(choice.id))
+		if int(choice.id) == 0:
+			choice_button.button_pressed = true
 	_add_small_label(options, "Ancho")
 	door_width_spin = _make_spinbox(1, 15, 3, 1)
 	options.add_child(door_width_spin)
@@ -462,11 +452,10 @@ func _build_interface() -> void:
 	door_height_spin = _make_spinbox(1, 15, 3, 1)
 	options.add_child(door_height_spin)
 	_add_small_label(options, "Losa")
-	slab_half_option = OptionButton.new()
-	slab_half_option.add_item("Inferior", 0)
-	slab_half_option.add_item("Superior", 1)
-	slab_half_option.item_selected.connect(_on_slab_half_changed)
-	options.add_child(slab_half_option)
+	slab_half_group = ButtonGroup.new()
+	var slab_bottom_button := _add_choice_button(options, "Losa inferior", slab_half_group, _on_slab_half_changed, 0)
+	slab_bottom_button.button_pressed = true
+	_add_choice_button(options, "Losa superior", slab_half_group, _on_slab_half_changed, 1)
 
 	# Kept as non-visible compatibility controls for scripted tests; transforms are now performed with the 3D gizmo.
 	move_x_spin = _make_spinbox(-256, 256, 0, 1)
@@ -517,11 +506,6 @@ func _build_interface() -> void:
 	catalog_title.add_theme_font_size_override("font_size", 15)
 	catalog_title.add_theme_color_override("font_color", Color("#f1f3f5"))
 	catalog_column.add_child(catalog_title)
-	var sub_title := Label.new()
-	sub_title.text = "Minecraft Java Edition " + MINECRAFT_VERSION
-	sub_title.add_theme_font_size_override("font_size", 11)
-	sub_title.add_theme_color_override("font_color", Color("#aeb6c2"))
-	catalog_column.add_child(sub_title)
 	var selected_card := PanelContainer.new()
 	selected_card.add_theme_stylebox_override("panel", _panel_style("#303b49", 8))
 	catalog_column.add_child(selected_card)
@@ -727,6 +711,20 @@ func _add_header_button(parent: HBoxContainer, text_value: String, callback: Cal
 	button.custom_minimum_size = Vector2(68, 34) if OS.has_feature("mobile") else Vector2(82, 40)
 	button.pressed.connect(callback)
 	parent.add_child(button)
+
+func _add_choice_button(parent: Node, text_value: String, group: ButtonGroup, callback: Callable, value: int) -> Button:
+	var button := Button.new()
+	button.text = text_value
+	button.toggle_mode = true
+	button.button_group = group
+	button.custom_minimum_size = Vector2(42, 30)
+	button.add_theme_font_size_override("font_size", 11)
+	button.pressed.connect(callback.bind(value))
+	parent.add_child(button)
+	return button
+
+func _on_door_side_changed(value: int) -> void:
+	door_side_value = value
 
 func _add_small_label(parent: HBoxContainer, text_value: String) -> void:
 	var label := Label.new()
@@ -1369,8 +1367,8 @@ func _place_block_with_mirror(pos: Vector3i, block_id: String, props: Dictionary
 
 func _mirror_positions(pos: Vector3i) -> Array[Vector3i]:
 	var result: Array[Vector3i] = [pos]
-	var mode := mirror_mode_option.get_selected_id() if mirror_mode_option != null else 0
-	var axis := mirror_axis_option.get_selected_id() if mirror_axis_option != null else 0
+	var mode := mirror_mode_value
+	var axis := mirror_axis_value
 	var cx := mirror_center.x
 	var cz := mirror_center.y
 	var dx := float(pos.x) - cx
@@ -1424,13 +1422,13 @@ func _create_mirror_plane() -> void:
 	_update_mirror_plane()
 
 func _update_mirror_plane() -> void:
-	if mirror_plane_node == null or mirror_axis_option == null or mirror_mode_option == null:
+	if mirror_plane_node == null:
 		return
-	var active := mirror_mode_option.get_selected_id() != 0
+	var active := mirror_mode_value != 0
 	mirror_plane_node.visible = active
 	if not active:
 		return
-	var axis := mirror_axis_option.get_selected_id()
+	var axis := mirror_axis_value
 	mirror_plane_node.position = Vector3(mirror_center.x, mirror_center_y, mirror_center.y)
 	mirror_plane_node.rotation = Vector3.ZERO
 	if axis == 0:
@@ -1438,13 +1436,15 @@ func _update_mirror_plane() -> void:
 	elif axis == 2:
 		mirror_plane_node.rotation.x = PI * 0.5
 
-func _on_mirror_mode_changed(_index: int) -> void:
+func _on_mirror_mode_changed(index: int) -> void:
+	mirror_mode_value = index
 	if mirror_adjustments != null:
-		mirror_adjustments.visible = mirror_mode_option.get_selected_id() != 0
+		mirror_adjustments.visible = mirror_mode_value != 0
 	_update_mirror_plane()
 	_set_status("Modo espejo actualizado.")
 
-func _on_mirror_axis_changed(_index: int) -> void:
+func _on_mirror_axis_changed(index: int) -> void:
+	mirror_axis_value = index
 	_update_mirror_plane()
 
 func _on_mirror_center_y_changed(value: float) -> void:
@@ -2010,7 +2010,7 @@ func _transform_properties(properties: Dictionary, operation: String) -> Diction
 
 func _add_door(pos: Vector3i) -> void:
 	var sides := ["north", "east", "south", "west"]
-	var side_id := door_side_option.get_selected_id() if door_side_option != null else 0
+	var side_id := door_side_value
 	room_doors.append({
 		"side": sides[clampi(side_id, 0, 3)],
 		"pos": [pos.x, floori(float(pos.y) / 2.0), pos.z],
