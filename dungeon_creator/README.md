@@ -1,3 +1,13 @@
+## Versión 0.8.3 — controles contextuales y herramientas móviles
+
+- Se eliminan los controles de entrada, ancho y alto: las puertas se siguen marcando sobre bloques existentes y ya no dependen de una orientación o tamaño configurado.
+- Los controles de losas solo aparecen al seleccionar una losa; las escaleras muestran orientación (N/E/S/O) y mitad inferior/superior.
+- Nuevo menú «Archivo» que agrupa Nuevo, Abrir, Guardar, Importar NBT y Exportar NBT.
+- Se retira el botón Texturas y se eliminan Plantillas y Capas de la barra inferior; Capas permanece en la zona superior.
+- Reflejar X/Z pasa a una zona contextual que solo aparece con bloques seleccionados.
+- El editor de pinceles se adapta al tamaño disponible en móvil e incluye un botón Cerrar.
+- La base permite alternar entre dimensiones vinculadas (cuadrada) y dimensiones independientes (rectangular).
+
 ## Versión 0.8.2 — interfaz limpia y opciones directas
 
 - Se eliminan del encabezado el nombre de la aplicación, la versión y los textos de Minecraft Java; permanecen las acciones necesarias.
