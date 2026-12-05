@@ -107,7 +107,7 @@ var base_length := 48.0
 var grid_mesh_instance: MeshInstance3D
 var base_width_spin: SpinBox
 var base_length_spin: SpinBox
-var template_store: RefCounted
+var template_store: Variant
 var active_template_id := ""
 var layer_names: Array[String] = ["Suelo", "Paredes", "Techo", "Decoración"]
 var active_layer_name := "Decoración"
@@ -3064,7 +3064,7 @@ func _import_nbt_dialog() -> void:
 	_show_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Importar estructura de Minecraft", PackedStringArray(["*.nbt ; Minecraft structure NBT"]), _import_nbt_from_path)
 
 func _import_nbt_from_path(path: String) -> void:
-	var reader := NBTReaderScript.new()
+	var reader: Variant = NBTReaderScript.new()
 	var parsed: Dictionary = reader.parse_file(path)
 	if parsed.has("error"):
 		_set_status(str(parsed["error"]))
