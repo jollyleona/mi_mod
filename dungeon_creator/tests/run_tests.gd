@@ -217,9 +217,15 @@ func _run_tests() -> void:
 	var first_brush_material := str(brush_results.get_item_metadata(0))
 	if not _check(first_brush_material.contains("diamond"), "El buscador del pincel no filtra por identificador de material."):
 		return
+	print("TEST: deleting saved brush presets")
+	editor.set("brush_presets", {"TestBrush":[{"id":"minecraft:stone","weight":100.0}]})
+	editor.call("_refresh_brush_preset_list", "TestBrush")
+	editor.call("_delete_selected_brush_preset")
+	if not _check(not (editor.get("brush_presets") as Dictionary).has("TestBrush"), "No se pudo eliminar un pincel guardado."):
+		return
 	print("TEST: grid spacing and weighted brush fallback")
-	editor.call("_on_grid_spacing_changed", 0.5)
-	if not _check(is_equal_approx(float(editor.get("grid_spacing")), 0.5), "No se actualizó el tamaño de la cuadrícula."):
+	editor.call("_on_grid_subdivisions_changed", 5)
+	if not _check(is_equal_approx(float(editor.get("grid_spacing")), 0.2), "La cuadrícula no muestra cinco subdivisiones por bloque."):
 		return
 	if not _check(str(editor.call("_choose_brush_block_id")) == str(editor.get("selected_block_id")), "El pincel normal no respeta el bloque activo."):
 		return

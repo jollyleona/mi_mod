@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.6.5"
+const APP_VERSION := "0.6.6"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -371,9 +371,9 @@ func _build_interface() -> void:
 	mirror_center_z = _make_spinbox(-256, 256, 8, 0.5)
 	mirror_center_z.value_changed.connect(_on_mirror_center_z_changed)
 	mirror_adjustments.add_child(mirror_center_z)
-	_add_small_label(options, "Cuadrícula")
-	grid_spacing_spin = _make_spinbox(0.25, 4.0, 1.0, 0.25)
-	grid_spacing_spin.value_changed.connect(_on_grid_spacing_changed)
+	_add_small_label(options, "Subdivisiones por bloque")
+	grid_spacing_spin = _make_spinbox(1, 16, 5, 1)
+	grid_spacing_spin.value_changed.connect(_on_grid_subdivisions_changed)
 	options.add_child(grid_spacing_spin)
 	_add_small_label(options, "Entrada")
 	door_side_option = OptionButton.new()
@@ -605,10 +605,11 @@ func _create_floor_and_grid() -> void:
 	world_root.add_child(grid_mesh_instance)
 	_rebuild_grid_mesh()
 
-func _on_grid_spacing_changed(value: float) -> void:
-	grid_spacing = clampf(value, 0.25, 4.0)
+func _on_grid_subdivisions_changed(value: float) -> void:
+	var divisions := clampi(roundi(value), 1, 16)
+	grid_spacing = 1.0 / float(divisions)
 	_rebuild_grid_mesh()
-	_set_status("Separación de cuadrícula: %.2f bloques." % grid_spacing)
+	_set_status("Cuadrícula: %d×%d subdivisiones por bloque." % [divisions, divisions])
 
 func _rebuild_grid_mesh() -> void:
 	if grid_mesh_instance == null:
@@ -1731,21 +1732,29 @@ func _rebuild_door_markers() -> void:
 		world_root.add_child(marker)
 		var marked_positions: Array = door.get("blocks", [])
 		if not marked_positions.is_empty():
+			var min_x := 2147483647
+			var min_y := 2147483647
+			var min_z := 2147483647
+			var max_x := -2147483647
+			var max_y := -2147483647
+			var max_z := -2147483647
 			for raw_pos in marked_positions:
 				var p3 := Vector3i(int(raw_pos[0]), int(raw_pos[1]), int(raw_pos[2]))
-				var marker_bar := MeshInstance3D.new()
-				var outline_mesh := BoxMesh.new()
-				outline_mesh.size = Vector3(1.045, 1.045, 1.045)
-				marker_bar.mesh = outline_mesh
-				marker_bar.position = Vector3(p3.x + 0.5, p3.y * 0.5 + 0.5, p3.z + 0.5)
-				var marker_material := StandardMaterial3D.new()
-				marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				marker_material.albedo_color = Color("#40e0b0")
-				marker_material.emission_enabled = true
-				marker_material.emission = Color("#18a77e")
-				marker_material.emission_energy_multiplier = 1.4
-				marker_bar.material_override = marker_material
-				marker.add_child(marker_bar)
+				min_x = mini(min_x, p3.x)
+				min_y = mini(min_y, p3.y)
+				min_z = mini(min_z, p3.z)
+				max_x = maxi(max_x, p3.x)
+				max_y = maxi(max_y, p3.y)
+				max_z = maxi(max_z, p3.z)
+			# A translucent volume highlights the complete marked doorway region,
+			# including empty cells between its marked blocks.
+			var overlay := MeshInstance3D.new()
+			var overlay_mesh := BoxMesh.new()
+			overlay_mesh.size = Vector3(float(max_x-min_x+1)+0.025, float(max_y-min_y+1)*0.5+0.025, float(max_z-min_z+1)+0.025)
+			overlay.mesh = overlay_mesh
+			overlay.position = Vector3((float(min_x+max_x)+1.0)*0.5, (float(min_y+max_y)+1.0)*0.25, (float(min_z+max_z)+1.0)*0.5)
+			overlay.material_override = _door_overlay_material()
+			marker.add_child(overlay)
 			door_nodes.append(marker)
 			continue
 		var p: Array = door.get("pos", [0,0,0])
@@ -1759,10 +1768,27 @@ func _rebuild_door_markers() -> void:
 			center.z += offset
 		else:
 			center.x += offset
-		_add_door_bar(marker, center + (Vector3(-width*0.5,height*0.5,0) if along_x else Vector3(0,height*0.5,-width*0.5)), Vector3(0.12,height,0.12))
-		_add_door_bar(marker, center + (Vector3(width*0.5,height*0.5,0) if along_x else Vector3(0,height*0.5,width*0.5)), Vector3(0.12,height,0.12))
-		_add_door_bar(marker, center + Vector3(0,height,0), Vector3(width+0.12,0.12,0.12) if along_x else Vector3(0.12,0.12,width+0.12))
+		var fill_size := Vector3(width, height, 0.035) if along_x else Vector3(0.035, height, width)
+		var fill_center := center + Vector3(0, height * 0.5, 0)
+		var fill := MeshInstance3D.new()
+		var fill_mesh := BoxMesh.new()
+		fill_mesh.size = fill_size
+		fill.mesh = fill_mesh
+		fill.position = fill_center
+		fill.material_override = _door_overlay_material()
+		marker.add_child(fill)
 		door_nodes.append(marker)
+
+func _door_overlay_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(0.20, 0.88, 0.68, 0.24)
+	material.emission_enabled = true
+	material.emission = Color(0.08, 0.32, 0.24)
+	material.emission_energy_multiplier = 0.25
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
 
 func _add_door_bar(parent: Node3D, position: Vector3, dimensions: Vector3) -> void:
 	var mesh_instance := MeshInstance3D.new()
@@ -1915,6 +1941,10 @@ func _build_brush_editor() -> void:
 	load_button.text = "Cargar"
 	load_button.pressed.connect(_load_selected_brush_preset)
 	preset_row.add_child(load_button)
+	var delete_button := Button.new()
+	delete_button.text = "Eliminar pincel"
+	delete_button.pressed.connect(_delete_selected_brush_preset)
+	preset_row.add_child(delete_button)
 	brush_name_field = LineEdit.new()
 	brush_name_field.placeholder_text = "Nombre del pincel"
 	root_box.add_child(brush_name_field)
@@ -2017,6 +2047,21 @@ func _save_brush_preset() -> void:
 		file.store_string(JSON.stringify(brush_presets))
 	_refresh_brush_preset_list(preset_name)
 	_set_status("Pincel guardado: " + preset_name)
+
+func _delete_selected_brush_preset() -> void:
+	if brush_preset_option == null or brush_preset_option.item_count == 0 or brush_preset_option.selected < 0:
+		_set_status("Selecciona un pincel guardado para eliminarlo.")
+		return
+	var preset_name := str(brush_preset_option.get_item_metadata(brush_preset_option.selected))
+	if not brush_presets.has(preset_name):
+		return
+	brush_presets.erase(preset_name)
+	var file := FileAccess.open("user://brush_presets.json", FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(brush_presets))
+	_refresh_brush_preset_list()
+	brush_name_field.text = ""
+	_set_status("Pincel eliminado: " + preset_name)
 
 func _load_brush_presets() -> void:
 	if FileAccess.file_exists("user://brush_presets.json"):

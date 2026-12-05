@@ -2,7 +2,7 @@
 
 Editor independiente de habitaciones 3D para Mi Mod.
 
-## Versión 0.6.5
+## Versión 0.6.6
 
 - Godot 4.7.2 estable.
 - Base de Minecraft Java Edition 1.21.1 (DataVersion 3955).
@@ -10,6 +10,12 @@ Editor independiente de habitaciones 3D para Mi Mod.
 - Mapa de texturas de los 1.060 bloques.
 - Lee las texturas originales desde los assets de una instalación local de Minecraft; no redistribuye los PNG del juego.
 - Formato propio de habitación .mroom y exportación de estructuras de Minecraft Java .nbt en GZIP.
+
+## Novedades de 0.6.6
+
+- La cuadrícula se configura por subdivisiones dentro de cada bloque (por ejemplo, 5×5), sin cambiar el tamaño de los bloques ni el área de trabajo.
+- Se pueden eliminar los pinceles guardados desde el selector; el cambio se conserva en brush_presets.json.
+- Las puertas se muestran con una capa verde translúcida, en lugar de un color opaco. La marca cubre también los huecos de aire dentro del área seleccionada.
 
 ## Novedades de 0.6.5
 
