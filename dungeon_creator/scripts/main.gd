@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.3"
+const APP_VERSION := "0.8.4"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -134,7 +134,11 @@ var brush_rows: VBoxContainer
 var brush_preset_option: OptionButton
 var brush_name_field: LineEdit
 var brush_material_search: LineEdit
-var brush_material_results: OptionButton
+var brush_material_results: ItemList
+var brush_search_timer: Timer
+var mirror_pick_active := false
+var mirror_pick_button: Button
+var mirror_center_label: Label
 var gizmo_preview_added: Dictionary = {}
 var brush_presets: Dictionary = {}
 var active_brush: Array[Dictionary] = []
@@ -168,7 +172,24 @@ func _load_catalog() -> void:
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(CATALOG_PATH))
 	if parsed is Dictionary and parsed.get("blocks", []) is Array:
-		block_catalog = parsed.get("blocks", [])
+		block_catalog = parsed.get("blocks", []).duplicate(true)
+		var has_mod_ore := false
+		for entry in block_catalog:
+			if str(entry.get("id", "")) == "mi_mod:mine_ore_marker":
+				has_mod_ore = true
+				break
+		if not has_mod_ore:
+			block_catalog.append({
+				"id": "mi_mod:mine_ore_marker",
+				"name": "Mena Tier I",
+				"registry_name": "mine_ore_marker",
+				"category": "Mi Mod",
+				"default_state_id": 0,
+				"min_state_id": 0,
+				"max_state_id": 0,
+				"bounding_box": "block",
+				"states": []
+			})
 	else:
 		push_error("El catálogo de bloques no tiene un formato válido.")
 
@@ -344,6 +365,7 @@ func _build_interface() -> void:
 	file_menu.id_pressed.connect(_on_file_menu_action)
 	header.add_child(file_menu_button)
 	_add_header_button(header, "Capas", _open_layer_manager)
+	_add_header_button(header, "Plantillas", _open_template_manager)
 
 	viewport_container = SubViewportContainer.new()
 	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -421,32 +443,18 @@ func _build_interface() -> void:
 	options_scroll.add_child(options)
 	_add_small_label(options, "Espejo")
 	mirror_mode_group = ButtonGroup.new()
-	for choice in [{"label":"Sin espejo","id":0},{"label":"2 lados","id":1},{"label":"4 lados","id":2},{"label":"8 lados","id":3}]:
-		var choice_button := _add_choice_button(options, str(choice.label), mirror_mode_group, _on_mirror_mode_changed, int(choice.id))
-		if int(choice.id) == 0:
-			choice_button.button_pressed = true
+	mirror_pick_button = Button.new()
+	mirror_pick_button.text = "Elegir coordenada"
+	mirror_pick_button.toggle_mode = true
+	mirror_pick_button.custom_minimum_size = Vector2(150, 38)
+	mirror_pick_button.pressed.connect(_toggle_mirror_coordinate_pick)
+	options.add_child(mirror_pick_button)
+	mirror_center_label = Label.new()
+	mirror_center_label.text = "Centro: sin definir"
+	mirror_center_label.add_theme_color_override("font_color", Color("#b5bfcb"))
+	options.add_child(mirror_center_label)
 	mirror_adjustments = HBoxContainer.new()
-	mirror_adjustments.add_theme_constant_override("separation", 6)
-	options.add_child(mirror_adjustments)
 	mirror_adjustments.visible = false
-	_add_small_label(mirror_adjustments, "Eje")
-	mirror_axis_group = ButtonGroup.new()
-	for choice in [{"label":"X","id":0},{"label":"Y","id":1},{"label":"Z","id":2}]:
-		var choice_button := _add_choice_button(mirror_adjustments, str(choice.label), mirror_axis_group, _on_mirror_axis_changed, int(choice.id))
-		if int(choice.id) == 0:
-			choice_button.button_pressed = true
-	_add_small_label(mirror_adjustments, "Centro X")
-	mirror_center_x = _make_spinbox(-256, 256, 8, 0.5)
-	mirror_center_x.value_changed.connect(_on_mirror_center_x_changed)
-	mirror_adjustments.add_child(mirror_center_x)
-	_add_small_label(mirror_adjustments, "Y")
-	mirror_center_y_spin = _make_spinbox(-128, 128, 0, 0.5)
-	mirror_center_y_spin.value_changed.connect(_on_mirror_center_y_changed)
-	mirror_adjustments.add_child(mirror_center_y_spin)
-	_add_small_label(mirror_adjustments, "Z")
-	mirror_center_z = _make_spinbox(-256, 256, 8, 0.5)
-	mirror_center_z.value_changed.connect(_on_mirror_center_z_changed)
-	mirror_adjustments.add_child(mirror_center_z)
 	_add_small_label(options, "Base")
 	base_width_spin = _make_spinbox(4, 256, 48, 1)
 	base_width_spin.prefix = "X "
@@ -517,6 +525,11 @@ func _build_interface() -> void:
 	status_label.add_theme_font_size_override("font_size", 11)
 	status_label.clip_text = true
 	footer.add_child(status_label)
+	var footer_templates := Button.new()
+	footer_templates.text = "Plantillas"
+	footer_templates.custom_minimum_size = Vector2(92, 36)
+	footer_templates.pressed.connect(_open_template_manager)
+	footer.add_child(footer_templates)
 
 	catalog_panel = PanelContainer.new()
 	catalog_panel.custom_minimum_size = Vector2(0, 240) if is_mobile else Vector2(370, 0)
@@ -790,14 +803,15 @@ func _make_spinbox(minimum: float, maximum: float, initial: float, step_value: f
 	spin.max_value = maximum
 	spin.value = initial
 	spin.step = step_value
-	spin.custom_minimum_size = Vector2(66, 30)
+	spin.custom_minimum_size = Vector2(92, 38)
+	spin.add_theme_constant_override("buttons_width", 30)
 	return spin
 
 func _panel_style(color_hex: String, radius: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(color_hex)
 	style.border_color = Color("#344253")
-	style.set_border_width_all(1)
+	style.set_border_width_all(3)
 	style.corner_radius_top_left = radius
 	style.corner_radius_top_right = radius
 	style.corner_radius_bottom_left = radius
@@ -954,6 +968,10 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
+			if mirror_pick_active:
+				_set_mirror_center_from_screen(touch.position)
+				viewport_container.accept_event()
+				return
 			touch_points[touch.index] = touch.position
 			if touch_points.size() >= 2:
 				mouse_painting = false
@@ -1011,6 +1029,10 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			viewport_container.accept_event()
 		elif mouse_event.button_index == MOUSE_BUTTON_LEFT:
 			if mouse_event.pressed:
+				if mirror_pick_active:
+					_set_mirror_center_from_screen(mouse_event.position)
+					viewport_container.accept_event()
+					return
 				if current_tool == "select":
 					var gizmo_axis := _hit_gizmo_axis(mouse_event.position)
 					if gizmo_axis >= 0:
@@ -1505,10 +1527,42 @@ func _update_mirror_plane() -> void:
 	elif axis == 2:
 		mirror_plane_node.rotation.x = PI * 0.5
 
+func _toggle_mirror_coordinate_pick() -> void:
+	mirror_pick_active = true
+	mirror_mode_value = 1
+	mirror_axis_value = 0
+	if mirror_pick_button != null:
+		mirror_pick_button.button_pressed = true
+		mirror_pick_button.text = "Pulsa el punto en el visor…"
+	_update_mirror_plane()
+	_set_status("Pulsa en el visor la coordenada donde quieres situar el plano de espejo.")
+
+func _set_mirror_center_from_screen(screen_position: Vector2) -> void:
+	if camera == null:
+		return
+	var ray_origin := camera.project_ray_origin(screen_position)
+	var ray_direction := camera.project_ray_normal(screen_position)
+	if absf(ray_direction.y) < 0.0001:
+		_set_status("No se pudo determinar la coordenada. Pulsa sobre una zona visible del suelo.")
+		return
+	var distance := -ray_origin.y / ray_direction.y
+	if distance < 0.0:
+		_set_status("Selecciona un punto visible del suelo.")
+		return
+	var hit := ray_origin + ray_direction * distance
+	mirror_center = Vector2(roundf(hit.x), roundf(hit.z))
+	mirror_pick_active = false
+	mirror_mode_value = 1
+	if mirror_pick_button != null:
+		mirror_pick_button.button_pressed = false
+		mirror_pick_button.text = "Cambiar coordenada"
+	if mirror_center_label != null:
+		mirror_center_label.text = "Centro: X %d · Z %d" % [roundi(mirror_center.x), roundi(mirror_center.y)]
+	_update_mirror_plane()
+	_set_status("Plano de espejo colocado en X %d, Z %d." % [roundi(mirror_center.x), roundi(mirror_center.y)])
+
 func _on_mirror_mode_changed(index: int) -> void:
 	mirror_mode_value = index
-	if mirror_adjustments != null:
-		mirror_adjustments.visible = mirror_mode_value != 0
 	_update_mirror_plane()
 	_set_status("Modo espejo actualizado.")
 
@@ -2272,10 +2326,6 @@ func _build_brush_editor() -> void:
 	var root_box := VBoxContainer.new()
 	root_box.add_theme_constant_override("separation", 8)
 	margin.add_child(root_box)
-	var intro := Label.new()
-	intro.text = "Añade bloques y asigna un peso porcentual. Los pesos se normalizan automáticamente para decidir qué bloque aparece al pintar."
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	root_box.add_child(intro)
 	var material_search_row := BoxContainer.new()
 	material_search_row.vertical = mobile_brush
 	material_search_row.add_theme_constant_override("separation", 6)
@@ -2283,19 +2333,34 @@ func _build_brush_editor() -> void:
 	brush_material_search = LineEdit.new()
 	brush_material_search.placeholder_text = "Buscar material por nombre o ID..."
 	brush_material_search.clear_button_enabled = true
+	brush_material_search.custom_minimum_size = Vector2(0, 40)
 	brush_material_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brush_material_search.text_changed.connect(_on_brush_material_search_changed)
 	material_search_row.add_child(brush_material_search)
-	brush_material_results = OptionButton.new()
+	var results_scroll := ScrollContainer.new()
+	results_scroll.custom_minimum_size = Vector2(0, 128)
+	results_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root_box.add_child(results_scroll)
+	brush_material_results = ItemList.new()
+	brush_material_results.custom_minimum_size = Vector2(0, 120)
 	brush_material_results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	material_search_row.add_child(brush_material_results)
+	brush_material_results.select_mode = ItemList.SELECT_SINGLE
+	results_scroll.add_child(brush_material_results)
 	var add_found_button := Button.new()
-	add_found_button.text = "Añadir material"
+	add_found_button.text = "Añadir material seleccionado"
+	add_found_button.custom_minimum_size = Vector2(0, 40)
+	add_found_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_found_button.pressed.connect(func() -> void:
-		if brush_material_results != null and brush_material_results.selected >= 0:
-			_add_brush_row(str(brush_material_results.get_item_metadata(brush_material_results.selected)), 50.0)
+		var selected_items := brush_material_results.get_selected_items() if brush_material_results != null else []
+		if not selected_items.is_empty():
+			_add_brush_row(str(brush_material_results.get_item_metadata(selected_items[0])), 50.0)
 	)
-	material_search_row.add_child(add_found_button)
+	root_box.add_child(add_found_button)
+	brush_search_timer = Timer.new()
+	brush_search_timer.one_shot = true
+	brush_search_timer.wait_time = 0.16
+	brush_search_timer.timeout.connect(_refresh_brush_material_results)
+	add_child(brush_search_timer)
 	_refresh_brush_material_results()
 	var preset_row := BoxContainer.new()
 	preset_row.vertical = mobile_brush
@@ -2320,13 +2385,10 @@ func _build_brush_editor() -> void:
 	brush_rows = VBoxContainer.new()
 	brush_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(brush_rows)
-	var actions: Container
-	if mobile_brush:
-		var action_grid := GridContainer.new()
-		action_grid.columns = 2
-		actions = action_grid
-	else:
-		actions = HBoxContainer.new()
+	var actions := GridContainer.new()
+	actions.name = "BrushActions"
+	actions.columns = 2 if mobile_brush else 5
+	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_box.add_child(actions)
 	var add_button := Button.new()
 	add_button.text = "Añadir bloque activo"
@@ -2344,28 +2406,61 @@ func _build_brush_editor() -> void:
 	clear_button.text = "Desactivar"
 	clear_button.pressed.connect(_deactivate_brush)
 	actions.add_child(clear_button)
+	for action_button in actions.get_children():
+		if action_button is Button:
+			action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			action_button.custom_minimum_size = Vector2(0, 40)
 	var close_button := Button.new()
 	close_button.text = "Cerrar"
 	close_button.pressed.connect(func() -> void: brush_window.hide())
 	actions.add_child(close_button)
+	brush_window.size_changed.connect(_on_brush_window_resized)
 	brush_window.close_requested.connect(func() -> void: brush_window.hide())
 	_add_brush_row(selected_block_id, 100.0)
 
-func _on_brush_material_search_changed(query: String) -> void:
-	_refresh_brush_material_results(query)
+func _on_brush_window_resized() -> void:
+	if brush_window == null:
+		return
+	var actions := brush_window.find_child("BrushActions", true, false) as GridContainer
+	if actions == null:
+		return
+	var available_width := brush_window.size.x
+	actions.columns = 2 if available_width < 520 else (3 if available_width < 760 else 5)
+	for child in actions.get_children():
+		if child is Button:
+			child.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-func _refresh_brush_material_results(query: String = "") -> void:
+func _on_brush_material_search_changed(_query: String) -> void:
+	if brush_search_timer != null:
+		brush_search_timer.start()
+
+func _refresh_brush_material_results() -> void:
 	if brush_material_results == null:
 		return
 	brush_material_results.clear()
-	var normalized_query := query.strip_edges().to_lower()
+	var normalized_query := brush_material_search.text.strip_edges().to_lower() if brush_material_search != null else ""
+	var matches: Array[Dictionary] = []
 	for entry in block_catalog:
 		var id := str(entry.get("id", ""))
 		var name := str(entry.get("name", ""))
-		var searchable := (name + " " + id + " " + str(entry.get("category", ""))).to_lower()
+		var category := str(entry.get("category", "Bloques"))
+		var searchable := (name + " " + id + " " + category).to_lower()
 		if normalized_query.is_empty() or searchable.contains(normalized_query):
-			brush_material_results.add_item(name + " · " + id)
-			brush_material_results.set_item_metadata(brush_material_results.item_count - 1, id)
+			var score := 0
+			if normalized_query.is_empty(): score = 2
+			elif name.to_lower().begins_with(normalized_query) or id.to_lower().begins_with(normalized_query): score = 0
+			else: score = 1
+			matches.append({"entry": entry, "score": score})
+	matches.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.score) != int(b.score): return int(a.score) < int(b.score)
+		return str(a.entry.get("name", "")).naturalnocasecmp_to(str(b.entry.get("name", ""))) < 0
+	)
+	for match in matches:
+		var entry: Dictionary = match.entry
+		var id := str(entry.get("id", ""))
+		var category := str(entry.get("category", "Bloques"))
+		brush_material_results.add_item("[%s] %s · %s" % [category, str(entry.get("name", id)), id])
+		brush_material_results.set_item_metadata(brush_material_results.item_count - 1, id)
 	if brush_material_results.item_count > 0:
 		brush_material_results.select(0)
 
@@ -2389,7 +2484,9 @@ func _add_brush_row(block_id: String = "", weight: float = 50.0) -> void:
 	row.add_child(picker)
 	var percent := _make_spinbox(0, 100, weight, 1)
 	percent.prefix = "%"
-	percent.custom_minimum_size = Vector2(90, 30)
+	percent.custom_minimum_size = Vector2(100, 40)
+	picker.custom_minimum_size = Vector2(180, 40)
+	remove.custom_minimum_size = Vector2(78, 40)
 	row.add_child(percent)
 	var remove := Button.new()
 	remove.text = "Quitar"
@@ -2929,6 +3026,7 @@ func _open_template_manager() -> void:
 	window.size = Vector2i(360, 480) if OS.has_feature("mobile") else Vector2i(560, 480)
 	window.min_size = Vector2i(300, 320) if OS.has_feature("mobile") else Vector2i(340, 320)
 	window.unresizable = false
+	window.min_size = Vector2i(380, 360) if not OS.has_feature("mobile") else Vector2i(300, 320)
 	add_child(window)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
