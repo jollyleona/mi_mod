@@ -1,6 +1,6 @@
 extends Control
 
-const APP_VERSION := "0.7.0"
+const APP_VERSION := "0.7.1"
 const REPOSITORY_URL := "https://github.com/jollyleona/mi_mod"
 
 func _ready() -> void:
@@ -66,6 +66,9 @@ func _build_home() -> void:
 	projects.add_theme_constant_override("h_separation", 16)
 	projects.add_theme_constant_override("v_separation", 16)
 	root.add_child(projects)
+	projects.resized.connect(func() -> void:
+		projects.columns = 1 if OS.has_feature("mobile") and projects.size.x < 760.0 else 2
+	)
 	projects.add_child(_project_card(
 		"01  ·  EDITOR 3D",
 		"Dungeon Creator",
