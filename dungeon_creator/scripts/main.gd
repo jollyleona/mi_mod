@@ -2235,7 +2235,10 @@ func _refresh_catalog() -> void:
 		var name := str(entry.get("name", ""))
 		var searchable := (id + " " + name + " " + str(entry.get("category", ""))).to_lower()
 		if query.is_empty() or searchable.contains(query):
-			var index := block_list.add_item(name + "\n" + id, _icon_for_block(id))
+			var display_name := name
+			if str(entry.get("category", "")) == "Mi Mod":
+				display_name = "Mi Mod · " + name
+			var index := block_list.add_item(display_name + "\n" + id, _icon_for_block(id))
 			block_list.set_item_tooltip(index, _block_tooltip(entry))
 			block_list.set_item_metadata(index, id)
 			visible_catalog.append(entry)
@@ -2290,6 +2293,8 @@ func _color_for_block(id: String) -> Color:
 		return Color("#6d985b")
 	if key.contains("wood") or key.contains("planks") or key.contains("log"):
 		return Color("#a77b4c")
+	if key.contains("mine_ore_marker"):
+		return Color("#c59a42")
 	if key.contains("ore") or key.contains("raw_"):
 		return Color("#a9a9a2")
 	if key.contains("gold") or key.contains("honey"):
