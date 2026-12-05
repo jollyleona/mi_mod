@@ -93,30 +93,49 @@ func _run_tests() -> void:
 		return
 	print("PASS: NBT GZIP generado y descomprimible.")
 
-	print("TEST: dragged entrance creates frame and explicit air opening")
-	var door_start := {"pos": Vector3i(10,1,10), "normal": Vector3(0,0,-1)}
-	var door_end := {"grid_pos": Vector3i(12,4,10), "position": Vector3(12.5,2.0,10.5)}
+	print("TEST: door tool marks existing blocks without creating a frame")
+	var before_door_count: int = (editor.get("placed_blocks") as Dictionary).size()
+	var door_start := {"pos": Vector3i(1,0,2), "normal": Vector3(0,0,-1)}
+	var door_end := {"grid_pos": Vector3i(3,0,2)}
+	var candidates: Array = editor.call("_door_blocks_in_drag", door_start, door_end)
+	if not _check(candidates.size() == 3, "La selección de puerta no detecta los tres bloques existentes del tramo."):
+		return
 	editor.call("_begin_history_action")
-	editor.call("_create_dragged_door", door_start, door_end)
+	editor.call("_mark_dragged_door", door_start, door_end)
 	editor.call("_commit_history_action")
 	placed = editor.get("placed_blocks")
-	if not _check(placed.has(Vector3i(10,2,10)), "La entrada arrastrada no guarda los bloques de aire del hueco."):
+	if not _check(placed.size() == before_door_count, "Marcar una puerta ha creado o eliminado bloques."):
 		return
-	if not _check(placed[Vector3i(10,2,10)].get("id","") == "minecraft:air", "El espacio interior de la puerta no es aire."):
+	var marked_doors: Array = editor.get("room_doors")
+	if not _check(marked_doors.size() == 2 and marked_doors[1].get("blocks", []).size() == 3, "La puerta no conserva la lista de bloques existentes marcados."):
 		return
-	if not _check(placed.has(Vector3i(9,2,10)), "Falta el bloque izquierdo del marco."):
+	var selection: Dictionary = editor.get("selected_blocks")
+	if not _check(selection.size() == 3, "Los bloques marcados como puerta no quedan seleccionados visualmente."):
 		return
-	if not _check(placed.has(Vector3i(13,2,10)), "Falta el bloque derecho del marco."):
+	var block_nodes: Dictionary = editor.get("block_nodes")
+	var first_selected: StaticBody3D = block_nodes[Vector3i(1,0,2)]
+	if not _check(first_selected.get_node_or_null("SelectionOutline") != null, "Los bloques seleccionados no muestran un reborde visible."):
+		return
+	var catalog_list: ItemList = editor.get("block_list")
+	var preview: TextureRect = editor.get("selected_block_preview")
+	if not _check(catalog_list != null and catalog_list.custom_minimum_size.y >= 260 and catalog_list.item_count > 0, "El selector de bloques no está visible o no tiene espacio suficiente."):
+		return
+	if not _check(preview != null and preview.texture != null, "La previsualización del bloque activo no aparece en el selector."):
 		return
 
-	print("TEST: undo and redo restore full room edits")
+	print("TEST: undo and redo restore door marking metadata")
 	editor.call("_undo")
-	placed = editor.get("placed_blocks")
-	if not _check(not placed.has(Vector3i(10,2,10)), "Ctrl+Z no deshizo la creación de la puerta."):
+	marked_doors = editor.get("room_doors")
+	if not _check(marked_doors.size() == 1, "Ctrl+Z no deshizo la marca de puerta."):
 		return
 	editor.call("_redo")
-	placed = editor.get("placed_blocks")
-	if not _check(placed.has(Vector3i(10,2,10)), "Ctrl+Y no rehízo la creación de la puerta."):
+	marked_doors = editor.get("room_doors")
+	if not _check(marked_doors.size() == 2, "Ctrl+Y no rehízo la marca de puerta."):
+		return
+	var door_room_path := "user://door-marked.mroom"
+	editor.call("_save_room_to_path", door_room_path)
+	var door_json: Variant = JSON.parse_string(FileAccess.get_file_as_string(door_room_path))
+	if not _check(door_json is Dictionary and door_json.get("doors", []).size() == 2 and door_json["doors"][1].get("blocks", []).size() == 3, "El .mroom no guarda los bloques marcados de la puerta."):
 		return
 
 	print("TEST: move and repeat selected pattern")

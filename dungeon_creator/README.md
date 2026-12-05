@@ -2,7 +2,7 @@
 
 Editor independiente de habitaciones 3D para Mi Mod.
 
-## Versión 0.6.1
+## Versión 0.6.2
 
 - Godot 4.7.2 estable.
 - Base de Minecraft Java Edition 1.21.1 (DataVersion 3955).
@@ -11,14 +11,19 @@ Editor independiente de habitaciones 3D para Mi Mod.
 - Lee las texturas originales desde los assets de una instalación local de Minecraft; no redistribuye los PNG del juego.
 - Formato propio de habitación .mroom y exportación de estructuras de Minecraft Java .nbt en GZIP.
 
-## Novedades de 0.6.1
+## Novedades de 0.6.2
+
+- La selección de bloques muestra un reborde amarillo brillante alrededor de cada bloque seleccionado.
+- La herramienta Puerta ya no construye un marco ni coloca aire: arrastrar sobre bloques existentes los marca como parte de una puerta, sin alterar la habitación.
+- Los bloques marcados quedan resaltados en verde y se conservan en .mroom y en los metadatos NBT de Mi Mod.
+- Catálogo de bloques más ancho, visible y con una tarjeta de previsualización grande del bloque activo, búsqueda e iconos mayores.
 
 - Arrastrar en el visor coloca, sustituye o elimina varios bloques en una pasada.
 - Supr elimina inmediatamente el bloque situado bajo el cursor.
 - Ctrl+Z deshace y Ctrl+Y rehace operaciones, incluidas las entradas.
 - La selección se puede desplazar por X, Y y Z.
 - Repetición del patrón en X, Y y Z para construir filas, paredes y volúmenes repetidos.
-- Puertas creadas arrastrando sobre una pared: el editor coloca el marco y guarda aire explícito en el hueco.
+- Puertas marcadas arrastrando sobre bloques ya colocados: no se crean ni eliminan bloques; la selección se guarda como metadato de puerta.
 - Indicador inferior del bloque activo y del bloque bajo el cursor.
 - Se elimina el panel lateral izquierdo y el visor 3D ocupa ese espacio.
 - Copiar, pegar y clonar quedan como atajos y ya no ocupan botones inferiores.
@@ -73,7 +78,7 @@ Nota: esta versión aplica una misma textura cuadrada a las caras visibles del c
 | Eliminar con herramienta | X o arrastrar |
 | Eliminar bajo cursor | Supr |
 | Sustituir | T o arrastrar |
-| Crear puerta | G y arrastrar de una esquina a la otra |
+| Marcar puerta | G y arrastrar sobre bloques ya colocados |
 | Copiar selección | Ctrl + C |
 | Pegar selección | Ctrl + V |
 | Clonar selección | Ctrl + D |
@@ -99,14 +104,14 @@ Ctrl o Shift + clic permite añadir bloques a la selección. Los campos inferior
 - La previsualización utiliza un cubo con una textura común en todas sus caras; no es todavía un render completo de modelos y estados de Minecraft.
 - Los bloques con entidades de bloque (por ejemplo, cofres con inventarios, carteles con texto o spawners configurados) se exportan como el bloque básico; sus datos internos no se editan ni conservan todavía.
 - Las propiedades direccionales se transforman en casos comunes, pero no se ha implementado el ajuste manual de todas las propiedades.
-- Las entradas se guardan como bloques reales de marco y aire más metadatos. Minecraft vanilla no las convierte automáticamente en una entrada de mazmorra del mod.
+- Las puertas son marcas sobre bloques existentes y se guardan como metadatos para que Mi Mod pueda interpretarlas; no se genera automáticamente una abertura.
 - No se redistribuyen texturas del juego; hace falta una instalación local de Minecraft para usar los archivos originales.
 - La exportación Android queda aplazada hasta estabilizar la versión de PC.
 
 ## Probar
 
-1. Descarga MiModDungeonCreator-0.6.1-Windows.zip desde los artefactos de GitHub Actions.
-2. Descomprime y ejecuta MiModDungeonCreator-0.6.1.exe.
+1. Descarga MiModDungeonCreator-0.6.2-Windows.zip desde los artefactos de GitHub Actions.
+2. Descomprime y ejecuta MiModDungeonCreator-0.6.2.exe.
 3. Construye una habitación, guarda un .mroom y exporta un .nbt.
 4. Usa el .mroom para seguir editando y el .nbt para importar la estructura en Minecraft.
 
