@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.6.7"
+const APP_VERSION := "0.6.8"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -952,8 +952,16 @@ func _find_block_in_cell(x: int, y_block: int, z: int) -> Variant:
 			return pos
 	return null
 
+func _is_inside_build_base(pos: Vector3i) -> bool:
+	var half_extent := base_size * 0.5
+	var min_x := BASE_CENTER.x - half_extent
+	var max_x := BASE_CENTER.x + half_extent
+	var min_z := BASE_CENTER.y - half_extent
+	var max_z := BASE_CENTER.y + half_extent
+	return float(pos.x) >= min_x and float(pos.x + 1) <= max_x and float(pos.z) >= min_z and float(pos.z + 1) <= max_z
+
 func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}) -> bool:
-	if pos.y < 0:
+	if pos.y < 0 or not _is_inside_build_base(pos):
 		return false
 	var y_block := floori(float(pos.y) / 2.0)
 	var normalized := pos
@@ -982,6 +990,8 @@ func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}) 
 	return _add_block_visual(normalized, block_id, props)
 
 func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary, refresh_selection: bool = true) -> bool:
+	if pos.y < 0 or not _is_inside_build_base(pos):
+		return false
 	placed_blocks[pos] = {"id": block_id, "properties": properties.duplicate(true)}
 	if block_id in AIR_IDS:
 		if refresh_selection:
@@ -1015,7 +1025,7 @@ func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary, 
 	return true
 
 func _place_block_fast_empty(pos: Vector3i, block_id: String, properties: Dictionary) -> bool:
-	if pos.y < 0:
+	if pos.y < 0 or not _is_inside_build_base(pos):
 		return false
 	var normalized := pos
 	var props := properties.duplicate(true)

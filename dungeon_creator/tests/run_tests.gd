@@ -54,6 +54,31 @@ func _run_tests() -> void:
 	if not _check(placed.size() == 3, "Los bloques o las losas no se han guardado."):
 		return
 
+	print("TEST: building is restricted to the base boundaries")
+	editor.call("_on_base_size_changed", 32)
+	var placed_before_bounds: int = (editor.get("placed_blocks") as Dictionary).size()
+	if not _check(not bool(editor.call("_place_block", Vector3i(24,0,2), "minecraft:stone")), "Se pudo colocar un bloque fuera del borde +X de la base."):
+		return
+	if not _check(not bool(editor.call("_place_block", Vector3i(-9,0,2), "minecraft:stone")), "Se pudo colocar un bloque fuera del borde -X de la base."):
+		return
+	if not _check(not bool(editor.call("_place_block", Vector3i(2,0,24), "minecraft:stone")), "Se pudo colocar un bloque fuera del borde +Z de la base."):
+		return
+	if not _check(not bool(editor.call("_place_block", Vector3i(2,0,-9), "minecraft:stone")), "Se pudo colocar un bloque fuera del borde -Z de la base."):
+		return
+	if not _check(not bool(editor.call("_place_block_fast_empty", Vector3i(24,0,2), "minecraft:stone", {})), "La ruta rápida permitió construir fuera de la base."):
+		return
+	if not _check(not bool(editor.call("_add_block_visual", Vector3i(24,0,2), "minecraft:stone", {})), "La carga/creación directa permitió construir fuera de la base."):
+		return
+	if not _check(bool(editor.call("_place_block", Vector3i(-8,0,-8), "minecraft:stone")), "No se puede construir justo en la esquina interior de la base."):
+		return
+	if not _check(bool(editor.call("_place_block", Vector3i(23,0,23), "minecraft:stone")), "No se puede construir junto al borde interior de la base."):
+		return
+	if not _check((editor.get("placed_blocks") as Dictionary).size() == placed_before_bounds + 2, "Se han añadido bloques incorrectos durante la prueba de límites."):
+		return
+	editor.call("_remove_block", Vector3i(-8,0,-8))
+	editor.call("_remove_block", Vector3i(23,0,23))
+	editor.call("_on_base_size_changed", 48)
+
 	print("TEST: rectangle selection and three-axis gizmo")
 	var selection_probe: Dictionary = {Vector3i(1,0,2): true, Vector3i(2,0,2): true}
 	editor.set("selected_blocks", selection_probe)

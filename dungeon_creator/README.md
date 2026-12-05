@@ -2,7 +2,7 @@
 
 Editor independiente de habitaciones 3D para Mi Mod.
 
-## Versión 0.6.7
+## Versión 0.6.8
 
 - Godot 4.7.2 estable.
 - Base de Minecraft Java Edition 1.21.1 (DataVersion 3955).
@@ -11,9 +11,14 @@ Editor independiente de habitaciones 3D para Mi Mod.
 - Lee las texturas originales desde los assets de una instalación local de Minecraft; no redistribuye los PNG del juego.
 - Formato propio de habitación .mroom y exportación de estructuras de Minecraft Java .nbt en GZIP.
 
+## Novedades de 0.6.8
+
+- La construcción queda limitada a los bordes de la base: no se pueden colocar bloques fuera de ella, tampoco mediante pintado, duplicado, extensión, simetría, ruta rápida o carga de habitaciones.
+- Las pruebas verifican los cuatro bordes y permiten construir hasta la última celda interior.
+
 ## Novedades de 0.6.7
 
-- El control ahora modifica el tamaño de la base cuadrada (8–128 bloques), no las subdivisiones de la cuadrícula.
+- El control modifica el tamaño de la base cuadrada (8–128 bloques), no las subdivisiones de la cuadrícula.
 - La base visual, la colisión y la cuadrícula se redimensionan juntas desde un centro fijo; cada cuadrado conserva siempre 1×1 bloque.
 
 ## Novedades de 0.6.6
