@@ -67,6 +67,7 @@ var toolbar_drag_suppress_click := false
 var mirror_coordinate_buttons: Dictionary = {}
 var mirror_coordinate_adjusters: Dictionary = {}
 var brush_results_scroll: ScrollContainer
+var brush_add_found_button: Button
 var mirror_mode_value := 0
 var mirror_axis_value := 0
 var base_linked := true
@@ -2440,16 +2441,17 @@ func _build_brush_editor() -> void:
 	brush_material_results.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	brush_material_results.select_mode = ItemList.SELECT_SINGLE
 	brush_results_scroll.add_child(brush_material_results)
-	var add_found_button := Button.new()
-	add_found_button.text = "Añadir material seleccionado"
-	add_found_button.custom_minimum_size = Vector2(0, 40)
-	add_found_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_found_button.pressed.connect(func() -> void:
+	brush_add_found_button = Button.new()
+	brush_add_found_button.text = "Añadir material seleccionado"
+	brush_add_found_button.custom_minimum_size = Vector2(0, 40)
+	brush_add_found_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	brush_add_found_button.visible = false
+	brush_add_found_button.pressed.connect(func() -> void:
 		var selected_items: PackedInt32Array = brush_material_results.get_selected_items() if brush_material_results != null else PackedInt32Array()
 		if not selected_items.is_empty():
 			_add_brush_row(str(brush_material_results.get_item_metadata(selected_items[0])), 50.0)
 	)
-	root_box.add_child(add_found_button)
+	root_box.add_child(brush_add_found_button)
 	brush_search_timer = Timer.new()
 	brush_search_timer.one_shot = true
 	brush_search_timer.wait_time = 0.16
@@ -2474,6 +2476,7 @@ func _build_brush_editor() -> void:
 	brush_name_field.placeholder_text = "Nombre del pincel"
 	root_box.add_child(brush_name_field)
 	var materials_title := Label.new()
+	materials_title.name = "BrushMaterialsTitle"
 	materials_title.text = "Materiales que componen el pincel"
 	materials_title.add_theme_color_override("font_color", Color("#e8edf4"))
 	root_box.add_child(materials_title)
@@ -2488,7 +2491,7 @@ func _build_brush_editor() -> void:
 	scroll.add_child(brush_rows)
 	var actions := GridContainer.new()
 	actions.name = "BrushActions"
-	actions.columns = 2 if mobile_brush else 5
+	actions.columns = 2 if mobile_brush else 4
 	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_box.add_child(actions)
 	var add_button := Button.new()
@@ -2529,6 +2532,9 @@ func _build_brush_editor() -> void:
 	brush_window.close_requested.connect(func() -> void: brush_window.hide())
 	_add_brush_row(selected_block_id, 100.0)
 
+func _clear_toolbar_drag_suppression() -> void:
+	toolbar_drag_suppress_click = false
+
 func _attach_toolbar_drag_handle(control: Control, target_scroll: ScrollContainer) -> void:
 	var drag_state := {"active": false, "dragging": false}
 	control.gui_input.connect(func(event: InputEvent) -> void:
@@ -2538,6 +2544,8 @@ func _attach_toolbar_drag_handle(control: Control, target_scroll: ScrollContaine
 				drag_state.dragging = false
 			else:
 				drag_state.active = false
+				if bool(drag_state.dragging):
+					call_deferred("_clear_toolbar_drag_suppression")
 		elif event is InputEventMouseMotion and bool(drag_state.active):
 			var motion := event as InputEventMouseMotion
 			if absf(motion.relative.x) > 2.0:
@@ -2593,8 +2601,11 @@ func _on_brush_window_resized() -> void:
 func _on_brush_material_search_changed(query: String) -> void:
 	if brush_material_search != null and brush_material_search.text != query:
 		brush_material_search.text = query
+	var searching := not query.strip_edges().is_empty()
 	if brush_results_scroll != null:
-		brush_results_scroll.visible = not query.strip_edges().is_empty()
+		brush_results_scroll.visible = searching
+	if brush_add_found_button != null:
+		brush_add_found_button.visible = searching
 	if brush_search_timer != null:
 		brush_search_timer.start()
 
