@@ -392,7 +392,8 @@ func _run_tests() -> void:
 		return	var brush_results_scroll := editor.get("brush_results_scroll") as ScrollContainer
 	if not _check(brush_results_scroll != null and brush_results_scroll.visible, "Los resultados del buscador no aparecen como desplegable al buscar."):
 		return
-	if not _check(editor.find_child("BrushActions", true, false) != null and editor.find_child("Materiales que componen el pincel", true, false) == null, "No se construyó correctamente la zona de composición del pincel."):
+	var brush_rows := editor.get("brush_rows") as VBoxContainer
+	if not _check(editor.find_child("BrushActions", true, false) != null and editor.find_child("BrushMaterialsTitle", true, false) != null and brush_rows != null and brush_rows.get_child_count() > 0, "No se ve el listado de materiales que componen el pincel."):
 		return
 	var brush_actions := editor.find_child("BrushActions", true, false) as GridContainer
 	var close_exists := false
@@ -408,6 +409,10 @@ func _run_tests() -> void:
 	editor.call("_on_brush_material_search_changed", "Mena Tier I")
 	await create_timer(0.25).timeout
 	if not _check(brush_results.item_count == 1 and str(brush_results.get_item_metadata(0)) == "mi_mod:mine_ore_marker", "El buscador no encuentra Mena Tier I en la categoría Mi Mod."):
+		return
+	editor.call("_on_brush_material_search_changed", "")
+	await create_timer(0.25).timeout
+	if not _check(not brush_results_scroll.visible and not (editor.get("brush_add_found_button") as Button).visible, "El desplegable de materiales no se oculta al dejar de buscar."):
 		return
 	print("TEST: deleting saved brush presets")
 	editor.set("brush_presets", {"TestBrush":[{"id":"minecraft:stone","weight":100.0}]})
