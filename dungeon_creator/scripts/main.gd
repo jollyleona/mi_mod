@@ -216,7 +216,7 @@ func _build_interface() -> void:
 	layout.add_theme_constant_override("separation", 10)
 	margin.add_child(layout)
 
-remove blank panel	var center := VBoxContainer.new()
+	var center := VBoxContainer.new()
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.add_theme_constant_override("separation", 7)
