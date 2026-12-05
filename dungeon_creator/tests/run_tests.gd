@@ -163,6 +163,25 @@ func _run_tests() -> void:
 		return
 	if not _check(editor.get("mirror_mode_group") is ButtonGroup and editor.get("mirror_axis_group") is ButtonGroup and editor.get("slab_half_group") is ButtonGroup and editor.get("stair_facing_group") is ButtonGroup and editor.get("stair_half_group") is ButtonGroup, "Las opciones de losas y escaleras no usan botones directos."):
 		return
+	editor.set("selected_block_id", "minecraft:stone")
+	editor.call("_refresh_block_property_controls")
+	if not _check(not (editor.get("slab_options_container") as HBoxContainer).visible and not (editor.get("stair_options_container") as HBoxContainer).visible, "Las opciones especiales aparecen con un bloque normal."):
+		return
+	editor.set("selected_block_id", "minecraft:oak_slab")
+	editor.call("_refresh_block_property_controls")
+	if not _check((editor.get("slab_options_container") as HBoxContainer).visible and not (editor.get("stair_options_container") as HBoxContainer).visible, "Las opciones de losa no aparecen solo al seleccionar una losa."):
+		return
+	editor.set("selected_block_id", "minecraft:oak_stairs")
+	editor.call("_refresh_block_property_controls")
+	if not _check(not (editor.get("slab_options_container") as HBoxContainer).visible and (editor.get("stair_options_container") as HBoxContainer).visible, "Las opciones de escalera no aparecen solo al seleccionar escaleras."):
+		return
+	editor.call("_on_stair_facing_changed", "east")
+	editor.call("_on_stair_half_changed", "top")
+	var stair_properties: Dictionary = editor.call("_default_properties_for_selected")
+	if not _check(stair_properties.get("facing") == "east" and stair_properties.get("half") == "top", "La orientación o mitad de la escalera no se guarda en sus propiedades."):
+		return
+	editor.set("selected_block_id", "minecraft:stone")
+	editor.call("_refresh_block_property_controls")
 	var y_mirrored: Array = editor.call("_mirror_positions", Vector3i(3,4,5))
 	if not _check(y_mirrored.has(Vector3i(3,-4,5)), "El espejo en el eje Y no refleja alrededor del centro configurado."):
 		return
