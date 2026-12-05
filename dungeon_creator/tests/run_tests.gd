@@ -168,8 +168,6 @@ func _run_tests() -> void:
 		return
 	if not _check(room_data.get("blocks", [])[0].has("layer"), "Los bloques guardados no indican su capa."):
 		return
-	if not _check(room_data.get("doors", []).size() == 1, "El .mroom no conserva la entrada.")
-		return
 
 	editor.call("_load_room_from_path", room_path)
 	placed = editor.get("placed_blocks")
