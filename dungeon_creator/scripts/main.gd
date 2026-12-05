@@ -1474,7 +1474,7 @@ func _commit_history_action() -> void:
 	var after := _snapshot_room_state()
 	var changed: bool = bool(history_before.get("blocks", {}) != after.get("blocks", {}) or history_before.get("doors", []) != after.get("doors", []))
 	if changed:
-		undo_stack.append(history_before)
+		undo_stack.append(history_before.duplicate(true))
 		if undo_stack.size() > 100:
 			undo_stack.pop_front()
 		redo_stack.clear()
