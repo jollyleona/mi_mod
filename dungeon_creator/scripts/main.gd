@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.6.2"
+const APP_VERSION := "0.6.3"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -73,6 +73,22 @@ var camera_distance := 27.0
 var orbiting := false
 var panning := false
 var mirror_center := Vector2(8.0, 8.0)
+var mirror_center_y := 0.0
+var mirror_adjustments: HBoxContainer
+var mirror_center_y_spin: SpinBox
+var mirror_plane_node: MeshInstance3D
+var selection_rect: Panel
+var selection_dragging := false
+var selection_drag_start := Vector2.ZERO
+var selection_drag_end := Vector2.ZERO
+var selection_drag_additive := false
+var selection_gizmo: Node3D
+var gizmo_dragging := false
+var gizmo_drag_axis_index := -1
+var gizmo_drag_start := Vector2.ZERO
+var gizmo_drag_center := Vector3.ZERO
+var gizmo_drag_original_selection: Dictionary = {}
+var transform_mode := "extend"
 
 func _ready() -> void:
 	_load_catalog()
@@ -163,7 +179,10 @@ func _set_minecraft_assets_root(path: String) -> void:
 func _update_texture_status() -> void:
 	if texture_status_label == null:
 		return
-	if minecraft_asset_objects.is_empty():
+	var embedded_count := DirAccess.get_files_at("res://data/minecraft_textures").size() if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://data/minecraft_textures")) else 0
+	if embedded_count > 0:
+		texture_status_label.text = "Texturas originales integradas · %d archivos" % embedded_count
+	elif minecraft_asset_objects.is_empty():
 		texture_status_label.text = "Texturas no detectadas · pulsa «Texturas» para elegir assets"
 	else:
 		texture_status_label.text = "Texturas de Minecraft localizadas · %d referencias disponibles" % minecraft_asset_objects.size()
@@ -193,12 +212,17 @@ func _load_block_texture(block_id: String) -> Texture2D:
 		return null
 	if texture_image_cache.has(texture_name):
 		return texture_image_cache[texture_name] as Texture2D
-	var path := _block_texture_path(block_id)
 	var texture: Texture2D = null
-	if not path.is_empty() and FileAccess.file_exists(path):
-		var image := Image.new()
-		if image.load(path) == OK and not image.is_empty():
-			texture = ImageTexture.create_from_image(image)
+	var embedded_path := "res://data/minecraft_textures/" + texture_name + ".png"
+	var image := Image.new()
+	if FileAccess.file_exists(embedded_path) and image.load(embedded_path) == OK and not image.is_empty():
+		texture = ImageTexture.create_from_image(image)
+	else:
+		var path := _block_texture_path(block_id)
+		if not path.is_empty() and FileAccess.file_exists(path):
+			var local_image := Image.new()
+			if local_image.load(path) == OK and not local_image.is_empty():
+				texture = ImageTexture.create_from_image(local_image)
 	texture_image_cache[texture_name] = texture
 	return texture
 
@@ -254,6 +278,16 @@ func _build_interface() -> void:
 	viewport_container.mouse_filter = Control.MOUSE_FILTER_STOP
 	viewport_container.gui_input.connect(_on_viewport_gui_input)
 	center.add_child(viewport_container)
+	selection_rect = Panel.new()
+	selection_rect.visible = false
+	selection_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	selection_rect.z_index = 100
+	var selection_style := StyleBoxFlat.new()
+	selection_style.bg_color = Color(0.18, 0.52, 0.95, 0.18)
+	selection_style.border_color = Color("#65baff")
+	selection_style.set_border_width_all(2)
+	selection_rect.add_theme_stylebox_override("panel", selection_style)
+	add_child(selection_rect)
 
 	world_viewport = SubViewport.new()
 	world_viewport.size = Vector2i(1280, 720)
@@ -302,19 +336,28 @@ func _build_interface() -> void:
 	mirror_mode_option.add_item("8 lados", 3)
 	mirror_mode_option.item_selected.connect(_on_mirror_mode_changed)
 	options.add_child(mirror_mode_option)
-	_add_small_label(options, "Eje")
+	mirror_adjustments = HBoxContainer.new()
+	mirror_adjustments.add_theme_constant_override("separation", 6)
+	options.add_child(mirror_adjustments)
+	_add_small_label(mirror_adjustments, "Eje")
 	mirror_axis_option = OptionButton.new()
 	mirror_axis_option.add_item("X", 0)
-	mirror_axis_option.add_item("Z", 1)
-	options.add_child(mirror_axis_option)
-	_add_small_label(options, "Centro X")
+	mirror_axis_option.add_item("Y", 1)
+	mirror_axis_option.add_item("Z", 2)
+	mirror_axis_option.item_selected.connect(_on_mirror_axis_changed)
+	mirror_adjustments.add_child(mirror_axis_option)
+	_add_small_label(mirror_adjustments, "Centro X")
 	mirror_center_x = _make_spinbox(-256, 256, 8, 0.5)
 	mirror_center_x.value_changed.connect(_on_mirror_center_x_changed)
-	options.add_child(mirror_center_x)
-	_add_small_label(options, "Z")
+	mirror_adjustments.add_child(mirror_center_x)
+	_add_small_label(mirror_adjustments, "Y")
+	mirror_center_y_spin = _make_spinbox(-128, 128, 0, 0.5)
+	mirror_center_y_spin.value_changed.connect(_on_mirror_center_y_changed)
+	mirror_adjustments.add_child(mirror_center_y_spin)
+	_add_small_label(mirror_adjustments, "Z")
 	mirror_center_z = _make_spinbox(-256, 256, 8, 0.5)
 	mirror_center_z.value_changed.connect(_on_mirror_center_z_changed)
-	options.add_child(mirror_center_z)
+	mirror_adjustments.add_child(mirror_center_z)
 	_add_small_label(options, "Entrada")
 	door_side_option = OptionButton.new()
 	door_side_option.add_item("Norte", 0)
@@ -335,40 +378,13 @@ func _build_interface() -> void:
 	slab_half_option.item_selected.connect(_on_slab_half_changed)
 	options.add_child(slab_half_option)
 
-	var transform_scroll := ScrollContainer.new()
-	transform_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	transform_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	transform_scroll.custom_minimum_size = Vector2(0, 38)
-	tool_column.add_child(transform_scroll)
-	var transform_row := HBoxContainer.new()
-	transform_row.add_theme_constant_override("separation", 7)
-	transform_scroll.add_child(transform_row)
-	_add_small_label(transform_row, "Mover ΔX")
+	# Kept as non-visible compatibility controls for scripted tests; transforms are now performed with the 3D gizmo.
 	move_x_spin = _make_spinbox(-256, 256, 0, 1)
-	transform_row.add_child(move_x_spin)
-	_add_small_label(transform_row, "ΔY")
 	move_y_spin = _make_spinbox(-128, 128, 0, 0.5)
-	transform_row.add_child(move_y_spin)
-	_add_small_label(transform_row, "ΔZ")
 	move_z_spin = _make_spinbox(-256, 256, 0, 1)
-	transform_row.add_child(move_z_spin)
-	var move_button := Button.new()
-	move_button.text = "Mover selección"
-	move_button.pressed.connect(_move_selection)
-	transform_row.add_child(move_button)
-	_add_small_label(transform_row, "Repetir X")
 	repeat_x_spin = _make_spinbox(1, 16, 1, 1)
-	transform_row.add_child(repeat_x_spin)
-	_add_small_label(transform_row, "Y")
 	repeat_y_spin = _make_spinbox(1, 16, 1, 1)
-	transform_row.add_child(repeat_y_spin)
-	_add_small_label(transform_row, "Z")
 	repeat_z_spin = _make_spinbox(1, 16, 1, 1)
-	transform_row.add_child(repeat_z_spin)
-	var repeat_button := Button.new()
-	repeat_button.text = "Repetir patrón"
-	repeat_button.pressed.connect(_repeat_selection)
-	transform_row.add_child(repeat_button)
 
 	var footer := HBoxContainer.new()
 	tool_column.add_child(footer)
@@ -545,6 +561,7 @@ func _build_world() -> void:
 	camera.fov = 52.0
 	world_root.add_child(camera)
 	_create_floor_and_grid()
+	_create_mirror_plane()
 
 func _create_floor_and_grid() -> void:
 	var floor_mesh := MeshInstance3D.new()
@@ -609,18 +626,37 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			viewport_container.accept_event()
 		elif mouse_event.button_index == MOUSE_BUTTON_LEFT:
 			if mouse_event.pressed:
-				if current_tool in ["place", "erase", "replace", "door"]:
+				if current_tool == "select":
+					var gizmo_axis := _hit_gizmo_axis(mouse_event.position)
+					if gizmo_axis >= 0:
+						_begin_gizmo_drag(gizmo_axis, mouse_event.position)
+					else:
+						selection_dragging = true
+						selection_drag_start = mouse_event.position
+						selection_drag_end = mouse_event.position
+						selection_drag_additive = mouse_event.ctrl_pressed or mouse_event.shift_pressed
+						_update_selection_rectangle()
+				elif current_tool in ["place", "erase", "replace", "door"]:
 					_begin_history_action()
-				if current_tool == "door":
-					_start_door_drag(mouse_event.position)
+					if current_tool == "door":
+						_start_door_drag(mouse_event.position)
 				elif current_tool in ["place", "erase", "replace"]:
 					mouse_painting = true
 					paint_last_cell = null
 					_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
-				else:
-					_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
 			else:
-				if current_tool == "door" and not door_drag_start.is_empty():
+				if selection_dragging:
+					selection_dragging = false
+					if selection_rect != null:
+						selection_rect.visible = false
+					if selection_drag_start.distance_to(selection_drag_end) >= 6.0:
+						_select_blocks_in_screen_rect(selection_drag_start, selection_drag_end, selection_drag_additive)
+					else:
+						_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
+				elif gizmo_dragging:
+					gizmo_dragging = false
+					_commit_history_action()
+				elif current_tool == "door" and not door_drag_start.is_empty():
 					var end_hit := _raycast_world(mouse_event.position)
 					if not end_hit.is_empty():
 						_mark_dragged_door(door_drag_start, end_hit)
@@ -642,6 +678,13 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 		elif panning:
 			camera_target += (-camera.global_transform.basis.x * motion.relative.x + camera.global_transform.basis.y * motion.relative.y) * camera_distance * 0.0015
 			_update_camera()
+			viewport_container.accept_event()
+		elif selection_dragging and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			selection_drag_end = motion.position
+			_update_selection_rectangle()
+			viewport_container.accept_event()
+		elif gizmo_dragging and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			_update_gizmo_drag(motion.position)
 			viewport_container.accept_event()
 		elif mouse_painting and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 			_handle_world_click(motion.position, false, false, true)
@@ -944,6 +987,8 @@ func _mirror_positions(pos: Vector3i) -> Array[Vector3i]:
 	if mode == 1:
 		if axis == 0:
 			result.append(Vector3i(roundi(cx - dx), pos.y, pos.z))
+		elif axis == 1:
+			result.append(Vector3i(pos.x, roundi(mirror_center_y * 2.0 - float(pos.y)), pos.z))
 		else:
 			result.append(Vector3i(pos.x, pos.y, roundi(cz - dz)))
 	elif mode == 2:
@@ -971,17 +1016,254 @@ func _rotate_offset(dx: float, dz: float, turns: int) -> Vector2:
 		2: return Vector2(-dx, -dz)
 		_: return Vector2(dz, -dx)
 
+func _create_mirror_plane() -> void:
+	mirror_plane_node = MeshInstance3D.new()
+	mirror_plane_node.name = "MirrorCenterPlane"
+	var plane_mesh := PlaneMesh.new()
+	plane_mesh.size = Vector2(48.0, 48.0)
+	mirror_plane_node.mesh = plane_mesh
+	var plane_material := StandardMaterial3D.new()
+	plane_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	plane_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	plane_material.albedo_color = Color(0.22, 0.72, 1.0, 0.20)
+	plane_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	plane_material.no_depth_test = true
+	mirror_plane_node.material_override = plane_material
+	world_root.add_child(mirror_plane_node)
+	_update_mirror_plane()
+
+func _update_mirror_plane() -> void:
+	if mirror_plane_node == null or mirror_axis_option == null or mirror_mode_option == null:
+		return
+	var active := mirror_mode_option.get_selected_id() != 0
+	mirror_plane_node.visible = active
+	if not active:
+		return
+	var axis := mirror_axis_option.get_selected_id()
+	mirror_plane_node.position = Vector3(mirror_center.x, mirror_center_y, mirror_center.y)
+	mirror_plane_node.rotation = Vector3.ZERO
+	if axis == 0:
+		mirror_plane_node.rotation.y = PI * 0.5
+	elif axis == 1:
+		mirror_plane_node.rotation.x = PI * 0.5
+
 func _on_mirror_mode_changed(_index: int) -> void:
+	if mirror_adjustments != null:
+		mirror_adjustments.visible = mirror_mode_option.get_selected_id() != 0
+	_update_mirror_plane()
 	_set_status("Modo espejo actualizado.")
+
+func _on_mirror_axis_changed(_index: int) -> void:
+	_update_mirror_plane()
+
+func _on_mirror_center_y_changed(value: float) -> void:
+	mirror_center_y = value
+	_update_mirror_plane()
 
 func _on_mirror_center_x_changed(value: float) -> void:
 	mirror_center.x = value
+	_update_mirror_plane()
 
 func _on_mirror_center_z_changed(value: float) -> void:
 	mirror_center.y = value
+	_update_mirror_plane()
 
 func _on_slab_half_changed(index: int) -> void:
 	selected_slab_half = "bottom" if index == 0 else "top"
+
+func _update_selection_rectangle() -> void:
+	if selection_rect == null or viewport_container == null:
+		return
+	var origin := viewport_container.get_global_rect().position
+	var low := selection_drag_start.min(selection_drag_end)
+	var high := selection_drag_start.max(selection_drag_end)
+	selection_rect.position = origin + low
+	selection_rect.size = high - low
+	selection_rect.visible = true
+
+func _select_blocks_in_screen_rect(start: Vector2, finish: Vector2, additive: bool) -> void:
+	if not additive:
+		selected_blocks.clear()
+	var low := start.min(finish)
+	var high := start.max(finish)
+	var scale := Vector2(viewport_container.size.x / maxf(float(world_viewport.size.x), 1.0), viewport_container.size.y / maxf(float(world_viewport.size.y), 1.0))
+	for key in block_nodes.keys():
+		var body: StaticBody3D = block_nodes[key]
+		var screen := camera.unproject_position(body.global_position) * scale
+		if not camera.is_position_behind(body.global_position) and screen.x >= low.x and screen.x <= high.x and screen.y >= low.y and screen.y <= high.y:
+			selected_blocks[key] = true
+	selected_grid_pos = selected_blocks.keys()[0] if selected_blocks.size() == 1 else null
+	_refresh_selection_visuals()
+	_set_status("Seleccionados %d bloque(s) mediante recuadro." % selected_blocks.size())
+
+func _gizmo_screen_position(world_position: Vector3) -> Vector2:
+	var scale := Vector2(viewport_container.size.x / maxf(float(world_viewport.size.x), 1.0), viewport_container.size.y / maxf(float(world_viewport.size.y), 1.0))
+	return camera.unproject_position(world_position) * scale
+
+func _hit_gizmo_axis(mouse_position: Vector2) -> int:
+	if selection_gizmo == null or selected_blocks.is_empty():
+		return -1
+	var center := selection_gizmo.global_position
+	var center_screen := _gizmo_screen_position(center)
+	var axes := [Vector3.RIGHT, Vector3.UP, Vector3.FORWARD]
+	var best_axis := -1
+	var best_distance := 14.0
+	for i in range(axes.size()):
+		var end_screen := _gizmo_screen_position(center + axes[i] * 2.65)
+		var segment := end_screen - center_screen
+		var t := clampf((mouse_position - center_screen).dot(segment) / maxf(segment.length_squared(), 0.001), 0.0, 1.0)
+		var distance := mouse_position.distance_to(center_screen + segment * t)
+		if distance < best_distance and not camera.is_position_behind(center + axes[i] * 2.65):
+			best_distance = distance
+			best_axis = i
+	return best_axis
+
+func _begin_gizmo_drag(axis_index: int, mouse_position: Vector2) -> void:
+	if selected_blocks.is_empty():
+		return
+	_begin_history_action()
+	gizmo_dragging = true
+	gizmo_drag_axis_index = axis_index
+	gizmo_drag_start = mouse_position
+	gizmo_drag_center = selection_gizmo.global_position
+	gizmo_drag_original_selection = selected_blocks.duplicate(true)
+	_set_status("Eje %s · modo %s (1 extender / 2 mover)." % [["X", "Y", "Z"][axis_index], transform_mode])
+
+func _update_gizmo_drag(mouse_position: Vector2) -> void:
+	if not gizmo_dragging or history_before.is_empty():
+		return
+	var axes := [Vector3.RIGHT, Vector3.UP, Vector3.FORWARD]
+	var axis: Vector3 = axes[gizmo_drag_axis_index]
+	var screen_start := _gizmo_screen_position(gizmo_drag_center)
+	var screen_end := _gizmo_screen_position(gizmo_drag_center + axis * 3.0)
+	var screen_axis := screen_end - screen_start
+	if screen_axis.length() < 2.0:
+		return
+	var world_amount := (mouse_position - gizmo_drag_start).dot(screen_axis.normalized()) / (screen_axis.length() / 3.0)
+	var offset := Vector3i.ZERO
+	if gizmo_drag_axis_index == 1:
+		offset.y = roundi(world_amount * 2.0)
+	elif gizmo_drag_axis_index == 0:
+		offset.x = roundi(world_amount)
+	else:
+		offset.z = roundi(world_amount)
+	_restore_room_state(history_before)
+	selected_blocks = gizmo_drag_original_selection.duplicate(true)
+	if transform_mode == "move":
+		_move_selection_preview(offset)
+	else:
+		var amount := offset.x if gizmo_drag_axis_index == 0 else offset.y if gizmo_drag_axis_index == 1 else offset.z
+		_extend_selection_preview(gizmo_drag_axis_index, amount)
+	_refresh_selection_visuals()
+
+func _move_selection_preview(offset: Vector3i) -> void:
+	if offset == Vector3i.ZERO:
+		return
+	var entries: Array = []
+	for key in selected_blocks.keys():
+		entries.append({"pos": key, "record": placed_blocks[key].duplicate(true)})
+	var selected_cells := selected_blocks.duplicate(true)
+	for entry in entries:
+		var target: Vector3i = entry["pos"] + offset
+		var occupied: Variant = _find_block_in_cell(target.x, floori(float(target.y) / 2.0), target.z)
+		if occupied != null and not selected_cells.has(occupied):
+			return
+	for entry in entries:
+		_remove_block(entry["pos"])
+	var moved := {}
+	for entry in entries:
+		var target: Vector3i = entry["pos"] + offset
+		var record: Dictionary = entry["record"]
+		if _place_block(target, str(record["id"]), record.get("properties", {})):
+			moved[target] = true
+	selected_blocks = moved
+
+func _extend_selection_preview(axis_index: int, signed_offset: int) -> void:
+	if signed_offset == 0:
+		return
+	var entries: Array = []
+	var min_value := 2147483647
+	var max_value := -2147483647
+	for key in selected_blocks.keys():
+		var pos: Vector3i = key
+		var value := pos.x if axis_index == 0 else pos.y if axis_index == 1 else pos.z
+		min_value = mini(min_value, value)
+		max_value = maxi(max_value, value)
+		entries.append({"pos": pos, "record": placed_blocks[pos].duplicate(true)})
+	var pattern_step := max_value - min_value + (2 if axis_index == 1 else 1)
+	var layers := mini(64, maxi(1, floori(float(abs(signed_offset)) / float(maxi(pattern_step, 1)))))
+	var direction := 1 if signed_offset > 0 else -1
+	var expanded := selected_blocks.duplicate(true)
+	for layer in range(1, layers + 1):
+		for entry in entries:
+			var source: Vector3i = entry["pos"]
+			var delta := pattern_step * direction * layer
+			var target := source + (Vector3i(delta, 0, 0) if axis_index == 0 else Vector3i(0, delta, 0) if axis_index == 1 else Vector3i(0, 0, delta))
+			if placed_blocks.has(target):
+				continue
+			var record: Dictionary = entry["record"]
+			if _place_block(target, str(record["id"]), record.get("properties", {})):
+				expanded[target] = true
+	selected_blocks = expanded
+
+func _update_selection_gizmo() -> void:
+	if selection_gizmo != null and is_instance_valid(selection_gizmo):
+		selection_gizmo.queue_free()
+	selection_gizmo = null
+	if selected_blocks.is_empty() or world_root == null:
+		return
+	var min_bounds := Vector3(INF, INF, INF)
+	var max_bounds := Vector3(-INF, -INF, -INF)
+	for key in selected_blocks.keys():
+		if not block_nodes.has(key):
+			continue
+		var body: StaticBody3D = block_nodes[key]
+		var mesh_node := body.get_node_or_null("MeshInstance3D") as MeshInstance3D
+		if mesh_node == null:
+			continue
+		var box := mesh_node.mesh as BoxMesh
+		var half := box.size * 0.5
+		min_bounds = min_bounds.min(body.global_position - half)
+		max_bounds = max_bounds.max(body.global_position + half)
+	if min_bounds.x == INF:
+		return
+	selection_gizmo = Node3D.new()
+	selection_gizmo.name = "SelectionAxisGizmo"
+	selection_gizmo.position = (min_bounds + max_bounds) * 0.5
+	world_root.add_child(selection_gizmo)
+	var colors := [Color("#ff5b5b"), Color("#70e08b"), Color("#62aaff")]
+	for i in range(3):
+		var axis_root := Node3D.new()
+		var axis := [Vector3.RIGHT, Vector3.UP, Vector3.FORWARD][i]
+		if i == 0:
+			axis_root.rotation.z = -PI * 0.5
+		elif i == 2:
+			axis_root.rotation.x = PI * 0.5
+		var shaft := MeshInstance3D.new()
+		var shaft_mesh := CylinderMesh.new()
+		shaft_mesh.top_radius = 0.035
+		shaft_mesh.bottom_radius = 0.035
+		shaft_mesh.height = 2.25
+		shaft.mesh = shaft_mesh
+		shaft.position = Vector3(0, 1.1, 0)
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.albedo_color = colors[i]
+		material.emission_enabled = true
+		material.emission = colors[i]
+		material.emission_energy_multiplier = 1.1
+		shaft.material_override = material
+		axis_root.add_child(shaft)
+		var arrow := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 0.15
+		cone.height = 0.38
+		arrow.mesh = cone
+		arrow.position = Vector3(0, 2.38, 0)
+		arrow.material_override = material
+		axis_root.add_child(arrow)
+		selection_gizmo.add_child(axis_root)
 
 func _select_block(pos: Vector3i, ctrl_pressed: bool, shift_pressed: bool) -> void:
 	if not ctrl_pressed and not shift_pressed:
@@ -1043,6 +1325,7 @@ func _refresh_selection_visuals() -> void:
 		else:
 			if outline != null:
 				outline.queue_free()
+	_update_selection_gizmo()
 
 func _add_selection_edge(parent: Node3D, dimensions: Vector3, offset: Vector3, material: Material) -> void:
 	var edge := MeshInstance3D.new()
@@ -1127,6 +1410,11 @@ func _move_selection() -> void:
 		_set_status("Selecciona bloques para moverlos.")
 		return
 	var offset := Vector3i(roundi(move_x_spin.value), roundi(move_y_spin.value * 2.0), roundi(move_z_spin.value))
+	_move_selection_by_offset(offset)
+
+func _move_selection_by_offset(offset: Vector3i) -> void:
+	if selected_blocks.is_empty():
+		return
 	if offset == Vector3i.ZERO:
 		_set_status("Indica un desplazamiento distinto de cero.")
 		return
@@ -1811,6 +2099,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_Y: _redo()
 		return
 	match key.keycode:
+		KEY_1:
+			transform_mode = "extend"
+			_set_status("Modo EXTENDER · los ejes repiten el patrón seleccionado.")
+			return
+		KEY_2:
+			transform_mode = "move"
+			_set_status("Modo MOVER · los ejes desplazan la selección.")
+			return
 		KEY_V: _set_tool("select")
 		KEY_B: _set_tool("place")
 		KEY_X: _set_tool("erase")
@@ -1820,6 +2116,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_H: _reflect_selection_x()
 		KEY_J: _reflect_selection_z()
 		KEY_ESCAPE:
+			selection_dragging = false
+			gizmo_dragging = false
+			if selection_rect != null:
+				selection_rect.visible = false
 			selected_blocks.clear()
 			selected_grid_pos = null
 			_refresh_selection_visuals()

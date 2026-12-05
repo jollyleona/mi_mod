@@ -38,6 +38,11 @@ func _run_tests() -> void:
 	if not _check(texture_map.has("minecraft:stone"), "Falta la textura de piedra."):
 		return
 
+	print("TEST: embedded original Minecraft block textures")
+	var stone_texture: Texture2D = editor.call("_load_block_texture", "minecraft:stone")
+	if not _check(stone_texture != null, "No se ha integrado la textura original de piedra."):
+		return
+
 	print("TEST: block placement and slab half-height")
 	if not _check(bool(editor.call("_place_block", Vector3i(1,0,2), "minecraft:stone")), "No se pudo colocar piedra."):
 		return
@@ -47,6 +52,35 @@ func _run_tests() -> void:
 		return
 	var placed: Dictionary = editor.get("placed_blocks")
 	if not _check(placed.size() == 3, "Los bloques o las losas no se han guardado."):
+		return
+
+	print("TEST: rectangle selection and three-axis gizmo")
+	var selection_probe: Dictionary = {Vector3i(1,0,2): true, Vector3i(2,0,2): true}
+	editor.set("selected_blocks", selection_probe)
+	editor.call("_refresh_selection_visuals")
+	var gizmo: Node3D = editor.get("selection_gizmo")
+	if not _check(gizmo != null and gizmo.get_child_count() == 3, "La selección no muestra los tres ejes X/Y/Z."):
+		return
+	if not _check(editor.get("transform_mode") == "extend", "El modo inicial de los ejes no es extender."):
+		return
+	editor.set("transform_mode", "move")
+	if not _check(editor.get("transform_mode") == "move", "No se puede alternar al modo mover."):
+		return
+	editor.set("transform_mode", "extend")
+
+	print("TEST: mirror options visibility and Y axis")
+	var mirror_mode: OptionButton = editor.get("mirror_mode_option")
+	var mirror_adjustments: HBoxContainer = editor.get("mirror_adjustments")
+	mirror_mode.select(0)
+	editor.call("_on_mirror_mode_changed", 0)
+	if not _check(not mirror_adjustments.visible, "Los ajustes del espejo siguen visibles estando desactivado."):
+		return
+	mirror_mode.select(1)
+	editor.call("_on_mirror_mode_changed", 1)
+	if not _check(mirror_adjustments.visible, "Los ajustes del espejo no aparecen al activarlo."):
+		return
+	var y_mirrored: Array = editor.call("_mirror_positions", Vector3i(3,4,5))
+	if not _check(y_mirrored.has(Vector3i(3,-4,5)), "El espejo en el eje Y no refleja alrededor del centro configurado."):
 		return
 
 	print("TEST: .mroom save and load")

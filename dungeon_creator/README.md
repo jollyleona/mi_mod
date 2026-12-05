@@ -2,7 +2,7 @@
 
 Editor independiente de habitaciones 3D para Mi Mod.
 
-## Versión 0.6.2
+## Versión 0.6.3
 
 - Godot 4.7.2 estable.
 - Base de Minecraft Java Edition 1.21.1 (DataVersion 3955).
@@ -11,7 +11,7 @@ Editor independiente de habitaciones 3D para Mi Mod.
 - Lee las texturas originales desde los assets de una instalación local de Minecraft; no redistribuye los PNG del juego.
 - Formato propio de habitación .mroom y exportación de estructuras de Minecraft Java .nbt en GZIP.
 
-## Novedades de 0.6.2
+## Novedades de 0.6.3
 
 - La selección de bloques muestra un reborde amarillo brillante alrededor de cada bloque seleccionado.
 - La herramienta Puerta ya no construye un marco ni coloca aire: arrastrar sobre bloques existentes los marca como parte de una puerta, sin alterar la habitación.
@@ -110,8 +110,8 @@ Ctrl o Shift + clic permite añadir bloques a la selección. Los campos inferior
 
 ## Probar
 
-1. Descarga MiModDungeonCreator-0.6.2-Windows.zip desde los artefactos de GitHub Actions.
-2. Descomprime y ejecuta MiModDungeonCreator-0.6.2.exe.
+1. Descarga MiModDungeonCreator-0.6.3-Windows.zip desde los artefactos de GitHub Actions.
+2. Descomprime y ejecuta MiModDungeonCreator-0.6.3.exe.
 3. Construye una habitación, guarda un .mroom y exporta un .nbt.
 4. Usa el .mroom para seguir editando y el .nbt para importar la estructura en Minecraft.
 
