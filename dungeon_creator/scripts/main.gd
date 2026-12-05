@@ -2,10 +2,12 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.7.1"
+const APP_VERSION := "0.8.0"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
+const TemplateStoreScript = preload("res://scripts/template_store.gd")
+const NBTReaderScript = preload("res://scripts/nbt_reader.gd")
 
 var block_catalog: Array = []
 var visible_catalog: Array = []
@@ -100,9 +102,21 @@ var gizmo_drag_center := Vector3.ZERO
 var gizmo_drag_original_selection: Dictionary = {}
 var transform_mode := "extend"
 var grid_spacing := 1.0
-var base_size := 48.0
+var base_width := 48.0
+var base_length := 48.0
 var grid_mesh_instance: MeshInstance3D
-var base_size_spin: SpinBox
+var base_width_spin: SpinBox
+var base_length_spin: SpinBox
+var template_store: RefCounted
+var active_template_id := ""
+var layer_names: Array[String] = ["Suelo", "Paredes", "Techo", "Decoración"]
+var active_layer_name := "Decoración"
+var layer_visibility: Dictionary = {"Suelo": true, "Paredes": true, "Techo": true, "Decoración": true}
+var layer_window: Window
+var active_project_path := ""
+var active_project_name := ""
+var touch_points: Dictionary = {}
+var layers_selector: OptionButton
 var floor_mesh_instance: MeshInstance3D
 var floor_body: StaticBody3D
 var floor_shape: CollisionShape3D
@@ -119,6 +133,8 @@ var active_brush: Array[Dictionary] = []
 var brush_random := false
 
 func _ready() -> void:
+	template_store = TemplateStoreScript.new()
+	template_store.ensure_defaults()
 	resized.connect(_on_editor_resized)
 	get_viewport().size_changed.connect(_on_editor_resized)
 	_load_catalog()
@@ -129,7 +145,12 @@ func _ready() -> void:
 	_set_tool("place")
 	_update_camera()
 	_update_selected_block_label()
-	_set_status("Listo. Arrastra para pintar; Supr elimina; Ctrl+Z / Ctrl+Y deshacen y rehacen.")
+	if get_tree().root.has_meta("active_project_path"):
+		active_project_path = str(get_tree().root.get_meta("active_project_path"))
+		active_project_name = str(get_tree().root.get_meta("active_project_name", "Proyecto"))
+		if FileAccess.file_exists(active_project_path):
+			_load_room_from_path(active_project_path)
+	_set_status("Listo. Toca para construir; pellizca para zoom y arrastra con dos dedos para girar.")
 	set_process(not OS.has_feature("mobile"))
 	call_deferred("_on_editor_resized")
 
@@ -314,7 +335,10 @@ func _build_interface() -> void:
 	_add_header_button(header, "Nuevo", _new_room)
 	_add_header_button(header, "Abrir", _open_room_dialog)
 	_add_header_button(header, "Guardar", _save_room_dialog)
+	_add_header_button(header, "Importar NBT", _import_nbt_dialog)
 	_add_header_button(header, "Exportar NBT", _export_nbt_dialog)
+	_add_header_button(header, "Plantillas", _open_template_manager)
+	_add_header_button(header, "Capas", _open_layer_manager)
 	_add_header_button(header, "Texturas", _open_texture_directory_dialog)
 
 	viewport_container = SubViewportContainer.new()
@@ -371,6 +395,8 @@ func _build_interface() -> void:
 	_add_action_button(toolbar, "Reflejar X [H]", _reflect_selection_x)
 	_add_action_button(toolbar, "Reflejar Z [J]", _reflect_selection_z)
 	_add_action_button(toolbar, "Pinceles", _open_brush_editor)
+	_add_action_button(toolbar, "Capas", _open_layer_manager)
+	_add_action_button(toolbar, "Plantillas", _open_template_manager)
 
 	var options_scroll := ScrollContainer.new()
 	options_scroll_container = options_scroll
@@ -412,10 +438,14 @@ func _build_interface() -> void:
 	mirror_center_z = _make_spinbox(-256, 256, 8, 0.5)
 	mirror_center_z.value_changed.connect(_on_mirror_center_z_changed)
 	mirror_adjustments.add_child(mirror_center_z)
-	_add_small_label(options, "Tamaño de base (bloques)")
-	base_size_spin = _make_spinbox(8, 128, 48, 2)
-	base_size_spin.value_changed.connect(_on_base_size_changed)
-	options.add_child(base_size_spin)
+	_add_small_label(options, "Ancho base")
+	base_width_spin = _make_spinbox(4, 256, 48, 1)
+	base_width_spin.value_changed.connect(_on_base_width_changed)
+	options.add_child(base_width_spin)
+	_add_small_label(options, "Largo base")
+	base_length_spin = _make_spinbox(4, 256, 48, 1)
+	base_length_spin.value_changed.connect(_on_base_length_changed)
+	options.add_child(base_length_spin)
 	_add_small_label(options, "Entrada")
 	door_side_option = OptionButton.new()
 	door_side_option.add_item("Norte", 0)
@@ -758,7 +788,7 @@ func _build_world() -> void:
 func _create_floor_and_grid() -> void:
 	floor_mesh_instance = MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(base_size, base_size)
+	plane.size = Vector2(base_width, base_length)
 	floor_mesh_instance.mesh = plane
 	floor_mesh_instance.position = Vector3(BASE_CENTER.x, -0.07, BASE_CENTER.y)
 	var floor_material := StandardMaterial3D.new()
@@ -771,7 +801,7 @@ func _create_floor_and_grid() -> void:
 	floor_body.position = Vector3(BASE_CENTER.x, -0.1, BASE_CENTER.y)
 	floor_shape = CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
-	box_shape.size = Vector3(base_size, 0.2, base_size)
+	box_shape.size = Vector3(base_width, 0.2, base_length)
 	floor_shape.shape = box_shape
 	floor_body.add_child(floor_shape)
 	world_root.add_child(floor_body)
@@ -780,18 +810,25 @@ func _create_floor_and_grid() -> void:
 	world_root.add_child(grid_mesh_instance)
 	_rebuild_grid_mesh()
 
-func _on_base_size_changed(value: float) -> void:
-	base_size = float(clampi(roundi(value / 2.0) * 2, 8, 128))
-	if base_size_spin != null and not is_equal_approx(base_size_spin.value, base_size):
-		base_size_spin.set_value_no_signal(base_size)
-	if floor_mesh_instance != null:
-		var plane := floor_mesh_instance.mesh as PlaneMesh
-		if plane != null:
-			plane.size = Vector2(base_size, base_size)
+func _on_base_width_changed(value: float) -> void:
+	base_width = clampf(roundf(value), 4.0, 256.0)
+	_update_base_geometry()
+
+func _on_base_length_changed(value: float) -> void:
+	base_length = clampf(roundf(value), 4.0, 256.0)
+	_update_base_geometry()
+
+func _update_base_geometry() -> void:
+	if base_width_spin != null and not is_equal_approx(base_width_spin.value, base_width):
+		base_width_spin.set_value_no_signal(base_width)
+	if base_length_spin != null and not is_equal_approx(base_length_spin.value, base_length):
+		base_length_spin.set_value_no_signal(base_length)
+	if floor_mesh_instance != null and floor_mesh_instance.mesh is PlaneMesh:
+		(floor_mesh_instance.mesh as PlaneMesh).size = Vector2(base_width, base_length)
 	if floor_shape != null and floor_shape.shape is BoxShape3D:
-		(floor_shape.shape as BoxShape3D).size = Vector3(base_size, 0.2, base_size)
+		(floor_shape.shape as BoxShape3D).size = Vector3(base_width, 0.2, base_length)
 	_rebuild_grid_mesh()
-	_set_status("Base: %d × %d bloques. Centro fijo." % [int(base_size), int(base_size)])
+	_set_status("Base: %d × %d bloques." % [int(base_width), int(base_length)])
 
 func _rebuild_grid_mesh() -> void:
 	if grid_mesh_instance == null:
@@ -802,18 +839,18 @@ func _rebuild_grid_mesh() -> void:
 	grid_material.albedo_color = Color(0.18, 0.21, 0.25, 0.72)
 	grid_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	grid_mesh.surface_begin(Mesh.PRIMITIVE_LINES, grid_material)
-	var half_extent := base_size * 0.5
-	var min_x := BASE_CENTER.x - half_extent
-	var max_x := BASE_CENTER.x + half_extent
-	var min_z := BASE_CENTER.y - half_extent
-	var max_z := BASE_CENTER.y + half_extent
-	var steps := ceili(base_size / grid_spacing)
-	for i in range(steps + 1):
-		var offset := minf(float(i) * grid_spacing, base_size)
-		var x := min_x + offset
-		var z := min_z + offset
+	var min_x := BASE_CENTER.x - base_width * 0.5
+	var max_x := BASE_CENTER.x + base_width * 0.5
+	var min_z := BASE_CENTER.y - base_length * 0.5
+	var max_z := BASE_CENTER.y + base_length * 0.5
+	var steps_x := ceili(base_width / grid_spacing)
+	var steps_z := ceili(base_length / grid_spacing)
+	for i in range(steps_x + 1):
+		var x := minf(min_x + float(i) * grid_spacing, max_x)
 		grid_mesh.surface_add_vertex(Vector3(x, 0.006, min_z))
 		grid_mesh.surface_add_vertex(Vector3(x, 0.006, max_z))
+	for i in range(steps_z + 1):
+		var z := minf(min_z + float(i) * grid_spacing, max_z)
 		grid_mesh.surface_add_vertex(Vector3(min_x, 0.006, z))
 		grid_mesh.surface_add_vertex(Vector3(max_x, 0.006, z))
 	grid_mesh.surface_end()
@@ -1123,11 +1160,10 @@ func _find_block_in_cell(x: int, y_block: int, z: int) -> Variant:
 	return null
 
 func _is_inside_build_base(pos: Vector3i) -> bool:
-	var half_extent := base_size * 0.5
-	var min_x := BASE_CENTER.x - half_extent
-	var max_x := BASE_CENTER.x + half_extent
-	var min_z := BASE_CENTER.y - half_extent
-	var max_z := BASE_CENTER.y + half_extent
+	var min_x := BASE_CENTER.x - base_width * 0.5
+	var max_x := BASE_CENTER.x + base_width * 0.5
+	var min_z := BASE_CENTER.y - base_length * 0.5
+	var max_z := BASE_CENTER.y + base_length * 0.5
 	return float(pos.x) >= min_x and float(pos.x + 1) <= max_x and float(pos.z) >= min_z and float(pos.z + 1) <= max_z
 
 func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}) -> bool:
@@ -1162,7 +1198,8 @@ func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}) 
 func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary, refresh_selection: bool = true) -> bool:
 	if pos.y < 0 or not _is_inside_build_base(pos):
 		return false
-	placed_blocks[pos] = {"id": block_id, "properties": properties.duplicate(true)}
+	var layer_name := active_layer_name
+	placed_blocks[pos] = {"id": block_id, "properties": properties.duplicate(true), "layer": layer_name}
 	if block_id in AIR_IDS:
 		if refresh_selection:
 			_refresh_selection_visuals()
@@ -1188,6 +1225,7 @@ func _add_block_visual(pos: Vector3i, block_id: String, properties: Dictionary, 
 	var material := _material_for_block(block_id, false)
 	mesh_node.material_override = material
 	body.add_child(mesh_node)
+	body.visible = bool(layer_visibility.get(layer_name, true))
 	world_root.add_child(body)
 	block_nodes[pos] = body
 	if refresh_selection:
@@ -2354,7 +2392,7 @@ func _snapshot_room_state() -> Dictionary:
 	var blocks_copy: Dictionary = {}
 	for key in placed_blocks.keys():
 		blocks_copy[key] = placed_blocks[key].duplicate(true)
-	return {"blocks": blocks_copy, "doors": room_doors.duplicate(true)}
+	return {"blocks": blocks_copy, "doors": room_doors.duplicate(true), "base_width": base_width, "base_length": base_length}
 
 func _begin_history_action() -> void:
 	if history_active:
@@ -2366,7 +2404,7 @@ func _commit_history_action() -> void:
 	if not history_active:
 		return
 	var after := _snapshot_room_state()
-	var changed: bool = bool(history_before.get("blocks", {}) != after.get("blocks", {}) or history_before.get("doors", []) != after.get("doors", []))
+	var changed: bool = bool(history_before.get("blocks", {}) != after.get("blocks", {}) or history_before.get("doors", []) != after.get("doors", []) or history_before.get("base_width", 48.0) != after.get("base_width", 48.0) or history_before.get("base_length", 48.0) != after.get("base_length", 48.0))
 	if changed:
 		undo_stack.append(history_before.duplicate(true))
 		if undo_stack.size() > 100:
@@ -2383,13 +2421,16 @@ func _restore_room_state(snapshot: Dictionary) -> void:
 	placed_blocks.clear()
 	selected_blocks.clear()
 	selected_grid_pos = null
+	base_width = float(snapshot.get("base_width", base_width))
+	base_length = float(snapshot.get("base_length", base_length))
+	_update_base_geometry()
 	var restored_blocks: Dictionary = snapshot.get("blocks", {}).duplicate(true)
 	for key in restored_blocks.keys():
 		placed_blocks[key] = restored_blocks[key].duplicate(true)
 	for key in placed_blocks.keys():
 		var record: Dictionary = placed_blocks[key]
 		if str(record.get("id", "minecraft:air")) not in AIR_IDS:
-			_add_block_visual(key, str(record.get("id", "minecraft:stone")), record.get("properties", {}))
+			_add_block_visual(key, str(record.get("id", "minecraft:stone")), record.get("properties", {}), true, str(record.get("layer", "Decoración")))
 	room_doors = snapshot.get("doors", []).duplicate(true)
 	_rebuild_door_markers()
 	_refresh_selection_visuals()
@@ -2448,6 +2489,9 @@ func _open_room_dialog() -> void:
 	_show_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Abrir habitación", PackedStringArray(["*.mroom ; Mi Mod Room"]), _load_room_from_path)
 
 func _save_room_dialog() -> void:
+	if not active_project_path.is_empty():
+		_save_room_to_path(active_project_path)
+		return
 	_show_file_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Guardar habitación", PackedStringArray(["*.mroom ; Mi Mod Room"]), _save_room_to_path, "room.mroom")
 
 func _export_nbt_dialog() -> void:
@@ -2491,7 +2535,7 @@ func _serialize_room() -> String:
 	for key in keys:
 		var p: Vector3i = key
 		var record: Dictionary = placed_blocks[p]
-		block_rows.append({"pos":[p.x-origin.x,p.y-origin.y*2,p.z-origin.z],"id":record["id"],"properties":record.get("properties",{}).duplicate(true)})
+		block_rows.append({"pos":[p.x-origin.x,p.y-origin.y*2,p.z-origin.z],"id":record["id"],"properties":record.get("properties",{}).duplicate(true),"layer":record.get("layer","Decoración")})
 	var doors: Array = []
 	for door in room_doors:
 		var p: Array = door.get("pos",[0,0,0])
@@ -2512,6 +2556,7 @@ func _serialize_room() -> String:
 		"slab_y_unit":"half_block",
 		"origin":[origin.x,origin.y,origin.z],
 		"size":[size.x,size.y,size.z],
+		"base":[int(base_width),int(base_length)],
 		"blocks":block_rows,
 		"doors":doors
 	},"\t")
@@ -2549,11 +2594,22 @@ func _load_room_from_path(path: String) -> void:
 	var origin:=Vector3i(int(origin_data[0]),int(origin_data[1]),int(origin_data[2]))
 	_begin_history_action()
 	_clear_room()
+	var base_data: Array = parsed.get("base", [int(base_width), int(base_length)])
+	if base_data.size() >= 2:
+		base_width = clampf(float(base_data[0]), 4.0, 256.0)
+		base_length = clampf(float(base_data[1]), 4.0, 256.0)
+		_update_base_geometry()
 	for entry in parsed.get("blocks",[]):
 		var rel: Array=entry.get("pos",[0,0,0])
 		var rel_y:=int(rel[1])
 		var absolute_y:=(origin.y+floori(float(rel_y)/2.0))*2+posmod(rel_y,2)
+		var previous_layer := active_layer_name
+		active_layer_name = str(entry.get("layer", "Decoración"))
+		if not layer_names.has(active_layer_name):
+			layer_names.append(active_layer_name)
+			layer_visibility[active_layer_name] = true
 		_place_block(Vector3i(origin.x+int(rel[0]),absolute_y,origin.z+int(rel[2])),str(entry.get("id","minecraft:stone")),entry.get("properties",{}))
+		active_layer_name = previous_layer
 	for door in parsed.get("doors",[]):
 		var p: Array=door.get("pos",[0,0,0])
 		var restored_door := {"side":door.get("side","north"),"pos":[origin.x+int(p[0]),origin.y+int(p[1]),origin.z+int(p[2])],"width":int(door.get("width",3)),"height":int(door.get("height",3))}
