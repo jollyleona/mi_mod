@@ -809,7 +809,7 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 					target.y = paint_layer_y
 			if not is_drag or paint_last_cell != target:
 				var brush_id := _choose_brush_block_id()
-				var brush_props := _default_properties_for_selected() if brush_id == selected_block_id else ({"type":"bottom","waterlogged":"false"} if _is_slab(brush_id) else {})
+				var brush_props: Dictionary = _default_properties_for_selected() if brush_id == selected_block_id else ({"type":"bottom","waterlogged":"false"} if _is_slab(brush_id) else {})
 				_place_block_with_mirror(target, brush_id, brush_props)
 				paint_last_cell = target
 	_update_hover_indicator(mouse_position)
@@ -1182,7 +1182,7 @@ func _hit_gizmo_axis(mouse_position: Vector2) -> int:
 		var end_screen := _gizmo_screen_position(center + axes[i] * 2.65)
 		var segment := end_screen - center_screen
 		var t := clampf((mouse_position - center_screen).dot(segment) / maxf(segment.length_squared(), 0.001), -1.0, 1.0)
-		var closest_world := center + axes[i] * (2.65 * t)
+		var closest_world: Vector3 = center + axes[i] * (2.65 * t)
 		var closest_screen := center_screen + segment * t
 		var distance := mouse_position.distance_to(closest_screen)
 		if distance < best_distance and not camera.is_position_behind(closest_world):
@@ -1946,6 +1946,8 @@ func _refresh_brush_preset_list(select_name: String = "") -> void:
 
 func _load_selected_brush_preset() -> void:
 	if brush_preset_option == null or brush_preset_option.item_count == 0:
+		return
+	if brush_preset_option.selected < 0:
 		return
 	var preset_name := str(brush_preset_option.get_item_metadata(brush_preset_option.selected))
 	if not brush_presets.has(preset_name):
