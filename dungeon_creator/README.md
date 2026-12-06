@@ -1,3 +1,11 @@
+## Versión 0.8.19 — controles verticales y centro exacto de espejos
+
+- Los botones «+» y «−» de cada eje se muestran apilados verticalmente, con «+» encima de «−».
+- Nuevo botón «Centrar» para situar los planos X y Z en el centro geométrico exacto de la base.
+- En bases con dimensiones impares, el centro puede quedar en medio bloque (por ejemplo, coordenada 7,5); los reflejos siguen calculando posiciones enteras de bloque.
+- Se amplía la zona de controles para que los botones apilados no se recorten en escritorio ni en móviles.
+- Las pruebas automáticas verifican la disposición vertical y el reflejo en una base de 5 × 7 bloques.
+
 ## Versión 0.8.18 — cierre de la ventana de plantillas
 
 - Se conecta la señal `close_requested` de la ventana «Plantillas de habitaciones» para que el botón X cierre la ventana correctamente.
