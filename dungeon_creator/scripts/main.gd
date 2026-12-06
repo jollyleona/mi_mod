@@ -455,7 +455,7 @@ func _build_interface() -> void:
 	mirror_axis_group = ButtonGroup.new() # retained for compatibility with the editor test harness
 	mirror_adjustments = HBoxContainer.new()
 	mirror_adjustments.add_theme_constant_override("separation", 8)
-	mirror_adjustments.visible = true
+	mirror_adjustments.visible = false
 	options.add_child(mirror_adjustments)
 	for coordinate in ["X", "Y", "Z"]:
 		var coordinate_group := HBoxContainer.new()
