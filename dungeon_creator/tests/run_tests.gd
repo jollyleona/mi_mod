@@ -156,6 +156,17 @@ func _run_tests() -> void:
 		return
 	editor.set("transform_mode", "extend")
 
+	print("TEST: template preview opens without applying the template")
+	editor.call("_open_template_preview", "Test preview", {"size":[2,2,2], "blocks":[{"pos":[0,0,0],"id":"minecraft:stone","properties":{},"layer":"Suelo"}]})
+	await process_frame
+	var preview_window_found := false
+	for child in editor.get_children():
+		if child is Window and (child as Window).title == "Vista previa · Test preview":
+			preview_window_found = (child as Window).find_child("*", true, false) != null
+				(child as Window).queue_free()
+	if not _check(preview_window_found, "No se abre la ventana emergente de previsualización 3D de la plantilla."):
+		return
+
 	print("TEST: mirror options visibility and Y axis")
 	var mirror_adjustments: HBoxContainer = editor.get("mirror_adjustments")
 	editor.call("_on_mirror_mode_changed", 0)
@@ -169,6 +180,8 @@ func _run_tests() -> void:
 		return
 	var coordinate_buttons: Dictionary = editor.get("mirror_coordinate_buttons")
 	var coordinate_adjusters: Dictionary = editor.get("mirror_coordinate_adjusters")
+	if not _check(editor.get("mirror_pick_button") == null and mirror_adjustments.get_child_count() == 3, "El selector Cambiar coordenadas sigue presente o no quedan únicamente los tres controles X/Y/Z."):
+		return
 	if not _check(coordinate_buttons.size() == 3 and coordinate_adjusters.size() == 3, "El espejo no muestra controles independientes para X, Y y Z."):
 		return
 	var old_x := float(Vector2(editor.get("mirror_center")).x)
