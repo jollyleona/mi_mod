@@ -104,6 +104,18 @@ func _run_tests() -> void:
 	if not _check(stone_texture != null, "No se ha integrado la textura original de piedra."):
 		return
 
+	print("TEST: block labels hide Minecraft IDs while retaining internal IDs")
+	var search_control := editor.get("search_field") as LineEdit
+	var visible_block_list := editor.get("block_list") as ItemList
+	search_control.text = "minecraft:stone"
+	editor.call("_refresh_catalog")
+	if not _check(visible_block_list.get_item_count() > 0 and visible_block_list.get_item_text(0) == "Stone", "El catálogo muestra la ID junto al nombre del bloque."):
+		return
+	if not _check(str(visible_block_list.get_item_metadata(0)) == "minecraft:stone", "El catálogo no conserva la ID como dato interno del bloque."):
+		return
+	search_control.text = ""
+	editor.call("_refresh_catalog")
+
 	print("TEST: block placement and slab half-height")
 	if not _check(bool(editor.call("_place_block", Vector3i(1,0,2), "minecraft:stone")), "No se pudo colocar piedra."):
 		return
@@ -163,7 +175,9 @@ func _run_tests() -> void:
 	for child in editor.get_children():
 		if child is Window and (child as Window).title == "Vista previa · Test preview":
 			var preview_viewport := (child as Window).find_child("TemplatePreviewViewport", true, false) as SubViewport
-			var preview_scene := preview_viewport.get_child(0) as Node3D if preview_viewport != null and preview_viewport.get_child_count() > 0 else null
+			var preview_scene: Node3D = null
+			if preview_viewport != null and preview_viewport.get_child_count() > 0:
+				preview_scene = preview_viewport.get_child(0) as Node3D
 			var has_preview_mesh := false
 			if preview_scene != null:
 				for preview_child in preview_scene.get_children():
@@ -209,7 +223,7 @@ func _run_tests() -> void:
 	for mirrored_record in mirrored_template.get("blocks", []):
 		var mirrored_pos: Array = mirrored_record.get("pos", [])
 		mirrored_positions[int(mirrored_pos[0])] = true
-	if not _check(mirrored_positions.has(0) and mirrored_positions.has(3) and mirrored_template.blocks.size() == 2, "El espejo X no conserva la plantilla original y su copia reflejada al aplicarla."):
+	if not _check(mirrored_positions.has(0) and mirrored_positions.has(3) and mirrored_template.get("blocks", []).size() == 2, "El espejo X no conserva la plantilla original y su copia reflejada al aplicarla."):
 		return
 	editor.call("_on_mirror_mode_changed", 0)
 	var old_x := float(Vector2(editor.get("mirror_center")).x)
