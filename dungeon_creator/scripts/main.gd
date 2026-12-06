@@ -3787,6 +3787,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		KEY_V: _set_tool("select")
 		KEY_B: _set_tool("place")
+		KEY_M: _set_tool("mass_place")
 		KEY_X: _set_tool("erase")
 		KEY_T: _set_tool("replace")
 		KEY_G: _set_tool("door")
