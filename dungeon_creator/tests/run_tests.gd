@@ -248,6 +248,21 @@ func _run_tests() -> void:
 		return
 	editor.set("transform_mode", "extend")
 
+	print("TEST: template manager closes from the window title-bar X")
+	editor.call("_open_template_manager")
+	await process_frame
+	var template_manager: Window = null
+	for child in editor.get_children():
+		if child is Window and (child as Window).title == "Plantillas de habitaciones":
+			template_manager = child as Window
+			break
+	if not _check(template_manager != null, "No se pudo abrir la ventana de plantillas."):
+		return
+	template_manager.close_requested.emit()
+	await process_frame
+	if not _check(not is_instance_valid(template_manager), "La X de la ventana de plantillas no la cierra."):
+		return
+
 	print("TEST: template preview opens without applying the template")
 	editor.call("_open_template_preview", "Test preview", {"size":[2,2,2], "blocks":[{"pos":[0,0,0],"id":"minecraft:stone","properties":{},"layer":"Suelo"}]})
 	await process_frame
