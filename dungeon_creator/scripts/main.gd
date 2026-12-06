@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.15"
+const APP_VERSION := "0.8.16"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -37,7 +37,10 @@ var paint_layer_y := 0
 var mass_place_dragging := false
 var mass_place_start := Vector3i.ZERO
 var mass_place_end := Vector3i.ZERO
-var mass_place_preview: MeshInstance3D
+var mass_place_preview: Node3D
+var mass_place_dialog: Window
+var mass_place_height := 3
+var mass_place_mode := "walls"
 var door_drag_start: Dictionary = {}
 var room_doors: Array = []
 var door_drag_preview: Array[Vector3i] = []
@@ -1108,9 +1111,7 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			else:
 				if mass_place_dragging:
 					mass_place_dragging = false
-					_apply_mass_placement(mass_place_start, mass_place_end)
-					if mass_place_preview != null:
-						mass_place_preview.visible = false
+					_open_mass_place_options()
 				elif selection_dragging:
 					selection_dragging = false
 					if selection_rect != null:
@@ -1510,46 +1511,171 @@ func _replace_block(pos: Vector3i, new_id: String) -> void:
 		_refresh_selection_visuals()
 		_set_status("Bloque sustituido por " + new_id + ".")
 
+func _open_mass_place_options() -> void:
+	if mass_place_dialog != null and is_instance_valid(mass_place_dialog):
+		mass_place_dialog.queue_free()
+	mass_place_height = 3
+	mass_place_mode = "walls"
+	_update_mass_place_preview()
+	var dialog := Window.new()
+	mass_place_dialog = dialog
+	dialog.title = "Configurar colocación masiva"
+	dialog.size = Vector2i(430, 250) if not OS.has_feature("mobile") else Vector2i(360, 280)
+	dialog.min_size = Vector2i(320, 220)
+	dialog.transient = true
+	add_child(dialog)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	dialog.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	margin.add_child(column)
+	var help := Label.new()
+	help.text = "Ajusta la altura y el tipo de estructura. La vista previa se actualiza antes de colocar los bloques."
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(help)
+	var height_row := HBoxContainer.new()
+	column.add_child(height_row)
+	var height_label := Label.new()
+	height_label.text = "Altura (bloques):"
+	height_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	height_row.add_child(height_label)
+	var height_spin := _make_spinbox(1, 128, mass_place_height, 1)
+	height_spin.value_changed.connect(func(value: float) -> void:
+		mass_place_height = int(value)
+		_update_mass_place_preview()
+	)
+	height_row.add_child(height_spin)
+	var mode_row := HBoxContainer.new()
+	column.add_child(mode_row)
+	var mode_label := Label.new()
+	mode_label.text = "Construcción:"
+	mode_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_row.add_child(mode_label)
+	var mode_option := OptionButton.new()
+	mode_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_option.add_item("Paredes", 0)
+	mode_option.add_item("Relleno completo", 1)
+	mode_option.add_item("Suelo", 2)
+	mode_option.add_item("Techo", 3)
+	mode_option.select(0)
+	mode_option.item_selected.connect(func(index: int) -> void:
+		mass_place_mode = ["walls", "solid", "floor", "ceiling"][index]
+		_update_mass_place_preview()
+	)
+	mode_row.add_child(mode_option)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_END
+	buttons.add_theme_constant_override("separation", 8)
+	column.add_child(buttons)
+	var cancel_button := Button.new()
+	cancel_button.text = "Cancelar"
+	cancel_button.pressed.connect(_cancel_mass_placement)
+	buttons.add_child(cancel_button)
+	var confirm_button := Button.new()
+	confirm_button.text = "Confirmar"
+	confirm_button.pressed.connect(_confirm_mass_placement)
+	buttons.add_child(confirm_button)
+	dialog.close_requested.connect(_cancel_mass_placement)
+	dialog.popup_centered()
+	_set_status("Área definida. Ajusta la altura y el tipo de construcción antes de confirmar.")
+
+func _mass_preview_box(parent: Node3D, size: Vector3, center: Vector3, material: Material) -> void:
+	var instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	instance.mesh = mesh
+	instance.position = center
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(instance)
+
 func _update_mass_place_preview() -> void:
 	if world_root == null:
 		return
-	if mass_place_preview == null:
-		mass_place_preview = MeshInstance3D.new()
+	if mass_place_preview == null or not is_instance_valid(mass_place_preview):
+		mass_place_preview = Node3D.new()
 		mass_place_preview.name = "MassPlacementPreview"
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.albedo_color = Color(0.20, 0.72, 1.0, 0.24)
-		material.no_depth_test = true
-		mass_place_preview.material_override = material
-		mass_place_preview.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		world_root.add_child(mass_place_preview)
+	for child in mass_place_preview.get_children():
+		child.queue_free()
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(0.20, 0.72, 1.0, 0.24)
+	material.no_depth_test = true
 	var min_x := mini(mass_place_start.x, mass_place_end.x)
 	var max_x := maxi(mass_place_start.x, mass_place_end.x)
 	var min_z := mini(mass_place_start.z, mass_place_end.z)
 	var max_z := maxi(mass_place_start.z, mass_place_end.z)
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(float(max_x - min_x + 1), 0.025, float(max_z - min_z + 1))
-	mass_place_preview.mesh = mesh
-	mass_place_preview.position = Vector3((float(min_x + max_x) + 1.0) * 0.5, float(mass_place_start.y) * 0.5 + 0.02, (float(min_z + max_z) + 1.0) * 0.5)
+	var width := float(max_x - min_x + 1)
+	var depth := float(max_z - min_z + 1)
+	var height := float(maxi(1, mass_place_height))
+	var center_x := (float(min_x + max_x) + 1.0) * 0.5
+	var center_z := (float(min_z + max_z) + 1.0) * 0.5
+	var bottom_y := float(mass_place_start.y) * 0.5
+	var center_y := bottom_y + height * 0.5
+	if mass_place_mode == "solid":
+		_mass_preview_box(mass_place_preview, Vector3(width, height, depth), Vector3(center_x, center_y, center_z), material)
+	elif mass_place_mode == "walls":
+		_mass_preview_box(mass_place_preview, Vector3(width, height, 0.045), Vector3(center_x, center_y, float(min_z) + 0.5), material)
+		if max_z != min_z:
+			_mass_preview_box(mass_place_preview, Vector3(width, height, 0.045), Vector3(center_x, center_y, float(max_z) + 0.5), material)
+		if max_x != min_x:
+			_mass_preview_box(mass_place_preview, Vector3(0.045, height, depth), Vector3(float(min_x) + 0.5, center_y, center_z), material)
+			_mass_preview_box(mass_place_preview, Vector3(0.045, height, depth), Vector3(float(max_x) + 0.5, center_y, center_z), material)
+	elif mass_place_mode == "floor":
+		_mass_preview_box(mass_place_preview, Vector3(width, 0.045, depth), Vector3(center_x, bottom_y + 0.5, center_z), material)
+	else:
+		_mass_preview_box(mass_place_preview, Vector3(width, 0.045, depth), Vector3(center_x, bottom_y + height - 0.5, center_z), material)
 	mass_place_preview.visible = true
 
-func _apply_mass_placement(start: Vector3i, finish: Vector3i) -> void:
+func _cancel_mass_placement() -> void:
+	if mass_place_preview != null and is_instance_valid(mass_place_preview):
+		mass_place_preview.visible = false
+	if mass_place_dialog != null and is_instance_valid(mass_place_dialog):
+		mass_place_dialog.queue_free()
+	mass_place_dialog = null
+	history_before.clear()
+	history_active = false
+	_set_status("Colocación masiva cancelada; no se han colocado bloques.")
+
+func _confirm_mass_placement() -> void:
+	if mass_place_dialog != null and is_instance_valid(mass_place_dialog):
+		mass_place_dialog.queue_free()
+	mass_place_dialog = null
+	_apply_mass_placement(mass_place_start, mass_place_end, mass_place_height, mass_place_mode)
+	if mass_place_preview != null and is_instance_valid(mass_place_preview):
+		mass_place_preview.visible = false
+
+func _apply_mass_placement(start: Vector3i, finish: Vector3i, height_layers: int = 1, mode: String = "solid") -> void:
 	var min_x := mini(start.x, finish.x)
 	var max_x := maxi(start.x, finish.x)
 	var min_z := mini(start.z, finish.z)
 	var max_z := maxi(start.z, finish.z)
 	var placed_count := 0
 	var attempted := 0
-	for z in range(min_z, max_z + 1):
-		for x in range(min_x, max_x + 1):
-			var pos := Vector3i(x, start.y, z)
-			attempted += 1
-			var before_count := placed_blocks.size()
-			_place_block_with_mirror(pos, false)
-			placed_count += maxi(0, placed_blocks.size() - before_count)
+	var previous_block_id := ""
+	for layer in range(maxi(1, height_layers)):
+		for z in range(min_z, max_z + 1):
+			for x in range(min_x, max_x + 1):
+				var is_edge := x == min_x or x == max_x or z == min_z or z == max_z
+				var include_cell := mode == "solid" or (mode == "walls" and is_edge) or (mode == "floor" and layer == 0) or (mode == "ceiling" and layer == maxi(1, height_layers) - 1)
+				if not include_cell:
+					continue
+				var pos := Vector3i(x, start.y + layer * 2, z)
+				attempted += 1
+				for target in _mirror_positions(pos):
+					var block_id := _choose_brush_block_id(previous_block_id)
+					var props: Dictionary = _default_properties_for_block(block_id)
+					if _place_block(target, block_id, props, false):
+						placed_count += 1
+					previous_block_id = block_id
 	_refresh_selection_visuals()
-	_set_status("Colocación masiva: %d posiciones procesadas, %d bloques nuevos." % [attempted, placed_count])
+	_set_status("Colocación masiva (%s): %d posiciones procesadas, %d bloques nuevos." % [mode, attempted, placed_count])
 	_commit_history_action()
 
 func _place_block_with_mirror(pos: Vector3i, refresh_selection: bool = true) -> void:
