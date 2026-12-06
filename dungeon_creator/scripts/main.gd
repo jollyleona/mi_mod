@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.5"
+const APP_VERSION := "0.8.6"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -453,19 +453,9 @@ func _build_interface() -> void:
 	_add_small_label(options, "Espejo")
 	mirror_mode_group = ButtonGroup.new()
 	mirror_axis_group = ButtonGroup.new() # retained for compatibility with the editor test harness
-	mirror_pick_button = Button.new()
-	mirror_pick_button.text = "Elegir coordenada"
-	mirror_pick_button.toggle_mode = true
-	mirror_pick_button.custom_minimum_size = Vector2(150, 38)
-	mirror_pick_button.pressed.connect(_toggle_mirror_coordinate_pick)
-	options.add_child(mirror_pick_button)
-	mirror_center_label = Label.new()
-	mirror_center_label.text = "Centro: X 8 · Y 0 · Z 8"
-	mirror_center_label.add_theme_color_override("font_color", Color("#b5bfcb"))
-	options.add_child(mirror_center_label)
 	mirror_adjustments = HBoxContainer.new()
 	mirror_adjustments.add_theme_constant_override("separation", 8)
-	mirror_adjustments.visible = false
+	mirror_adjustments.visible = true
 	options.add_child(mirror_adjustments)
 	for coordinate in ["X", "Y", "Z"]:
 		var coordinate_group := HBoxContainer.new()
@@ -1593,8 +1583,6 @@ func _refresh_mirror_coordinate_buttons() -> void:
 		var coordinate_button := mirror_coordinate_buttons.get(axis) as Button
 		if coordinate_button != null:
 			coordinate_button.text = axis + ": " + str(_get_mirror_coordinate(axis))
-	if mirror_center_label != null:
-		mirror_center_label.text = "Centro: X %d · Y %d · Z %d" % [roundi(mirror_center.x), roundi(mirror_center_y), roundi(mirror_center.y)]
 
 func _toggle_mirror_coordinate_adjuster(axis: String) -> void:
 	var adjuster := mirror_coordinate_adjusters.get(axis) as Control
@@ -1614,8 +1602,6 @@ func _toggle_mirror_coordinate_pick() -> void:
 	mirror_mode_value = 1
 	mirror_axis_value = 0
 	if mirror_pick_button != null:
-		mirror_pick_button.button_pressed = true
-		mirror_pick_button.text = "Pulsa el punto en el visor…"
 	_update_mirror_plane()
 	_set_status("Pulsa en el visor la coordenada donde quieres situar el plano de espejo.")
 
@@ -1638,8 +1624,6 @@ func _set_mirror_center_from_screen(screen_position: Vector2) -> void:
 	mirror_pick_active = false
 	mirror_mode_value = 1
 	if mirror_pick_button != null:
-		mirror_pick_button.button_pressed = false
-		mirror_pick_button.text = "Cambiar coordenada"
 	_refresh_mirror_coordinate_buttons()
 	_update_mirror_plane()
 	_set_status("Plano de espejo colocado en X %d, Z %d." % [roundi(mirror_center.x), roundi(mirror_center.y)])
@@ -3224,6 +3208,7 @@ func _open_template_manager() -> void:
 	list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	list.select_mode = ItemList.SELECT_SINGLE
 	column.add_child(list)
+	list.item_selected.connect(func(index: int) -> void: _show_template_preview(str(list.get_item_metadata(index))))
 	_refresh_template_list(list)
 	var buttons := FlowContainer.new()
 	buttons.add_theme_constant_override("h_separation", 6)
