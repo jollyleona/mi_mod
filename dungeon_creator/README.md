@@ -1,8 +1,15 @@
+## Versión 0.8.10 — desplazamiento independiente de los planos de espejo
+
+- Cada eje X, Y y Z mantiene su interruptor independiente y permite activar varios ejes simultáneamente.
+- Al activar un eje aparecen junto a él los botones − y + para desplazar únicamente el plano de simetría de ese eje; al desactivarlo, los controles se ocultan.
+- Los desplazamientos actualizan la posición del plano en el visor y el centro usado para reflejar bloques y aplicar plantillas.
+- Se conserva la generación de todas las combinaciones de reflejo cuando hay varios ejes activos.
+
 ## Versión 0.8.9 — interruptores de espejo independientes
 
 - La previsualización emergente crea la cámara dentro de la escena 3D antes de orientarla, ajusta el encuadre a los bloques y muestra la geometría real de la plantilla, incluidas las losas.
-- El espejo se controla únicamente con tres interruptores: X, Y y Z. Cada uno se activa o desactiva al pulsarlo y se pueden combinar varios ejes.
-- Al activar varios ejes, se generan todas las combinaciones de reflejo correspondientes y se muestran los planos activos. Al aplicar una plantilla, se conserva la estructura original y se añaden sus reflejos combinados.
+- El espejo se controla con tres interruptores independientes: X, Y y Z. Cada uno se activa o desactiva al pulsarlo y se pueden combinar varios ejes.
+- Al activar varios ejes, se generan todas las combinaciones de reflejo correspondientes y se muestran los planos activos.
 - El catálogo, los detalles y el selector de materiales muestran el nombre legible del bloque, sin exponer la ID. La ID sigue siendo la clave interna que se guarda en los archivos y exportaciones.
 
 ## Versión 0.8.6 — previsualización de plantillas y controles de espejo
