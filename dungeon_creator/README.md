@@ -1,3 +1,12 @@
+## Versión 0.8.20 — espejos independientes y mayor transparencia
+
+- Cada plano de espejo se mueve únicamente a lo largo de su propio eje; ajustar X no desplaza los planos Y/Z, y viceversa.
+- La posición visual de cada plano se centra en los otros ejes respecto a la base, pero su coordenada de reflexión es independiente.
+- La interfaz aclara que las coordenadas del espejo son coordenadas mundiales; 0 es el origen global, no el centro ni el borde de la base.
+- La opacidad visual de los planos baja del 20 % al 12 % para que la cuadrícula y la construcción se vean mejor a través de ellos.
+- Al redimensionar la base, los planos se recolocan para conservar el centro visual de la base.
+- Se añaden pruebas automáticas para verificar el movimiento independiente de X/Y/Z y la nueva transparencia.
+
 ## Versión 0.8.19 — controles verticales y centro exacto de espejos
 
 - Los botones «+» y «−» de cada eje se muestran apilados verticalmente, con «+» encima de «−».
