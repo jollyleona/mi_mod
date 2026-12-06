@@ -629,6 +629,28 @@ func _run_tests() -> void:
 			return
 	editor.set("active_brush", [])
 	editor.set("brush_random", false)
+	print("TEST: vertical mass placement modes")
+	for z in range(22, 25):
+		for x in range(22, 25):
+			for y in range(0, 6, 2):
+				var existing_wall_cell: Variant = editor.call("_find_block_in_cell", x, y / 2, z)
+				if existing_wall_cell != null:
+					editor.call("_remove_block", existing_wall_cell)
+	editor.call("_begin_history_action")
+	editor.call("_apply_mass_placement", Vector3i(22, 0, 22), Vector3i(24, 0, 24), 3, "walls")
+	placed = editor.get("placed_blocks")
+	for wall_y in [0, 2, 4]:
+		for wall_z in range(22, 25):
+			for wall_x in range(22, 25):
+				var edge_cell := wall_x == 22 or wall_x == 24 or wall_z == 22 or wall_z == 24
+				if edge_cell and not _check(placed.has(Vector3i(wall_x, wall_y, wall_z)), "La colocación de paredes no ha creado el perímetro en todas las alturas."):
+					return
+	if not _check(not placed.has(Vector3i(23, 2, 23)), "El modo paredes ha rellenado el interior en lugar de dejarlo vacío."):
+		return
+	editor.call("_undo")
+	placed = editor.get("placed_blocks")
+	if not _check(not placed.has(Vector3i(22, 4, 22)), "Deshacer no ha revertido la estructura vertical completa."):
+		return
 	print("TEST: move and repeat selected pattern")
 	var selection: Dictionary = {}
 	selection[Vector3i(1,0,2)] = true
