@@ -588,6 +588,7 @@ func _run_tests() -> void:
 	editor.set("brush_random", true)
 	editor.set("mirror_axes", {"X":false, "Y":false, "Z":false})
 	var mass_undo_before: int = (editor.get("undo_stack") as Array).size()
+	editor.call("_begin_history_action")
 	editor.call("_apply_mass_placement", Vector3i(18, 0, 18), Vector3i(20, 0, 19))
 	placed = editor.get("placed_blocks")
 	for mass_probe in mass_probe_positions:
