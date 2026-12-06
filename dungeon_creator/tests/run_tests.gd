@@ -266,6 +266,8 @@ func _run_tests() -> void:
 		return
 	editor.set("selected_block_id", "minecraft:stone")
 	editor.call("_refresh_block_property_controls")
+	editor.call("_on_mirror_mode_changed", 1)
+	editor.call("_on_mirror_axis_changed", 1)
 	var y_mirrored: Array = editor.call("_mirror_positions", Vector3i(3,4,5))
 	if not _check(y_mirrored.has(Vector3i(3,-4,5)), "El espejo en el eje Y no refleja alrededor del centro configurado."):
 		return
