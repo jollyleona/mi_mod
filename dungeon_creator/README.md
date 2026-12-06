@@ -1,3 +1,11 @@
+## Versión 0.8.14 — colocación masiva con pincel
+
+- Nueva herramienta Colocación masiva, disponible en la barra y con atajo M.
+- Arrastrar sobre la zona de construcción define un rectángulo en el plano horizontal; al soltar se rellena con el bloque activo o con el pincel aplicado.
+- Cada celda ejecuta el pincel de forma independiente y respeta los pesos de sus materiales y los ejes de simetría activos.
+- Se muestra una previsualización del área antes de soltar.
+- La operación se registra como una sola acción de deshacer.
+
 ## Versión 0.8.13 — materiales independientes en pincel simétrico
 
 - El pincel realiza una selección de material independiente para cada posición generada por la simetría.
