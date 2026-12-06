@@ -1366,10 +1366,11 @@ func _find_block_in_cell(x: int, y_block: int, z: int) -> Variant:
 	return null
 
 func _is_inside_build_base(pos: Vector3i) -> bool:
-	var min_x := BASE_CENTER.x - base_width * 0.5
-	var max_x := BASE_CENTER.x + base_width * 0.5
-	var min_z := BASE_CENTER.y - base_length * 0.5
-	var max_z := BASE_CENTER.y + base_length * 0.5
+	# Use the same integer-aligned origin as the visible floor and grid.
+	var min_x := floorf(BASE_CENTER.x - base_width * 0.5)
+	var max_x := min_x + base_width
+	var min_z := floorf(BASE_CENTER.y - base_length * 0.5)
+	var max_z := min_z + base_length
 	return float(pos.x) >= min_x and float(pos.x + 1) <= max_x and float(pos.z) >= min_z and float(pos.z + 1) <= max_z
 
 func _place_block(pos: Vector3i, block_id: String, properties: Dictionary = {}, refresh_selection: bool = true) -> bool:
