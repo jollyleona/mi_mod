@@ -13,8 +13,8 @@ config/description="Editor 3D de habitaciones para Mi Mod, compatible con Minecr
 window/handheld/orientation=6
 window/size/viewport_width=960
 window/size/viewport_height=540
-window/size/window_width_override=1280
-window/size/window_height_override=720
+window/size/window_width_override=1120
+window/size/window_height_override=630
 window/stretch/mode="canvas_items"
 
 [application/run]
