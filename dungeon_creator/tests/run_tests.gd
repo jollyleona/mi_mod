@@ -589,6 +589,17 @@ func _run_tests() -> void:
 	editor.set("mirror_center", Vector2(8.0, 8.0))
 	editor.set("mirror_axes", {"X":true, "Y":false, "Z":false})
 	editor.call("_place_block_with_mirror", brush_probe_a)
+	print("TEST: mirror deletion removes source and reflected copies")
+	var mirror_delete_source := Vector3i(2, 0, 6)
+	var mirror_delete_target := Vector3i(14, 0, 6)
+	editor.call("_remove_block", mirror_delete_source)
+	editor.call("_remove_block", mirror_delete_target)
+	editor.call("_place_block", mirror_delete_source, "minecraft:stone", {})
+	editor.call("_place_block", mirror_delete_target, "minecraft:stone", {})
+	var removed_mirrored_count: int = editor.call("_remove_block_with_mirror", mirror_delete_source)
+	placed = editor.get("placed_blocks")
+	if not _check(removed_mirrored_count == 2 and not placed.has(mirror_delete_source) and not placed.has(mirror_delete_target), "El borrado con espejo X no elimina el bloque original y su copia reflejada."):
+		return
 	placed = editor.get("placed_blocks")
 	if not _check(placed.has(brush_probe_a) and placed.has(brush_probe_b), "El pincel no ha colocado las dos posiciones reflejadas."):
 		return
