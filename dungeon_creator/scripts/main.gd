@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.17"
+const APP_VERSION := "0.8.18"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -3356,6 +3356,7 @@ func _open_template_manager() -> void:
 	window.unresizable = false
 	window.min_size = Vector2i(380, 360) if not OS.has_feature("mobile") else Vector2i(300, 320)
 	add_child(window)
+	window.close_requested.connect(func() -> void: window.queue_free())
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 12)
