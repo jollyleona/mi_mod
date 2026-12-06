@@ -584,14 +584,14 @@ func _run_tests() -> void:
 			if occupied_mass != null:
 				editor.call("_remove_block", occupied_mass)
 			mass_probe_positions.append(mass_probe)
-	editor.set("active_brush", [{"id":"minecraft:granite", "weight":100.0}])
+	var mass_test_materials: Array[Dictionary] = [{"id":"minecraft:granite", "weight":100.0}]
+	editor.set("active_brush", mass_test_materials)
 	editor.set("brush_random", true)
 	editor.set("mirror_axes", {"X":false, "Y":false, "Z":false})
 	var mass_undo_before: int = (editor.get("undo_stack") as Array).size()
 	editor.call("_begin_history_action")
 	editor.call("_apply_mass_placement", Vector3i(18, 0, 18), Vector3i(20, 0, 19))
 	placed = editor.get("placed_blocks")
-	print("MASS PLACE DEBUG: base=%s/%s active=%s random=%s inside=%s blocks=%s" % [str(editor.get("base_width")), str(editor.get("base_length")), str(editor.get("active_brush")), str(editor.get("brush_random")), str(editor.call("_is_inside_build_base", Vector3i(18,0,18))), str(mass_probe_positions.map(func(p): return str(placed.get(p, {}))))])
 	for mass_probe in mass_probe_positions:
 		if not _check(placed.has(mass_probe) and str(placed[mass_probe].get("id", "")) == "minecraft:granite", "La colocación masiva no ha aplicado el material activo del pincel en todas las celdas."):
 			return
