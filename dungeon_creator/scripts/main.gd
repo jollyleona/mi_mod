@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.20"
+const APP_VERSION := "0.8.22"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -155,13 +155,14 @@ var interface_resize_enabled := true
 var window_move_enabled := false
 var catalog_is_floating := false
 var catalog_drag_active := false
+var catalog_edge_resize_active := false
+var catalog_edge_move_active := false
+var catalog_edge_anchor := Vector2.ZERO
+var catalog_edge_start_size := Vector2.ZERO
 var catalog_drag_offset := Vector2.ZERO
 var catalog_resize_active := false
 var tool_resize_active := false
-var catalog_resize_grip: Button
-var tool_resize_grip: Button
 var interface_resize_button: Button
-var interface_move_button: Button
 var catalog_anchor_button: Button
 var selection_outline_instance: MeshInstance3D
 
@@ -374,25 +375,25 @@ func _build_interface() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
-	_add_header_button(header, "Deshacer", _undo)
-	_add_header_button(header, "Rehacer", _redo)
+	var undo_button := Button.new()
+	undo_button.text = "↶"
+	undo_button.tooltip_text = "Deshacer"
+	undo_button.custom_minimum_size = Vector2(38, 36)
+	undo_button.add_theme_font_size_override("font_size", 22)
+	undo_button.pressed.connect(_undo)
+	header.add_child(undo_button)
+	var redo_button := Button.new()
+	redo_button.text = "↷"
+	redo_button.tooltip_text = "Rehacer"
+	redo_button.custom_minimum_size = Vector2(38, 36)
+	redo_button.add_theme_font_size_override("font_size", 22)
+	redo_button.pressed.connect(_redo)
+	header.add_child(redo_button)
 	interface_resize_button = Button.new()
-	interface_resize_button.text = "Editar interfaces: ON"
-	interface_resize_button.tooltip_text = "Activa o desactiva los controles para estirar o encoger los paneles"
+	interface_resize_button.text = "Editar"
+	interface_resize_button.tooltip_text = "Activar o desactivar el redimensionado de las interfaces desde sus bordes"
 	interface_resize_button.pressed.connect(_toggle_interface_resize)
 	header.add_child(interface_resize_button)
-	interface_move_button = Button.new()
-	interface_move_button.text = "Desanclar ventanas"
-	interface_move_button.tooltip_text = "Permite mover ventanas arrastrando sus controles"
-	interface_move_button.toggle_mode = true
-	interface_move_button.pressed.connect(_toggle_window_movement)
-	header.add_child(interface_move_button)
-	catalog_anchor_button = Button.new()
-	catalog_anchor_button.text = "Desanclar bloques"
-	catalog_anchor_button.tooltip_text = "Suelta la biblioteca de bloques para moverla libremente"
-	catalog_anchor_button.pressed.connect(_toggle_catalog_anchor)
-	header.add_child(catalog_anchor_button)
-	_add_header_button(header, "Bloques", _toggle_catalog_visibility)
 	_add_header_button(header, "Inicio", _go_home)
 	var file_menu_button := MenuButton.new()
 	file_menu_button.text = "Archivo"
@@ -611,14 +612,21 @@ func _build_interface() -> void:
 	var catalog_column := VBoxContainer.new()
 	catalog_column.add_theme_constant_override("separation", 5)
 	catalog_panel.add_child(catalog_column)
+	var catalog_title_row := HBoxContainer.new()
+	catalog_column.add_child(catalog_title_row)
 	var catalog_title := Label.new()
-	catalog_title.name = "CatalogDragHandle"
-	catalog_title.mouse_filter = Control.MOUSE_FILTER_STOP
-	catalog_title.gui_input.connect(_on_catalog_title_input)
 	catalog_title.text = "BIBLIOTECA DE BLOQUES"
+	catalog_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	catalog_title.add_theme_font_size_override("font_size", 15)
 	catalog_title.add_theme_color_override("font_color", Color("#f1f3f5"))
-	catalog_column.add_child(catalog_title)
+	catalog_title_row.add_child(catalog_title)
+	catalog_anchor_button = Button.new()
+	catalog_anchor_button.text = "Desanclar"
+	catalog_anchor_button.tooltip_text = "Desanclar la biblioteca para moverla libremente"
+	catalog_anchor_button.custom_minimum_size = Vector2(94, 30)
+	catalog_anchor_button.pressed.connect(_toggle_catalog_anchor)
+	catalog_title_row.add_child(catalog_anchor_button)
+	catalog_panel.gui_input.connect(_on_catalog_panel_edge_input)
 	var selected_card := PanelContainer.new()
 	selected_card.add_theme_stylebox_override("panel", _panel_style("#303b49", 8))
 	catalog_column.add_child(selected_card)
@@ -672,28 +680,7 @@ func _build_interface() -> void:
 	catalog_hint.add_theme_font_size_override("font_size", 10)
 	catalog_hint.add_theme_color_override("font_color", Color("#8793a2"))
 	catalog_column.add_child(catalog_hint)
-	var catalog_resize_row := HBoxContainer.new()
-	var catalog_resize_spacer := Control.new()
-	catalog_resize_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	catalog_resize_row.add_child(catalog_resize_spacer)
-	catalog_resize_grip = Button.new()
-	catalog_resize_grip.name = "CatalogResizeGrip"
-	catalog_resize_grip.text = "↔"
-	catalog_resize_grip.tooltip_text = "Arrastra horizontalmente para cambiar el ancho de la biblioteca"
-	catalog_resize_grip.custom_minimum_size = Vector2(42, 28)
-	catalog_resize_grip.visible = interface_resize_enabled
-	catalog_resize_grip.gui_input.connect(_on_catalog_resize_input)
-	catalog_resize_row.add_child(catalog_resize_grip)
-	catalog_column.add_child(catalog_resize_row)
-	var footer_resize_grip := Button.new()
-	footer_resize_grip.name = "ToolResizeGrip"
-	footer_resize_grip.text = "↕"
-	footer_resize_grip.tooltip_text = "Arrastra verticalmente para cambiar la altura de la barra de herramientas"
-	footer_resize_grip.custom_minimum_size = Vector2(36, 24)
-	footer_resize_grip.visible = interface_resize_enabled
-	footer_resize_grip.gui_input.connect(_on_tool_resize_input)
-	footer.add_child(footer_resize_grip)
-	tool_resize_grip = footer_resize_grip
+	catalog_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	call_deferred("_on_editor_resized")
 
 func _on_editor_resized() -> void:
@@ -2761,20 +2748,7 @@ func _build_brush_editor() -> void:
 		if action_button is Button:
 			action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			action_button.custom_minimum_size = Vector2(0, 40)
-	for drag_button in actions.get_children():
-		if drag_button is Control:
-			_attach_window_drag_handle(drag_button, brush_window)
-	var resize_row := HBoxContainer.new()
-	var resize_spacer := Control.new()
-	resize_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	resize_row.add_child(resize_spacer)
-	var resize_grip := Button.new()
-	resize_grip.text = "↘"
-	resize_grip.tooltip_text = "Arrastra para cambiar el tamaño de la ventana"
-	resize_grip.custom_minimum_size = Vector2(48, 42)
-	resize_row.add_child(resize_grip)
-	root_box.add_child(resize_row)
-	_attach_window_resize_grip(resize_grip, brush_window)
+	# Window resizing and moving are handled by dragging its native borders.
 	brush_window.size_changed.connect(_on_brush_window_resized)
 	brush_window.close_requested.connect(func() -> void: brush_window.hide())
 	_add_brush_row(selected_block_id, 100.0)
@@ -3062,31 +3036,15 @@ func _set_tool(name: String) -> void:
 func _toggle_interface_resize() -> void:
 	interface_resize_enabled = not interface_resize_enabled
 	if interface_resize_button != null:
-		interface_resize_button.text = "Editar interfaces: ON" if interface_resize_enabled else "Editar interfaces: OFF"
-	if catalog_resize_grip != null:
-		catalog_resize_grip.visible = interface_resize_enabled
-	if tool_resize_grip != null:
-		tool_resize_grip.visible = interface_resize_enabled
+		interface_resize_button.button_pressed = interface_resize_enabled
 	_set_window_resize_state(self, interface_resize_enabled)
-	_set_status("Redimensionado de interfaces " + ("activado." if interface_resize_enabled else "desactivado."))
+	_set_status("Edición de interfaces " + ("activada: arrastra los bordes para cambiar el tamaño." if interface_resize_enabled else "desactivada."))
 
 func _set_window_resize_state(node: Node, enabled: bool) -> void:
 	for child in node.get_children():
 		if child is Window:
 			(child as Window).unresizable = not enabled
 		_set_window_resize_state(child, enabled)
-
-func _toggle_window_movement() -> void:
-	window_move_enabled = not window_move_enabled
-	if interface_move_button != null:
-		interface_move_button.text = "Volver a anclar ventanas" if window_move_enabled else "Desanclar ventanas"
-	_set_status("Movimiento libre de ventanas " + ("activado: arrastra sus controles." if window_move_enabled else "desactivado."))
-
-func _toggle_catalog_visibility() -> void:
-	if catalog_panel == null:
-		return
-	catalog_panel.visible = not catalog_panel.visible
-	_set_status("Biblioteca de bloques " + ("visible a la derecha." if catalog_panel.visible else "oculta."))
 
 func _toggle_catalog_anchor() -> void:
 	if catalog_panel == null or root_layout == null:
@@ -3103,7 +3061,7 @@ func _toggle_catalog_anchor() -> void:
 		catalog_panel.z_index = 80
 		catalog_panel.visible = true
 		if catalog_anchor_button != null:
-			catalog_anchor_button.text = "Anclar bloques"
+			catalog_anchor_button.text = "Anclar"
 	else:
 		if catalog_panel.get_parent() != null:
 			catalog_panel.get_parent().remove_child(catalog_panel)
@@ -3111,20 +3069,38 @@ func _toggle_catalog_anchor() -> void:
 		catalog_panel.z_index = 0
 		catalog_panel.custom_minimum_size = Vector2(300, 0) if not OS.has_feature("mobile") else Vector2(0, 240)
 		if catalog_anchor_button != null:
-			catalog_anchor_button.text = "Desanclar bloques"
-	_set_status("Biblioteca " + ("desanclada: arrastra su título para moverla." if catalog_is_floating else "anclada a la derecha."))
+			catalog_anchor_button.text = "Desanclar"
+	_set_status("Biblioteca " + ("desanclada: puedes moverla y redimensionarla desde sus bordes." if catalog_is_floating else "anclada a la derecha."))
 
-func _on_catalog_title_input(event: InputEvent) -> void:
+func _on_catalog_panel_edge_input(event: InputEvent) -> void:
 	if not catalog_is_floating:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		catalog_drag_active = event.pressed
 		if event.pressed:
-			catalog_drag_offset = get_global_mouse_position() - catalog_panel.global_position
+			var local := (event as InputEventMouseButton).position
+			var rect := catalog_panel.get_rect()
+			var edge := 10.0
+			catalog_edge_resize_active = interface_resize_enabled and (local.x >= rect.size.x - edge or local.y >= rect.size.y - edge)
+			catalog_edge_move_active = not catalog_edge_resize_active
+			catalog_edge_anchor = get_global_mouse_position()
+			catalog_edge_start_size = catalog_panel.size
+		else:
+			catalog_edge_resize_active = false
+			catalog_edge_move_active = false
 		catalog_panel.accept_event()
-	elif event is InputEventMouseMotion and catalog_drag_active:
-		catalog_panel.global_position = get_global_mouse_position() - catalog_drag_offset
-		catalog_panel.accept_event()
+	elif event is InputEventMouseMotion:
+		var motion := event as InputEventMouseMotion
+		if catalog_edge_resize_active:
+			var delta := get_global_mouse_position() - catalog_edge_anchor
+			catalog_panel.size = Vector2(
+				clampf(catalog_edge_start_size.x + delta.x, 220.0, maxf(240.0, size.x * 0.75)),
+				clampf(catalog_edge_start_size.y + delta.y, 220.0, maxf(240.0, size.y * 0.9))
+			)
+			catalog_panel.custom_minimum_size = catalog_panel.size
+			catalog_panel.accept_event()
+		elif catalog_edge_move_active:
+			catalog_panel.global_position += motion.relative
+			catalog_panel.accept_event()
 
 func _on_catalog_resize_input(event: InputEvent) -> void:
 	if not interface_resize_enabled:
@@ -3137,7 +3113,8 @@ func _on_catalog_resize_input(event: InputEvent) -> void:
 		catalog_panel.custom_minimum_size.x = new_width
 		if catalog_is_floating:
 			catalog_panel.size.x = new_width
-		catalog_resize_grip.accept_event()
+		if catalog_panel != null:
+			catalog_panel.accept_event()
 
 func _on_tool_resize_input(event: InputEvent) -> void:
 	if not interface_resize_enabled:
@@ -3147,7 +3124,7 @@ func _on_tool_resize_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and tool_resize_active:
 		var motion := event as InputEventMouseMotion
 		tool_panel_container.custom_minimum_size.y = clampf(tool_panel_container.custom_minimum_size.y + motion.relative.y, 72.0, 280.0)
-		tool_resize_grip.accept_event()
+		tool_panel_container.accept_event()
 
 func _cycle_catalog_block(direction: int) -> void:
 	if visible_catalog.is_empty():
@@ -3602,20 +3579,7 @@ func _open_template_manager() -> void:
 	_add_action_button(buttons, "Actualizar", func() -> void: _update_selected_template(list))
 	_add_action_button(buttons, "Renombrar", func() -> void: _prompt_template_name("rename", _selected_template_id(list), list))
 	_add_action_button(buttons, "Eliminar", func() -> void: _delete_selected_template(list))
-	for drag_button in buttons.get_children():
-		if drag_button is Control:
-			_attach_window_drag_handle(drag_button, window)
-	var resize_row := HBoxContainer.new()
-	var resize_spacer := Control.new()
-	resize_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	resize_row.add_child(resize_spacer)
-	var resize_grip := Button.new()
-	resize_grip.text = "↘"
-	resize_grip.tooltip_text = "Arrastra para cambiar el tamaño de la ventana"
-	resize_grip.custom_minimum_size = Vector2(48, 42)
-	resize_row.add_child(resize_grip)
-	column.add_child(resize_row)
-	_attach_window_resize_grip(resize_grip, window)
+	# Use the native window borders for resizing and moving.
 	window.popup_centered()
 
 func _refresh_template_list(list: ItemList) -> void:

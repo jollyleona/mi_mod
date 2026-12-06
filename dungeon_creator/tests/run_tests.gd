@@ -276,23 +276,22 @@ func _run_tests() -> void:
 
 	print("TEST: interface editing controls and keyboard block cycling")
 	var resize_button := editor.get("interface_resize_button") as Button
-	var move_button := editor.get("interface_move_button") as Button
 	var anchor_button := editor.get("catalog_anchor_button") as Button
-	var catalog_grip := editor.get("catalog_resize_grip") as Button
-	if not _check(resize_button != null and move_button != null and anchor_button != null and catalog_grip != null, "Faltan controles superiores para redimensionar y desanclar interfaces."):
+	if not _check(resize_button != null and anchor_button != null and anchor_button.get_parent() != null and anchor_button.get_parent().name == "HBoxContainer", "El control de desanclaje debe estar dentro del encabezado de Bloques.")
 		return
 	editor.call("_toggle_interface_resize")
-	if not _check(not bool(editor.get("interface_resize_enabled")) and not catalog_grip.visible, "El botón superior no desactiva el redimensionado de paneles."):
+	if not _check(not bool(editor.get("interface_resize_enabled")) and not bool(editor.get("interface_resize_enabled")), "El botón superior no desactiva el redimensionado de paneles."):
 		return
 	editor.call("_toggle_interface_resize")
-	if not _check(bool(editor.get("interface_resize_enabled")) and catalog_grip.visible, "El botón superior no vuelve a activar el redimensionado de paneles."):
+	if not _check(bool(editor.get("interface_resize_enabled")) and bool(editor.get("interface_resize_enabled")), "El botón superior no vuelve a activar el redimensionado de paneles."):
 		return
 	var original_catalog_parent := (editor.get("catalog_panel") as Control).get_parent()
 	editor.call("_toggle_catalog_anchor")
 	if not _check(bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == editor, "La biblioteca no se puede desanclar como panel flotante."):
 		return
 	editor.call("_toggle_catalog_anchor")
-	if not _check(not bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == original_catalog_parent, "La biblioteca no vuelve a anclarse a la derecha."):
+	if not _check(not bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == original_catalog_parent and str(anchor_button.text) == "Desanclar", "La biblioteca no vuelve a anclarse a la derecha o no recupera el botón Desanclar."):
+		return
 		return
 	var before_cycle_id := str(editor.get("selected_block_id"))
 	editor.call("_cycle_catalog_block", 1)

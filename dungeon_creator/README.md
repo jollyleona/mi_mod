@@ -1,3 +1,12 @@
+## Versión 0.8.22 — barra superior simplificada y controles en los bordes
+
+- El botón de anclaje/desanclaje de la biblioteca ahora está dentro del propio encabezado de Bloques. Anclada, la biblioteca permanece a la derecha.
+- Se eliminan los botones de arrastre y de cambio de tamaño: las ventanas usan sus bordes nativos y la biblioteca flotante se mueve/redimensiona desde sus bordes.
+- Deshacer y Rehacer pasan a ser botones de icono (↶ y ↷).
+- Se elimina el botón superior «Bloques» y el botón «Desanclar ventanas».
+- «Editar interfaces» se simplifica a «Editar» y activa/desactiva el redimensionado desde los bordes.
+- Se corrige el identificador de versión de la aplicación a 0.8.22.
+
 ## Versión 0.8.21 — interfaces ajustables y selección optimizada
 
 - Se recuperan los botones Deshacer y Rehacer en la barra superior.
