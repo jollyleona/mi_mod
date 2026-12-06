@@ -1010,10 +1010,6 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed:
-			if mirror_pick_active:
-				_set_mirror_center_from_screen(touch.position)
-				viewport_container.accept_event()
-				return
 			touch_points[touch.index] = touch.position
 			if touch_points.size() >= 2:
 				mouse_painting = false
@@ -1071,10 +1067,6 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 			viewport_container.accept_event()
 		elif mouse_event.button_index == MOUSE_BUTTON_LEFT:
 			if mouse_event.pressed:
-				if mirror_pick_active:
-					_set_mirror_center_from_screen(mouse_event.position)
-					viewport_container.accept_event()
-					return
 				if current_tool == "select":
 					var gizmo_axis := _hit_gizmo_axis(mouse_event.position)
 					if gizmo_axis >= 0:
