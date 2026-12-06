@@ -3242,6 +3242,104 @@ func _refresh_template_list(list: ItemList) -> void:
 		var index := list.add_item(str(item.get("name", "Plantilla")) + suffix)
 		list.set_item_metadata(index, str(item.get("id", "")))
 
+func _show_template_preview(template_id: String) -> void:
+	for item in template_store.load_all():
+		if str(item.get("id", "")) == template_id:
+			_open_template_preview(str(item.get("name", "Plantilla")), item.get("data", {}))
+			return
+
+func _open_template_preview(template_name: String, data: Dictionary) -> void:
+	var preview_window := Window.new()
+	preview_window.title = "Vista previa · " + template_name
+	preview_window.size = Vector2i(380, 420) if OS.has_feature("mobile") else Vector2i(720, 540)
+	preview_window.min_size = Vector2i(300, 340)
+	add_child(preview_window)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	preview_window.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	margin.add_child(column)
+
+	var size_data: Array = data.get("size", [8, 4, 8])
+	var blocks: Array = data.get("blocks", [])
+	var info := Label.new()
+	info.text = "%d × %d × %d bloques  ·  %d piezas" % [
+		int(size_data[0]) if size_data.size() > 0 else 0,
+		int(size_data[1]) if size_data.size() > 1 else 0,
+		int(size_data[2]) if size_data.size() > 2 else 0,
+		blocks.size()
+	]
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(info)
+
+	var preview_container := SubViewportContainer.new()
+	preview_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_container.stretch = true
+	column.add_child(preview_container)
+	var preview_viewport := SubViewport.new()
+	preview_viewport.size = Vector2i(900, 600)
+	preview_viewport.own_world_3d = true
+	preview_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	preview_container.add_child(preview_viewport)
+
+	var scene := Node3D.new()
+	preview_viewport.add_child(scene)
+	var dimensions := Vector3(
+		float(size_data[0]) if size_data.size() > 0 else 8.0,
+		float(size_data[1]) if size_data.size() > 1 else 4.0,
+		float(size_data[2]) if size_data.size() > 2 else 8.0
+	)
+	var center := Vector3(dimensions.x * 0.5, dimensions.y * 0.5, dimensions.z * 0.5)
+	var distance := maxf(maxf(maxf(dimensions.x, dimensions.y), dimensions.z) * 1.65, 12.0)
+	var preview_camera := Camera3D.new()
+	preview_camera.current = true
+	preview_camera.fov = 48.0
+	preview_camera.position = center + Vector3(distance, distance * 0.78, distance)
+	preview_camera.look_at(center, Vector3.UP)
+	scene.add_child(preview_camera)
+
+	var key_light := DirectionalLight3D.new()
+	key_light.rotation_degrees = Vector3(-52, -35, 0)
+	key_light.light_energy = 1.25
+	scene.add_child(key_light)
+	var fill_light := DirectionalLight3D.new()
+	fill_light.rotation_degrees = Vector3(-25, 145, 0)
+	fill_light.light_energy = 0.45
+	scene.add_child(fill_light)
+
+	for block_record in blocks:
+		if not (block_record is Dictionary):
+			continue
+		var pos: Array = block_record.get("pos", [])
+		if pos.size() < 3:
+			continue
+		var block_id := str(block_record.get("id", "minecraft:stone"))
+		var block_height := 0.5 if block_id.ends_with("_slab") else 1.0
+		var cube := BoxMesh.new()
+		cube.size = Vector3(1.0, block_height, 1.0)
+		var block_mesh := MeshInstance3D.new()
+		block_mesh.mesh = cube
+		block_mesh.position = Vector3(float(pos[0]) + 0.5, float(pos[1]) * 0.5 + block_height * 0.5, float(pos[2]) + 0.5)
+		var block_material := _material_for_block(block_id, false)
+		if block_material != null:
+			block_mesh.material_override = block_material
+		scene.add_child(block_mesh)
+
+	var close_button := Button.new()
+	close_button.text = "Cerrar"
+	close_button.custom_minimum_size = Vector2(0, 40)
+	close_button.pressed.connect(func() -> void: preview_window.queue_free())
+	column.add_child(close_button)
+	preview_window.close_requested.connect(func() -> void: preview_window.queue_free())
+	preview_window.popup_centered()
+
 func _selected_template_id(list: ItemList) -> String:
 	if list.get_selected_items().is_empty():
 		return ""
