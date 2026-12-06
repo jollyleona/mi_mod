@@ -1,3 +1,11 @@
+## Versión 0.8.16 — colocación masiva vertical configurable
+
+- La herramienta Masa ya no confirma la construcción al soltar el ratón: abre una configuración previa con vista 3D.
+- Se puede ajustar la altura de 1 a 128 bloques y elegir entre paredes perimetrales, relleno sólido, suelo o techo.
+- La previsualización muestra la geometría del modo seleccionado antes de confirmar; cancelar no modifica la habitación.
+- La construcción vertical respeta el pincel, los ejes de simetría y el historial de deshacer como una única acción.
+- Se añaden pruebas automáticas para paredes de varias alturas y su deshacer.
+
 ## Versión 0.8.14 — colocación masiva con pincel
 
 - Nueva herramienta Colocación masiva, disponible en la barra y con atajo M.
