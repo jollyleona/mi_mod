@@ -162,9 +162,16 @@ func _run_tests() -> void:
 	var preview_window_found := false
 	for child in editor.get_children():
 		if child is Window and (child as Window).title == "Vista previa · Test preview":
-			preview_window_found = (child as Window).get_child_count() > 0
+			var preview_viewport := (child as Window).find_child("TemplatePreviewViewport", true, false) as SubViewport
+			var preview_scene := preview_viewport.get_child(0) as Node3D if preview_viewport != null and preview_viewport.get_child_count() > 0 else null
+			var has_preview_mesh := false
+			if preview_scene != null:
+				for preview_child in preview_scene.get_children():
+					if preview_child is MeshInstance3D and (preview_child as MeshInstance3D).mesh is BoxMesh:
+						has_preview_mesh = true
+			preview_window_found = preview_viewport != null and preview_scene != null and has_preview_mesh
 			(child as Window).queue_free()
-	if not _check(preview_window_found, "No se abre la ventana emergente de previsualización 3D de la plantilla."):
+	if not _check(preview_window_found, "La ventana emergente no contiene una estructura 3D renderizable."):
 		return
 
 	print("TEST: mirror options visibility and Y axis")
@@ -178,6 +185,12 @@ func _run_tests() -> void:
 	editor.call("_on_mirror_axis_changed", 1)
 	if not _check(int(editor.get("mirror_axis_value")) == 1, "La selección directa de eje no actualiza el eje activo."):
 		return
+	var mirror_mode_buttons_found := false
+	for control in editor.find_children("*", "Button", true, false):
+		if (control as Button).text in ["No", "Eje", "X/Z", "Radial"]:
+			mirror_mode_buttons_found = true
+	if not _check(mirror_mode_buttons_found, "Faltan los botones para activar y elegir el modo de espejo."):
+		return
 	var coordinate_buttons: Dictionary = editor.get("mirror_coordinate_buttons")
 	var coordinate_adjusters: Dictionary = editor.get("mirror_coordinate_adjusters")
 	var coordinate_picker_found := false
@@ -188,6 +201,17 @@ func _run_tests() -> void:
 		return
 	if not _check(coordinate_buttons.size() == 3 and coordinate_adjusters.size() == 3, "El espejo no muestra controles independientes para X, Y y Z."):
 		return
+	editor.call("_on_mirror_mode_changed", 1)
+	editor.call("_select_mirror_coordinate_axis", "X")
+	var sample_template := {"size":[4,2,3], "blocks":[{"pos":[0,0,1],"id":"minecraft:stone","properties":{},"layer":"Suelo"}]}
+	var mirrored_template: Dictionary = editor.call("_mirror_template_data", sample_template)
+	var mirrored_positions: Dictionary = {}
+	for mirrored_record in mirrored_template.get("blocks", []):
+		var mirrored_pos: Array = mirrored_record.get("pos", [])
+		mirrored_positions[int(mirrored_pos[0])] = true
+	if not _check(mirrored_positions.has(0) and mirrored_positions.has(3) and mirrored_template.blocks.size() == 2, "El espejo X no conserva la plantilla original y su copia reflejada al aplicarla."):
+		return
+	editor.call("_on_mirror_mode_changed", 0)
 	var old_x := float(Vector2(editor.get("mirror_center")).x)
 	editor.call("_adjust_mirror_coordinate", "X", 1.0)
 	if not _check(is_equal_approx(float(Vector2(editor.get("mirror_center")).x), old_x + 1.0), "El botón + de X no desplaza el plano del espejo."):
