@@ -1,3 +1,10 @@
+## Versión 0.8.12 — espacio de trabajo compacto en Windows
+
+- La barra inferior del editor de Windows se reduce de 176 a 112 px para ampliar el visor 3D.
+- La biblioteca lateral de Windows se estrecha de 370 a 300 px y reduce el tamaño de la tarjeta del bloque activo.
+- Se compactan los espacios entre controles y se reserva más altura para el visor y la lista de bloques.
+- Android conserva su distribución móvil independiente.
+
 ## Versión 0.8.11 — biblioteca visual y escala de Windows
 
 - Se elimina el panel azul informativo de la biblioteca para dar más espacio a los proyectos.
