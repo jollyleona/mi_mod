@@ -1,7 +1,7 @@
 extends RefCounted
 
 const STORE_PATH := "user://dungeon_creator/templates.json"
-const APP_VERSION := "0.8.7"
+const APP_VERSION := "0.8.8"
 
 func ensure_defaults() -> void:
 	if FileAccess.file_exists(STORE_PATH):
