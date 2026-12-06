@@ -77,6 +77,9 @@ func _run_tests() -> void:
 	var x_minus := x_controls.get("minus") as Button
 	if not _check(x_plus.visible and x_minus.visible, "Al activar X deben aparecer sus botones +/−."):
 		return
+	var x_adjust_stack := x_controls.get("stack") as VBoxContainer
+	if not _check(x_adjust_stack != null and x_adjust_stack.get_child_count() == 2 and x_adjust_stack.get_child(0) == x_plus and x_adjust_stack.get_child(1) == x_minus, "Los botones + y − deben quedar apilados verticalmente, con + encima de −."):
+		return
 	editor.call("_adjust_mirror_axis", "X", 1.0)
 	var mirror_center_after_x: Vector2 = editor.get("mirror_center")
 	if not _check(is_equal_approx(mirror_center_after_x.x, mirror_center_before.x + 1.0) and is_equal_approx(mirror_center_after_x.y, mirror_center_before.y), "El control X debe desplazar únicamente la coordenada X."):
@@ -130,7 +133,7 @@ func _run_tests() -> void:
 	if not _check(not mobile_layout.vertical and is_equal_approx(mobile_catalog.custom_minimum_size.x, 300.0), "El diseño de escritorio ha cambiado inesperadamente."):
 		return
 	var desktop_toolbar: PanelContainer = editor.get("tool_panel_container")
-	if not _check(desktop_toolbar != null and is_equal_approx(desktop_toolbar.custom_minimum_size.y, 112.0), "La barra inferior de escritorio no se ha compactado."):
+	if not _check(desktop_toolbar != null and is_equal_approx(desktop_toolbar.custom_minimum_size.y, 120.0), "La barra inferior de escritorio no se ha compactado."):
 		return
 	if not _check(is_equal_approx(mobile_catalog.custom_minimum_size.x, 300.0), "La biblioteca lateral de escritorio no se ha estrechado."):
 		return
@@ -156,6 +159,20 @@ func _run_tests() -> void:
 	var target: Vector3i = editor.call("_target_position_from_hit", Vector3(odd_min_x + 1.99, 0.0, odd_min_z + 2.99), Vector3.UP, false)
 	if not _check(target == Vector3i(int(odd_min_x + 1.0), 0, int(odd_min_z + 2.0)), "El cursor debe elegir una única celda completa."):
 		return
+	var center_button := editor.get("mirror_center_button") as Button
+	if not _check(center_button != null, "Falta el botón para centrar los espejos en la base."):
+		return
+	center_button.pressed.emit()
+	var odd_mirror_center: Vector2 = editor.get("mirror_center")
+	if not _check(is_equal_approx(odd_mirror_center.x, odd_min_x + 2.5) and is_equal_approx(odd_mirror_center.y, odd_min_z + 3.5), "El centro de una base impar debe quedar exactamente en medio bloque en X y Z."):
+		return
+	editor.call("_select_mirror_axis", "X")
+	editor.call("_select_mirror_axis", "Z")
+	var odd_mirror_positions: Array = editor.call("_mirror_positions", Vector3i(6, 0, 5))
+	if not _check(odd_mirror_positions.has(Vector3i(9, 0, 5)) and odd_mirror_positions.has(Vector3i(6, 0, 10)) and odd_mirror_positions.has(Vector3i(9, 0, 10)), "El espejo centrado en medio bloque debe reflejar correctamente las posiciones de una base impar."):
+		return
+	editor.call("_select_mirror_axis", "X")
+	editor.call("_select_mirror_axis", "Z")
 	editor.set("base_width", old_width)
 	editor.set("base_length", old_length)
 	editor.call("_update_base_geometry")
