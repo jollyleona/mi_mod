@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.11"
+const APP_VERSION := "0.8.12"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -400,18 +400,18 @@ func _build_interface() -> void:
 
 	var toolbar_panel := PanelContainer.new()
 	tool_panel_container = toolbar_panel
-	toolbar_panel.custom_minimum_size = Vector2(0, 142) if is_mobile else Vector2(0, 150)
+	toolbar_panel.custom_minimum_size = Vector2(0, 142) if is_mobile else Vector2(0, 112)
 	toolbar_panel.add_theme_stylebox_override("panel", _panel_style("#222832", 10))
 	center.add_child(toolbar_panel)
 	var tool_column := VBoxContainer.new()
-	tool_column.add_theme_constant_override("separation", 5)
+	tool_column.add_theme_constant_override("separation", 3)
 	toolbar_panel.add_child(tool_column)
 
 	var tool_scroll := ScrollContainer.new()
 	tool_scroll_container = tool_scroll
 	tool_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	tool_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tool_scroll.custom_minimum_size = Vector2(0, 40)
+	tool_scroll.custom_minimum_size = Vector2(0, 36)
 	tool_column.add_child(tool_scroll)
 	var toolbar := HBoxContainer.new()
 	toolbar.name = "ToolButtonStrip"
@@ -442,7 +442,7 @@ func _build_interface() -> void:
 	options_scroll_container = options_scroll
 	options_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	options_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	options_scroll.custom_minimum_size = Vector2(0, 38)
+	options_scroll.custom_minimum_size = Vector2(0, 32)
 	tool_column.add_child(options_scroll)
 	var options := HBoxContainer.new()
 	options.add_theme_constant_override("separation", 7)
@@ -544,7 +544,7 @@ func _build_interface() -> void:
 	footer.add_child(status_label)
 
 	catalog_panel = PanelContainer.new()
-	catalog_panel.custom_minimum_size = Vector2(0, 240) if is_mobile else Vector2(370, 0)
+	catalog_panel.custom_minimum_size = Vector2(0, 240) if is_mobile else Vector2(300, 0)
 	catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 	catalog_panel.add_theme_stylebox_override("panel", _panel_style("#20252d", 10))
 	if is_mobile:
@@ -555,7 +555,7 @@ func _build_interface() -> void:
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(catalog_panel)
 	var catalog_column := VBoxContainer.new()
-	catalog_column.add_theme_constant_override("separation", 8)
+	catalog_column.add_theme_constant_override("separation", 5)
 	catalog_panel.add_child(catalog_column)
 	var catalog_title := Label.new()
 	catalog_title.text = "BIBLIOTECA DE BLOQUES"
@@ -569,7 +569,7 @@ func _build_interface() -> void:
 	selected_row.add_theme_constant_override("separation", 10)
 	selected_card.add_child(selected_row)
 	selected_block_preview = TextureRect.new()
-	selected_block_preview.custom_minimum_size = Vector2(58, 58)
+	selected_block_preview.custom_minimum_size = Vector2(42, 42)
 	selected_block_preview.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 	selected_block_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	selected_row.add_child(selected_block_preview)
@@ -691,19 +691,19 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 32)
 	else:
 		# Desktop layout remains workspace-left and block library-right.
-		catalog_panel.custom_minimum_size = Vector2(370, 0)
+		catalog_panel.custom_minimum_size = Vector2(300, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		viewport_container.custom_minimum_size = Vector2(0, 350)
-		block_list.custom_minimum_size = Vector2(0, 260)
+		viewport_container.custom_minimum_size = Vector2(0, 400)
+		block_list.custom_minimum_size = Vector2(0, 300)
 		if catalog_hint != null:
 			catalog_hint.visible = true
 		if texture_status_label != null:
 			texture_status_label.visible = true
-		selected_block_preview.custom_minimum_size = Vector2(58, 58)
-		tool_panel_container.custom_minimum_size = Vector2(0, 176)
-		tool_scroll_container.custom_minimum_size = Vector2(0, 44)
-		options_scroll_container.custom_minimum_size = Vector2(0, 38)
+		selected_block_preview.custom_minimum_size = Vector2(42, 42)
+		tool_panel_container.custom_minimum_size = Vector2(0, 112)
+		tool_scroll_container.custom_minimum_size = Vector2(0, 36)
+		options_scroll_container.custom_minimum_size = Vector2(0, 32)
 		if mobile_camera_controls != null:
 			mobile_camera_controls.custom_minimum_size = Vector2(0, 40)
 	if root_layout != null:
