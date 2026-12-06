@@ -3373,10 +3373,12 @@ func _selected_template_id(list: ItemList) -> String:
 
 func _mirror_template_data(source_data: Dictionary) -> Dictionary:
 	var data := source_data.duplicate(true)
-	var size_data: Array = data.get("size", [1, 1, 1])
-	var width := int(size_data[0]) if size_data.size() > 0 else 1
-	var height := int(size_data[1]) if size_data.size() > 1 else 1
-	var depth := int(size_data[2]) if size_data.size() > 2 else 1
+	var origin_data: Array = data.get("origin", [0, 0, 0])
+	var origin := Vector3i(
+		int(origin_data[0]) if origin_data.size() > 0 else 0,
+		int(origin_data[1]) if origin_data.size() > 1 else 0,
+		int(origin_data[2]) if origin_data.size() > 2 else 0
+	)
 	var source_blocks: Array = data.get("blocks", [])
 	var mirrored_blocks: Array = []
 	var seen: Dictionary = {}
@@ -3389,21 +3391,26 @@ func _mirror_template_data(source_data: Dictionary) -> Dictionary:
 		var x := int(pos[0])
 		var y := int(pos[1])
 		var z := int(pos[2])
+		var world_x := origin.x + x
+		var world_y_half := origin.y * 2 + y
+		var world_z := origin.z + z
 		var targets: Array = []
 		if mirror_mode_value == 1:
 			targets.append([x, y, z])
 			match mirror_axis_value:
-				0: targets.append([width - 1 - x, y, z])
-				1: targets.append([x, height * 2 - 1 - y, z])
-				2: targets.append([x, y, depth - 1 - z])
+				0: targets.append([roundi(mirror_center.x * 2.0 - world_x) - origin.x, y, z])
+				1: targets.append([x, roundi(mirror_center_y * 2.0 - float(world_y_half)) - origin.y * 2, z])
+				2: targets.append([x, y, roundi(mirror_center.y * 2.0 - world_z) - origin.z])
 		elif mirror_mode_value == 2:
+			var reflected_x := roundi(mirror_center.x * 2.0 - world_x) - origin.x
+			var reflected_z := roundi(mirror_center.y * 2.0 - world_z) - origin.z
 			targets.append([x, y, z])
-			targets.append([width - 1 - x, y, z])
-			targets.append([x, y, depth - 1 - z])
-			targets.append([width - 1 - x, y, depth - 1 - z])
+			targets.append([reflected_x, y, z])
+			targets.append([x, y, reflected_z])
+			targets.append([reflected_x, y, reflected_z])
 		elif mirror_mode_value == 3:
-			var cx := (float(width) - 1.0) * 0.5
-			var cz := (float(depth) - 1.0) * 0.5
+			var cx := mirror_center.x - float(origin.x)
+			var cz := mirror_center.y - float(origin.z)
 			for turn in range(4):
 				var offset := _rotate_offset(float(x) - cx, float(z) - cz, turn)
 				targets.append([roundi(cx + offset.x), y, roundi(cz + offset.y)])
@@ -3441,7 +3448,6 @@ func _mirror_template_data(source_data: Dictionary) -> Dictionary:
 			mirrored_blocks.append(clone)
 	data["blocks"] = mirrored_blocks
 	return data
-
 
 func _apply_selected_template(list: ItemList) -> void:
 	var selected_id := _selected_template_id(list)
