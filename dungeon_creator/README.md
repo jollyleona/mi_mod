@@ -1,3 +1,10 @@
+## Versión 0.8.7 — previsualización, espejo y nombres legibles
+
+- La previsualización emergente crea la cámara dentro de la escena 3D antes de orientarla, ajusta el encuadre a los bloques y muestra la geometría real de la plantilla, incluidas las losas.
+- Se incorporan botones de modo de espejo (No, Eje, X/Z y Radial) y se muestran los controles X, Y y Z con ajustes +/− al activar el espejo.
+- Al aplicar una plantilla, la simetría seleccionada se aplica a sus bloques; el espejo X conserva la estructura original y añade su reflejo.
+- El catálogo, los detalles y el selector de materiales muestran el nombre legible del bloque, sin exponer la ID. La ID sigue siendo la clave interna que se guarda en los archivos y exportaciones.
+
 ## Versión 0.8.6 — previsualización de plantillas y controles de espejo
 
 - Al seleccionar una plantilla se abre una ventana emergente con una previsualización 3D de su estructura, dimensiones y número de bloques; verla no la aplica.
