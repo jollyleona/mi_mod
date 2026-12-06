@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.18"
+const APP_VERSION := "0.8.19"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -81,6 +81,7 @@ var stair_facing_value := "north"
 var stair_half_value := "bottom"
 var mirror_axis_buttons: Dictionary = {}
 var mirror_axis_adjust_buttons: Dictionary = {}
+var mirror_center_button: Button
 var slab_half_group: ButtonGroup
 var stair_facing_group: ButtonGroup
 var stair_half_group: ButtonGroup
@@ -450,7 +451,7 @@ func _build_interface() -> void:
 	options_scroll_container = options_scroll
 	options_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	options_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	options_scroll.custom_minimum_size = Vector2(0, 32)
+	options_scroll.custom_minimum_size = Vector2(0, 44)
 	tool_column.add_child(options_scroll)
 	var options := HBoxContainer.new()
 	options.add_theme_constant_override("separation", 7)
@@ -465,21 +466,33 @@ func _build_interface() -> void:
 		axis_button.pressed.connect(_select_mirror_axis.bind(axis))
 		options.add_child(axis_button)
 		mirror_axis_buttons[axis] = axis_button
-		var minus_button := Button.new()
-		minus_button.text = "−"
-		minus_button.custom_minimum_size = Vector2(30, 34)
-		minus_button.tooltip_text = "Desplazar el plano del eje %s en sentido negativo" % axis
-		minus_button.pressed.connect(_adjust_mirror_axis.bind(axis, -1.0))
-		options.add_child(minus_button)
+		var adjust_stack := VBoxContainer.new()
+		adjust_stack.add_theme_constant_override("separation", 0)
+		adjust_stack.custom_minimum_size = Vector2(30, 40)
 		var plus_button := Button.new()
 		plus_button.text = "+"
-		plus_button.custom_minimum_size = Vector2(30, 34)
+		plus_button.custom_minimum_size = Vector2(30, 20)
 		plus_button.tooltip_text = "Desplazar el plano del eje %s en sentido positivo" % axis
 		plus_button.pressed.connect(_adjust_mirror_axis.bind(axis, 1.0))
-		options.add_child(plus_button)
-		mirror_axis_adjust_buttons[axis] = {"minus": minus_button, "plus": plus_button}
-		minus_button.visible = bool(mirror_axes.get(axis, false))
-		plus_button.visible = bool(mirror_axes.get(axis, false))
+		adjust_stack.add_child(plus_button)
+		var minus_button := Button.new()
+		minus_button.text = "−"
+		minus_button.custom_minimum_size = Vector2(30, 20)
+		minus_button.tooltip_text = "Desplazar el plano del eje %s en sentido negativo" % axis
+		minus_button.pressed.connect(_adjust_mirror_axis.bind(axis, -1.0))
+		adjust_stack.add_child(minus_button)
+		options.add_child(adjust_stack)
+		mirror_axis_adjust_buttons[axis] = {"minus": minus_button, "plus": plus_button, "stack": adjust_stack}
+		var axis_active := bool(mirror_axes.get(axis, false))
+		adjust_stack.visible = axis_active
+		minus_button.visible = axis_active
+		plus_button.visible = axis_active
+	mirror_center_button = Button.new()
+	mirror_center_button.text = "Centrar"
+	mirror_center_button.custom_minimum_size = Vector2(78, 40)
+	mirror_center_button.tooltip_text = "Centrar los espejos X y Z en el centro exacto de la base, incluido el medio bloque si sus dimensiones son impares"
+	mirror_center_button.pressed.connect(_center_mirrors)
+	options.add_child(mirror_center_button)
 	_add_small_label(options, "Base")
 	base_width_spin = _make_spinbox(4, 256, 48, 1)
 	base_width_spin.prefix = "X "
@@ -668,9 +681,9 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		if texture_status_label != null:
 			texture_status_label.visible = false
 		selected_block_preview.custom_minimum_size = Vector2(36, 36)
-		tool_panel_container.custom_minimum_size = Vector2(0, 94)
+		tool_panel_container.custom_minimum_size = Vector2(0, 108)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 32)
-		options_scroll_container.custom_minimum_size = Vector2(0, 24)
+		options_scroll_container.custom_minimum_size = Vector2(0, 44)
 		if mobile_camera_controls != null:
 			mobile_camera_controls.custom_minimum_size = Vector2(0, 30)
 		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
@@ -690,9 +703,9 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		if texture_status_label != null:
 			texture_status_label.visible = false
 		selected_block_preview.custom_minimum_size = Vector2(38, 38)
-		tool_panel_container.custom_minimum_size = Vector2(0, 100)
+		tool_panel_container.custom_minimum_size = Vector2(0, 112)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 35)
-		options_scroll_container.custom_minimum_size = Vector2(0, 25)
+		options_scroll_container.custom_minimum_size = Vector2(0, 44)
 		if mobile_camera_controls != null:
 			mobile_camera_controls.custom_minimum_size = Vector2(0, 32)
 		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
@@ -709,9 +722,9 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		if texture_status_label != null:
 			texture_status_label.visible = true
 		selected_block_preview.custom_minimum_size = Vector2(42, 42)
-		tool_panel_container.custom_minimum_size = Vector2(0, 112)
+		tool_panel_container.custom_minimum_size = Vector2(0, 120)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 36)
-		options_scroll_container.custom_minimum_size = Vector2(0, 32)
+		options_scroll_container.custom_minimum_size = Vector2(0, 44)
 		if mobile_camera_controls != null:
 			mobile_camera_controls.custom_minimum_size = Vector2(0, 40)
 	if root_layout != null:
@@ -1779,6 +1792,9 @@ func _select_mirror_axis(axis: String) -> void:
 		var adjust_button := adjust_buttons.get(button_key) as Button
 		if adjust_button != null:
 			adjust_button.visible = bool(mirror_axes[axis])
+	var adjust_stack := adjust_buttons.get("stack") as VBoxContainer
+	if adjust_stack != null:
+		adjust_stack.visible = bool(mirror_axes[axis])
 	_update_mirror_plane()
 	_set_status("Espejo: " + (", ".join(_active_mirror_axes()) if mirror_mode_value != 0 else "desactivado") + ".")
 
@@ -1801,6 +1817,15 @@ func _adjust_mirror_axis(axis: String, amount: float) -> void:
 			mirror_center.y += amount
 	_update_mirror_plane()
 	_set_status("Plano de espejo %s: %s." % [axis, str(_mirror_axis_coordinate(axis))])
+
+func _center_mirrors() -> void:
+	# Use the same integer-aligned base origin as the floor and grid. Odd
+	# dimensions therefore produce an exact half-block center (e.g. 7.5).
+	var min_x := floorf(BASE_CENTER.x - base_width * 0.5)
+	var min_z := floorf(BASE_CENTER.y - base_length * 0.5)
+	mirror_center = Vector2(min_x + base_width * 0.5, min_z + base_length * 0.5)
+	_update_mirror_plane()
+	_set_status("Espejos X/Z centrados en la base: X %s · Z %s." % [str(mirror_center.x), str(mirror_center.y)])
 
 func _mirror_axis_coordinate(axis: String) -> float:
 	match axis:
