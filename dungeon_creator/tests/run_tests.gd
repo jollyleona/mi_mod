@@ -547,10 +547,12 @@ func _run_tests() -> void:
 	if not _check(str(editor.call("_choose_brush_block_id")) == str(editor.get("selected_block_id")), "El pincel normal no respeta el bloque activo."):
 		return
 	print("TEST: brush uses different materials on mirrored copies")
-	var brush_probe_a := Vector3i(4, 0, 18)
-	var brush_probe_b := Vector3i(12, 0, 18)
-	editor.call("_remove_block", brush_probe_a)
-	editor.call("_remove_block", brush_probe_b)
+	var brush_probe_a := Vector3i(2, 0, 21)
+	var brush_probe_b := Vector3i(14, 0, 21)
+	for probe in [brush_probe_a, brush_probe_b]:
+		var occupied_probe: Variant = editor.call("_find_block_in_cell", probe.x, 0, probe.z)
+		if occupied_probe != null:
+			editor.call("_remove_block", occupied_probe)
 	editor.set("selected_block_id", "minecraft:stone")
 	editor.set("active_brush", [
 		{"id":"minecraft:stone", "weight":100.0},
@@ -563,6 +565,7 @@ func _run_tests() -> void:
 	placed = editor.get("placed_blocks")
 	if not _check(placed.has(brush_probe_a) and placed.has(brush_probe_b), "El pincel no ha colocado las dos posiciones reflejadas."):
 		return
+	print("MIRROR BRUSH IDS: %s / %s" % [str(placed[brush_probe_a].get("id")), str(placed[brush_probe_b].get("id"))])
 	if not _check(str(placed[brush_probe_a].get("id")) != str(placed[brush_probe_b].get("id")), "El pincel debe poder asignar materiales distintos a los dos lados del espejo."):
 		return
 	editor.set("active_brush", [])
