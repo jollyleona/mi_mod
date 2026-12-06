@@ -3286,7 +3286,7 @@ func _open_template_preview(template_name: String, data: Dictionary) -> void:
 					var block_id := str(record.get("id", "minecraft:stone"))
 					var props: Dictionary = record.get("properties", {})
 					var block_height := 1.0
-					var y_offset := 0.5
+					var y_offset := 0.0
 					if _is_slab(block_id):
 						var slab_type := str(props.get("type", "bottom"))
 						block_height = 1.0 if slab_type == "double" else 0.5
