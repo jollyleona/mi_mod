@@ -1,6 +1,6 @@
 extends Control
 
-const APP_VERSION := "0.8.9"
+const APP_VERSION := "0.8.11"
 const REPOSITORY_URL := "https://github.com/jollyleona/mi_mod"
 const PROJECT_ROOT := "user://dungeon_creator/projects"
 const PROJECT_INDEX := "user://dungeon_creator/projects/index.json"
@@ -10,12 +10,20 @@ var projects: Array[Dictionary] = []
 var custom_groups: Array[String] = ["Sin grupo", "Mazmorras", "Pruebas"]
 var selected_group := "Todos"
 var favorites_only := false
-var project_list: VBoxContainer
+var project_list: Container
+var project_scroll: ScrollContainer
+var sort_option: OptionButton
+var list_view_button: Button
+var grid_view_button: Button
+var display_mode := "grid"
+var sort_mode := "recent"
 var group_filter: OptionButton
 var search_field: LineEdit
 var count_label: Label
 
 func _ready() -> void:
+	if OS.get_name() == "Windows":
+		get_window().content_scale_factor = 0.88
 	_load_project_store()
 	_build_home()
 	get_viewport().size_changed.connect(_refresh_layout)
@@ -32,6 +40,8 @@ func _load_project_store() -> void:
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PROJECT_INDEX))
 	if parsed is Dictionary:
+		display_mode = str(parsed.get("display_mode", "grid")) if str(parsed.get("display_mode", "grid")) in ["grid", "list"] else "grid"
+		sort_mode = str(parsed.get("sort_mode", "recent"))
 		for item in parsed.get("projects", []):
 			if item is Dictionary:
 				projects.append(item)
@@ -49,7 +59,7 @@ func _save_project_store() -> void:
 	if file == null:
 		push_error("No se pudo guardar la biblioteca de proyectos.")
 		return
-	file.store_string(JSON.stringify({"projects":projects,"groups":custom_groups},"\t"))
+	file.store_string(JSON.stringify({"projects":projects,"groups":custom_groups,"display_mode":display_mode,"sort_mode":sort_mode},"\t"))
 	file.close()
 
 func _build_home() -> void:
@@ -61,13 +71,13 @@ func _build_home() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 16 if OS.has_feature("mobile") else 28)
-	margin.add_theme_constant_override("margin_right", 16 if OS.has_feature("mobile") else 28)
-	margin.add_theme_constant_override("margin_top", 12 if OS.has_feature("mobile") else 22)
-	margin.add_theme_constant_override("margin_bottom", 12 if OS.has_feature("mobile") else 22)
+	margin.add_theme_constant_override("margin_left", 12 if OS.has_feature("mobile") else 20)
+	margin.add_theme_constant_override("margin_right", 12 if OS.has_feature("mobile") else 20)
+	margin.add_theme_constant_override("margin_top", 10 if OS.has_feature("mobile") else 16)
+	margin.add_theme_constant_override("margin_bottom", 10 if OS.has_feature("mobile") else 16)
 	add_child(margin)
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 10 if OS.has_feature("mobile") else 16)
+	root.add_theme_constant_override("separation", 8 if OS.has_feature("mobile") else 11)
 	margin.add_child(root)
 
 	var top := HBoxContainer.new()
@@ -77,13 +87,13 @@ func _build_home() -> void:
 	top.add_child(brand)
 	var title := Label.new()
 	title.text = "MI MOD STUDIO"
-	title.add_theme_font_size_override("font_size", 25 if OS.has_feature("mobile") else 30)
+	title.add_theme_font_size_override("font_size", 23 if OS.has_feature("mobile") else 25)
 	title.add_theme_color_override("font_color", Color("#f4f7fb"))
 	brand.add_child(title)
 	var subtitle := Label.new()
 	subtitle.text = "Tus habitaciones, plantillas y proyectos de Minecraft"
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	subtitle.add_theme_font_size_override("font_size", 12)
+	subtitle.add_theme_font_size_override("font_size", 11)
 	subtitle.add_theme_color_override("font_color", Color("#9eafc4"))
 	brand.add_child(subtitle)
 	var version := Label.new()
@@ -91,48 +101,32 @@ func _build_home() -> void:
 	version.add_theme_color_override("font_color", Color("#91a4bc"))
 	top.add_child(version)
 
-	var intro := PanelContainer.new()
-	intro.add_theme_stylebox_override("panel", _panel_style("#1b2a3c", "#355271"))
-	root.add_child(intro)
-	var intro_column := VBoxContainer.new()
-	intro_column.add_theme_constant_override("separation", 5)
-	intro.add_child(intro_column)
-	var intro_title := Label.new()
-	intro_title.text = "Biblioteca de proyectos"
-	intro_title.add_theme_font_size_override("font_size", 20 if OS.has_feature("mobile") else 23)
-	intro_title.add_theme_color_override("font_color", Color("#ffffff"))
-	intro_column.add_child(intro_title)
-	var intro_text := Label.new()
-	intro_text.text = "Crea, organiza y continúa tus habitaciones. Usa etiquetas, grupos y favoritos para mantener ordenada tu biblioteca."
-	intro_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	intro_text.add_theme_color_override("font_color", Color("#c1cede"))
-	intro_column.add_child(intro_text)
-
 	var actions := HBoxContainer.new()
 	root.add_child(actions)
 	var create_button := Button.new()
 	create_button.text = "+ Nuevo proyecto"
-	create_button.custom_minimum_size = Vector2(0, 44)
+	create_button.custom_minimum_size = Vector2(0, 38 if OS.has_feature("mobile") else 36)
 	create_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	create_button.pressed.connect(_prompt_create_project)
 	actions.add_child(create_button)
 	var groups_button := Button.new()
 	groups_button.text = "Grupos"
-	groups_button.custom_minimum_size = Vector2(90, 44)
+	groups_button.custom_minimum_size = Vector2(82, 36)
 	groups_button.pressed.connect(_manage_groups)
 	actions.add_child(groups_button)
 
 	var filters := HBoxContainer.new()
-	filters.add_theme_constant_override("separation", 8)
+	filters.add_theme_constant_override("separation", 7)
 	root.add_child(filters)
 	search_field = LineEdit.new()
 	search_field.placeholder_text = "Buscar proyectos o etiquetas…"
 	search_field.clear_button_enabled = true
 	search_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	search_field.custom_minimum_size.y = 34
 	search_field.text_changed.connect(func(_value: String) -> void: _refresh_projects())
 	filters.add_child(search_field)
 	group_filter = OptionButton.new()
-	group_filter.custom_minimum_size = Vector2(110, 40)
+	group_filter.custom_minimum_size = Vector2(108, 34)
 	group_filter.add_item("Todos")
 	for group in custom_groups:
 		group_filter.add_item(group)
@@ -145,7 +139,7 @@ func _build_home() -> void:
 	favorites_button.text = "☆"
 	favorites_button.tooltip_text = "Mostrar solo favoritos"
 	favorites_button.toggle_mode = true
-	favorites_button.custom_minimum_size = Vector2(46, 40)
+	favorites_button.custom_minimum_size = Vector2(38, 34)
 	favorites_button.toggled.connect(func(active: bool) -> void:
 		favorites_only = active
 		favorites_button.text = "★" if active else "☆"
@@ -153,32 +147,66 @@ func _build_home() -> void:
 	)
 	filters.add_child(favorites_button)
 
+	var organization := HBoxContainer.new()
+	organization.add_theme_constant_override("separation", 6)
+	root.add_child(organization)
 	count_label = Label.new()
-	count_label.add_theme_font_size_override("font_size", 11)
+	count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	count_label.add_theme_font_size_override("font_size", 10)
 	count_label.add_theme_color_override("font_color", Color("#9eafc4"))
-	root.add_child(count_label)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root.add_child(scroll)
-	project_list = VBoxContainer.new()
-	project_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	project_list.add_theme_constant_override("separation", 10)
-	scroll.add_child(project_list)
+	organization.add_child(count_label)
+	sort_option = OptionButton.new()
+	sort_option.custom_minimum_size = Vector2(150, 32)
+	sort_option.add_item("Modificación reciente", 0)
+	sort_option.add_item("Nombre A–Z", 1)
+	sort_option.add_item("Nombre Z–A", 2)
+	sort_option.add_item("Más antiguos", 3)
+	sort_option.add_item("Más bloques", 4)
+	var sort_ids := {"recent":0,"name_asc":1,"name_desc":2,"oldest":3,"blocks":4}
+	for i in range(sort_option.item_count):
+		if sort_option.get_item_id(i) == int(sort_ids.get(sort_mode, 0)):
+			sort_option.select(i)
+	sort_option.item_selected.connect(func(index: int) -> void:
+		sort_mode = ["recent", "name_asc", "name_desc", "oldest", "blocks"][sort_option.get_item_id(index)]
+		_save_project_store()
+		_refresh_projects()
+	)
+	organization.add_child(sort_option)
+	list_view_button = Button.new()
+	list_view_button.text = "☰"
+	list_view_button.tooltip_text = "Vista de lista"
+	list_view_button.toggle_mode = true
+	list_view_button.custom_minimum_size = Vector2(36, 32)
+	list_view_button.pressed.connect(func() -> void: _set_display_mode("list"))
+	organization.add_child(list_view_button)
+	grid_view_button = Button.new()
+	grid_view_button.text = "▦"
+	grid_view_button.tooltip_text = "Vista de cuadrícula con imágenes"
+	grid_view_button.toggle_mode = true
+	grid_view_button.custom_minimum_size = Vector2(36, 32)
+	grid_view_button.pressed.connect(func() -> void: _set_display_mode("grid"))
+	organization.add_child(grid_view_button)
+
+	project_scroll = ScrollContainer.new()
+	project_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	project_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	project_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(project_scroll)
+	_rebuild_project_container()
 
 	var footer := HBoxContainer.new()
 	root.add_child(footer)
 	var footer_label := Label.new()
 	footer_label.text = "MI MOD STUDIO  ·  GODOT 4.7.2  ·  ANDROID / WINDOWS"
-	footer_label.add_theme_font_size_override("font_size", 10)
+	footer_label.add_theme_font_size_override("font_size", 9)
 	footer_label.add_theme_color_override("font_color", Color("#74869d"))
 	footer_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(footer_label)
 	var github := Button.new()
 	github.text = "GitHub ↗"
 	github.flat = true
-	github.custom_minimum_size = Vector2(76, 28)
-	github.add_theme_font_size_override("font_size", 10)
+	github.custom_minimum_size = Vector2(68, 26)
+	github.add_theme_font_size_override("font_size", 9)
 	github.pressed.connect(func() -> void: OS.shell_open(REPOSITORY_URL))
 	footer.add_child(github)
 	_refresh_projects()
@@ -189,10 +217,41 @@ func _refresh_layout() -> void:
 		return
 	var width := get_viewport_rect().size.x
 	var mobile := OS.has_feature("mobile")
-	if mobile and width < 520:
-		group_filter.custom_minimum_size = Vector2(94, 40)
+	group_filter.custom_minimum_size = Vector2(94 if mobile and width < 520 else 140, 34)
+	sort_option.custom_minimum_size = Vector2(126 if mobile and width < 520 else 158, 32)
+	if project_list is GridContainer:
+		(project_list as GridContainer).columns = clampi(int(width / (250.0 if mobile else 310.0)), 1, 4)
+		project_list.custom_minimum_size.x = maxf(0.0, width - 18.0)
+
+func _set_display_mode(mode: String) -> void:
+	if mode not in ["list", "grid"] or display_mode == mode:
+		return
+	display_mode = mode
+	_save_project_store()
+	_rebuild_project_container()
+	_refresh_projects()
+
+func _rebuild_project_container() -> void:
+	if project_scroll == null:
+		return
+	if project_list != null:
+		project_scroll.remove_child(project_list)
+		project_list.queue_free()
+	if display_mode == "grid":
+		var grid := GridContainer.new()
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		project_list = grid
 	else:
-		group_filter.custom_minimum_size = Vector2(150, 40)
+		var list := VBoxContainer.new()
+		list.add_theme_constant_override("separation", 7)
+		project_list = list
+	project_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	project_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	project_scroll.add_child(project_list)
+	list_view_button.button_pressed = display_mode == "list"
+	grid_view_button.button_pressed = display_mode == "grid"
+	_refresh_layout()
 
 func _refresh_projects() -> void:
 	if project_list == null:
@@ -203,9 +262,16 @@ func _refresh_projects() -> void:
 	var shown := 0
 	var sorted := projects.duplicate(true)
 	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if bool(a.get("favorite", false)) != bool(b.get("favorite", false)):
-			return bool(a.get("favorite", false))
-		return int(a.get("updated", 0)) > int(b.get("updated", 0))
+		var favorite_a := bool(a.get("favorite", false))
+		var favorite_b := bool(b.get("favorite", false))
+		if favorite_a != favorite_b:
+			return favorite_a
+		match sort_mode:
+			"name_asc": return str(a.get("name", "")).to_lower() < str(b.get("name", "")).to_lower()
+			"name_desc": return str(a.get("name", "")).to_lower() > str(b.get("name", "")).to_lower()
+			"oldest": return int(a.get("updated", 0)) < int(b.get("updated", 0))
+			"blocks": return _project_block_count(a) > _project_block_count(b)
+			_: return int(a.get("updated", 0)) > int(b.get("updated", 0))
 	)
 	for project in sorted:
 		var group := str(project.get("group", "Sin grupo"))
@@ -227,71 +293,162 @@ func _refresh_projects() -> void:
 		empty.add_theme_color_override("font_color", Color("#bdc9d8"))
 		project_list.add_child(empty)
 
+func _project_block_count(project: Dictionary) -> int:
+	var path := str(project.get("file", ""))
+	if not FileAccess.file_exists(path):
+		return 0
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return data.get("blocks", []).size() if data is Dictionary else 0
+
+func _project_preview(project: Dictionary, preview_size: Vector2) -> Control:
+	var container := SubViewportContainer.new()
+	container.custom_minimum_size = preview_size
+	container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	container.stretch = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(420, 220)
+	viewport.own_world_3d = true
+	viewport.transparent_bg = false
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	container.add_child(viewport)
+	var scene := Node3D.new()
+	viewport.add_child(scene)
+	var environment_node := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color("#101722")
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color("#c4d2e6")
+	environment.ambient_light_energy = 0.8
+	environment_node.environment = environment
+	scene.add_child(environment_node)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-48, -32, 0)
+	light.light_energy = 1.25
+	scene.add_child(light)
+	var path := str(project.get("file", ""))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else {}
+	var blocks: Array = parsed.get("blocks", []) if parsed is Dictionary else []
+	var minimum := Vector3(0, 0, 0)
+	var maximum := Vector3(1, 1, 1)
+	if not blocks.is_empty():
+		minimum = Vector3(INF, INF, INF)
+		maximum = Vector3(-INF, -INF, -INF)
+		for index in range(mini(blocks.size(), 120)):
+			var row: Dictionary = blocks[index]
+			var pos: Array = row.get("pos", [0, 0, 0])
+			var point := Vector3(float(pos[0]), float(pos[1]) * 0.5, float(pos[2]))
+			minimum = minimum.min(point)
+			maximum = maximum.max(point + Vector3(1, 0.5, 1))
+		for index in range(mini(blocks.size(), 120)):
+			var row: Dictionary = blocks[index]
+			var pos: Array = row.get("pos", [0, 0, 0])
+			var point := Vector3(float(pos[0]), float(pos[1]) * 0.5, float(pos[2]))
+			var mesh_instance := MeshInstance3D.new()
+			var mesh := BoxMesh.new()
+			mesh.size = Vector3(0.98, 0.49 if int(pos[1]) % 2 != 0 else 0.98, 0.98)
+			mesh_instance.mesh = mesh
+			var material := StandardMaterial3D.new()
+			var hue := float(abs(str(row.get("id", "stone")).hash()) % 1000) / 1000.0
+			material.albedo_color = Color.from_hsv(hue, 0.34, 0.86)
+			material.roughness = 0.9
+			mesh_instance.material_override = material
+			mesh_instance.position = point + Vector3(0.5, 0.25, 0.5)
+			scene.add_child(mesh_instance)
+	var center := (minimum + maximum) * 0.5
+	var span := maxf(maximum.x - minimum.x, maxf(maximum.y - minimum.y, maximum.z - minimum.z))
+	var camera := Camera3D.new()
+	camera.position = center + Vector3(span * 1.65 + 2.0, span * 1.25 + 2.0, span * 1.65 + 2.0)
+	camera.look_at(center, Vector3.UP)
+	camera.current = true
+	scene.add_child(camera)
+	return container
+
 func _project_card(project: Dictionary) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", _panel_style("#1b2431", "#34465b"))
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 7)
-	card.add_child(content)
-	var header := HBoxContainer.new()
-	content.add_child(header)
-	var heading := Label.new()
-	heading.text = str(project.get("name", "Proyecto"))
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_theme_font_size_override("font_size", 18)
-	heading.add_theme_color_override("font_color", Color("#f5f7fa"))
-	heading.clip_text = true
-	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	heading.mouse_filter = Control.MOUSE_FILTER_STOP
-	heading.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			_open_project(project)
-	)
-	header.add_child(heading)
-	var favorite := Button.new()
-	favorite.text = "★" if bool(project.get("favorite", false)) else "☆"
-	favorite.flat = true
-	favorite.custom_minimum_size = Vector2(38, 34)
-	favorite.pressed.connect(func() -> void: _toggle_favorite(str(project.get("id", ""))))
-	header.add_child(favorite)
-	var tags: Array = project.get("tags", [])
-	var metadata := Label.new()
-	metadata.text = "Grupo: %s    Etiquetas: %s" % [str(project.get("group", "Sin grupo")), ", ".join(PackedStringArray(tags)) if not tags.is_empty() else "—"]
-	metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	metadata.add_theme_font_size_override("font_size", 11)
-	metadata.add_theme_color_override("font_color", Color("#9eb0c4"))
-	content.add_child(metadata)
-	var updated := Label.new()
-	updated.text = "Última modificación: " + Time.get_datetime_string_from_unix_time(int(project.get("updated", 0)), true)
-	updated.add_theme_font_size_override("font_size", 10)
-	updated.add_theme_color_override("font_color", Color("#778ba2"))
-	content.add_child(updated)
-	var actions := HBoxContainer.new()
-	content.add_child(actions)
+	if display_mode == "grid":
+		var content := VBoxContainer.new()
+		content.add_theme_constant_override("separation", 6)
+		card.add_child(content)
+		content.add_child(_project_preview(project, Vector2(0, 132)))
+		var header := HBoxContainer.new()
+		content.add_child(header)
+		var heading := Label.new()
+		heading.text = str(project.get("name", "Proyecto"))
+		heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		heading.add_theme_font_size_override("font_size", 15)
+		heading.add_theme_color_override("font_color", Color("#f5f7fa"))
+		heading.clip_text = true
+		heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		header.add_child(heading)
+		var favorite := Button.new()
+		favorite.text = "★" if bool(project.get("favorite", false)) else "☆"
+		favorite.flat = true
+		favorite.custom_minimum_size = Vector2(30, 28)
+		favorite.pressed.connect(func() -> void: _toggle_favorite(str(project.get("id", ""))))
+		header.add_child(favorite)
+		var tags: Array = project.get("tags", [])
+		var metadata := Label.new()
+		metadata.text = "%s  ·  %d bloques  ·  %s" % [str(project.get("group", "Sin grupo")), _project_block_count(project), ", ".join(PackedStringArray(tags)) if not tags.is_empty() else "Sin etiquetas"]
+		metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		metadata.add_theme_font_size_override("font_size", 10)
+		metadata.add_theme_color_override("font_color", Color("#9eb0c4"))
+		content.add_child(metadata)
+		var actions := HBoxContainer.new()
+		content.add_child(actions)
+		_add_project_actions(project, actions, true)
+	else:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		card.add_child(row)
+		row.add_child(_project_preview(project, Vector2(112, 76)))
+		var details := VBoxContainer.new()
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		details.add_theme_constant_override("separation", 3)
+		row.add_child(details)
+		var heading := Label.new()
+		heading.text = str(project.get("name", "Proyecto"))
+		heading.add_theme_font_size_override("font_size", 14)
+		heading.add_theme_color_override("font_color", Color("#f5f7fa"))
+		details.add_child(heading)
+		var tags: Array = project.get("tags", [])
+		var metadata := Label.new()
+		metadata.text = "%s  ·  %d bloques  ·  %s" % [str(project.get("group", "Sin grupo")), _project_block_count(project), ", ".join(PackedStringArray(tags)) if not tags.is_empty() else "Sin etiquetas"]
+		metadata.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		metadata.add_theme_font_size_override("font_size", 10)
+		metadata.add_theme_color_override("font_color", Color("#9eb0c4"))
+		details.add_child(metadata)
+		var actions := VBoxContainer.new()
+		actions.add_theme_constant_override("separation", 3)
+		row.add_child(actions)
+		_add_project_actions(project, actions, false)
+	return card
+
+func _add_project_actions(project: Dictionary, actions: Container, grid_mode: bool) -> void:
 	var open := Button.new()
 	open.text = "Abrir"
 	open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	open.custom_minimum_size = Vector2(0, 40)
+	open.custom_minimum_size = Vector2(0, 30)
 	open.pressed.connect(func() -> void: _open_project(project))
 	actions.add_child(open)
 	var edit := Button.new()
 	edit.text = "Editar"
-	edit.custom_minimum_size = Vector2(68, 40)
+	edit.custom_minimum_size = Vector2(62, 30)
 	edit.pressed.connect(func() -> void: _edit_project(project))
 	actions.add_child(edit)
 	var duplicate := Button.new()
 	duplicate.text = "Duplicar"
-	duplicate.custom_minimum_size = Vector2(76, 40)
+	duplicate.custom_minimum_size = Vector2(70, 30)
 	duplicate.pressed.connect(func() -> void: _duplicate_project(project))
 	actions.add_child(duplicate)
 	var delete := Button.new()
 	delete.text = "Eliminar"
-	delete.custom_minimum_size = Vector2(76, 40)
+	delete.custom_minimum_size = Vector2(70, 30)
 	delete.pressed.connect(func() -> void: _confirm_delete_project(project))
 	actions.add_child(delete)
-	return card
-
 func _favorite_count() -> int:
 	var total := 0
 	for project in projects:
