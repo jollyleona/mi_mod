@@ -274,10 +274,13 @@ func _run_tests() -> void:
 	editor.call("_on_base_length_changed", 48)
 
 
-	print("TEST: interface editing controls and keyboard block cycling")
+	print("TEST: interface editing controls, top catalog dock and block arrows")
 	var resize_button := editor.get("interface_resize_button") as Button
 	var anchor_button := editor.get("catalog_anchor_button") as Button
-	if not _check(resize_button != null and anchor_button != null and anchor_button.get_parent() != null and anchor_button.get_parent() is HBoxContainer, "El control de desanclaje debe estar dentro del encabezado de Bloques."):
+	var dock_button := editor.get("catalog_dock_button") as Button
+	var previous_button := editor.get("catalog_previous_button") as Button
+	var next_button := editor.get("catalog_next_button") as Button
+	if not _check(resize_button != null and anchor_button != null and dock_button != null and previous_button != null and next_button != null and anchor_button.get_parent() is HBoxContainer, "Faltan controles del encabezado de la biblioteca de bloques."):
 		return
 	editor.call("_toggle_interface_resize")
 	if not _check(not bool(editor.get("interface_resize_enabled")), "El botón superior no desactiva el redimensionado de paneles."):
@@ -290,7 +293,28 @@ func _run_tests() -> void:
 	if not _check(bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == editor, "La biblioteca no se puede desanclar como panel flotante."):
 		return
 	editor.call("_toggle_catalog_anchor")
-	if not _check(not bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == original_catalog_parent and str(anchor_button.text) == "Desanclar", "La biblioteca no vuelve a anclarse a la derecha o no recupera el botón Desanclar."):
+	if not _check(not bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == original_catalog_parent and str(anchor_button.text) == "Desanclar", "La biblioteca no vuelve a anclarse a su posición original."):
+		return
+	editor.call("_toggle_catalog_dock_position")
+	await process_frame
+	var root_layout: BoxContainer = editor.get("root_layout")
+	var top_catalog: PanelContainer = editor.get("catalog_panel")
+	var top_controls: BoxContainer = editor.get("catalog_controls")
+	var top_list: ItemList = editor.get("block_list")
+	if not _check(str(editor.get("catalog_dock_position")) == "top" and root_layout.vertical and top_catalog.get_parent() == root_layout and top_catalog.get_index() == 0 and top_controls != null and not top_controls.vertical and top_list.icon_mode == ItemList.ICON_MODE_TOP and top_list.max_columns > 1, "La biblioteca no se ancla arriba como una franja horizontal de bloques."):
+		return
+	if not _check(str(dock_button.text) == "Derecha", "El selector no ofrece volver a anclar la biblioteca a la derecha."):
+		return
+	var before_arrow_id := str(editor.get("selected_block_id"))
+	next_button.pressed.emit()
+	if not _check(str(editor.get("selected_block_id")) != before_arrow_id, "La flecha derecha no cambia al siguiente bloque."):
+		return
+	previous_button.pressed.emit()
+	if not _check(str(editor.get("selected_block_id")) == before_arrow_id, "La flecha izquierda no vuelve al bloque anterior."):
+		return
+	editor.call("_toggle_catalog_dock_position")
+	await process_frame
+	if not _check(str(editor.get("catalog_dock_position")) == "right" and not root_layout.vertical and top_catalog.get_index() == 1 and top_controls.vertical, "La biblioteca no vuelve a su distribución lateral."):
 		return
 	var before_cycle_id := str(editor.get("selected_block_id"))
 	editor.call("_cycle_catalog_block", 1)
@@ -695,6 +719,47 @@ func _run_tests() -> void:
 	editor.set("mirror_axes", {"X":false, "Y":false, "Z":false})
 	editor.call("_remove_block", brush_probe_a)
 	editor.call("_remove_block", brush_probe_b)
+	print("TEST: half-block mirror center processes each symmetric pair only once")
+	var saved_mirror_center: Vector2 = editor.get("mirror_center")
+	var saved_mirror_axes: Dictionary = (editor.get("mirror_axes") as Dictionary).duplicate(true)
+	var half_center_source := Vector3i(0, 0, 30)
+	var half_center_reflection := Vector3i(1, 0, 30)
+	var guard_left := Vector3i(-1, 0, 30)
+	var guard_right := Vector3i(2, 0, 30)
+	for cleanup_pos in [half_center_source, half_center_reflection, guard_left, guard_right]:
+		editor.call("_remove_block", cleanup_pos)
+	editor.set("mirror_center", Vector2(0.5, 8.0))
+	editor.set("mirror_axes", {"X":true, "Y":false, "Z":false})
+	editor.set("active_brush", [])
+	editor.set("brush_random", false)
+	editor.set("selected_block_id", "minecraft:stone")
+	editor.call("_place_block_with_mirror", half_center_source, false)
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(half_center_source) and placed.has(half_center_reflection) and not placed.has(guard_left) and not placed.has(guard_right), "Colocar en un espejo centrado en 0.5 no debe salir de la pareja simétrica inmediata."):
+		return
+	editor.call("_place_block", guard_left, "minecraft:granite", {})
+	editor.call("_place_block", guard_right, "minecraft:granite", {})
+	editor.call("_reset_mirror_stroke_cells")
+	editor.call("_mark_mirror_stroke_cells", half_center_source)
+	if not _check(bool(editor.call("_mirror_stroke_cell_processed", half_center_source)) and bool(editor.call("_mirror_stroke_cell_processed", half_center_reflection)), "La pasada no marca los dos lados de una pareja de espejo centrada en 0.5."):
+		return
+	if not bool(editor.call("_mirror_stroke_cell_processed", half_center_reflection)):
+		editor.call("_place_block_with_mirror", half_center_reflection, false)
+	placed = editor.get("placed_blocks")
+	if not _check(placed.size() == 4, "Al recorrer ambos lados de la pareja, la colocación no debe procesar bloques adicionales."):
+		return
+	var half_center_removed: int = editor.call("_remove_block_with_mirror", half_center_source)
+	placed = editor.get("placed_blocks")
+	if not _check(half_center_removed == 2 and not placed.has(half_center_source) and not placed.has(half_center_reflection) and placed.has(guard_left) and placed.has(guard_right), "Borrar el centro del espejo 0.5 debe eliminar únicamente la pareja reflejada, sin tocar las celdas vecinas."):
+		return
+	if not _check(int(editor.call("_remove_block_with_mirror", half_center_reflection)) == 0, "Borrar de nuevo desde el lado reflejado no debe eliminar nada adicional."):
+		return
+	for cleanup_pos in [guard_left, guard_right]:
+		editor.call("_remove_block", cleanup_pos)
+	editor.call("_reset_mirror_stroke_cells")
+	editor.set("mirror_center", saved_mirror_center)
+	editor.set("mirror_axes", saved_mirror_axes)
+
 	print("TEST: brush-aware mass placement and undo")
 	var mass_probe_positions: Array[Vector3i] = []
 	for z in range(18, 20):

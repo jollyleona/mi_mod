@@ -1,3 +1,11 @@
+## Versión 0.8.23 — biblioteca anclable arriba y simetría sin dobles pasadas
+
+- La biblioteca de bloques ahora puede anclarse arriba o a la derecha, además de mantenerse como panel flotante.
+- En la posición superior, el catálogo se convierte en una franja horizontal compacta y muestra flechas para seleccionar el bloque anterior o siguiente; también se conservan las flechas del teclado.
+- Durante una pasada de colocación o borrado, cada pareja de posiciones reflejadas se procesa una sola vez, incluso al atravesar el plano de simetría.
+- La colocación masiva evita volver a aplicar el pincel sobre las posiciones reflejadas que ya se procesaron.
+- Se añaden pruebas para el anclaje superior y para el centro de espejo en 0.5: colocar o borrar una pareja no altera las celdas vecinas.
+
 ## Versión 0.8.22 — barra superior simplificada y controles en los bordes
 
 - El botón de anclaje/desanclaje de la biblioteca ahora está dentro del propio encabezado de Bloques. Anclada, la biblioteca permanece a la derecha.

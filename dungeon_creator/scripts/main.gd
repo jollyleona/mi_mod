@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.22"
+const APP_VERSION := "0.8.23"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -33,6 +33,7 @@ var history_before: Dictionary = {}
 var history_active := false
 var mouse_painting := false
 var paint_last_cell: Variant = null
+var painted_mirror_cells: Dictionary = {}
 var paint_layer_y := 0
 var mass_place_dragging := false
 var mass_place_start := Vector3i.ZERO
@@ -51,7 +52,13 @@ var viewport_container: SubViewportContainer
 var root_layout: BoxContainer
 var center_panel: VBoxContainer
 var catalog_panel: PanelContainer
+var catalog_column: VBoxContainer
+var catalog_controls: BoxContainer
 var catalog_hint: Label
+var catalog_dock_button: Button
+var catalog_previous_button: Button
+var catalog_next_button: Button
+var catalog_dock_position := "right"
 var editor_margin: MarginContainer
 var mobile_camera_controls: HBoxContainer
 var tool_panel_container: PanelContainer
@@ -611,7 +618,7 @@ func _build_interface() -> void:
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(catalog_panel)
-	var catalog_column := VBoxContainer.new()
+	catalog_column = VBoxContainer.new()
 	catalog_column.add_theme_constant_override("separation", 5)
 	catalog_panel.add_child(catalog_column)
 	var catalog_title_row := HBoxContainer.new()
@@ -622,6 +629,12 @@ func _build_interface() -> void:
 	catalog_title.add_theme_font_size_override("font_size", 15)
 	catalog_title.add_theme_color_override("font_color", Color("#f1f3f5"))
 	catalog_title_row.add_child(catalog_title)
+	catalog_dock_button = Button.new()
+	catalog_dock_button.text = "Arriba"
+	catalog_dock_button.tooltip_text = "Anclar la biblioteca en la parte superior"
+	catalog_dock_button.custom_minimum_size = Vector2(78, 30)
+	catalog_dock_button.pressed.connect(_toggle_catalog_dock_position)
+	catalog_title_row.add_child(catalog_dock_button)
 	catalog_anchor_button = Button.new()
 	catalog_anchor_button.text = "Desanclar"
 	catalog_anchor_button.tooltip_text = "Desanclar la biblioteca para moverla libremente"
@@ -629,12 +642,24 @@ func _build_interface() -> void:
 	catalog_anchor_button.pressed.connect(_toggle_catalog_anchor)
 	catalog_title_row.add_child(catalog_anchor_button)
 	catalog_panel.gui_input.connect(_on_catalog_panel_edge_input)
+	catalog_controls = BoxContainer.new()
+	catalog_controls.vertical = true
+	catalog_controls.add_theme_constant_override("separation", 6)
+	catalog_column.add_child(catalog_controls)
 	var selected_card := PanelContainer.new()
+	selected_card.custom_minimum_size = Vector2(0, 48)
 	selected_card.add_theme_stylebox_override("panel", _panel_style("#303b49", 8))
-	catalog_column.add_child(selected_card)
+	catalog_controls.add_child(selected_card)
 	var selected_row := HBoxContainer.new()
-	selected_row.add_theme_constant_override("separation", 10)
+	selected_row.add_theme_constant_override("separation", 6)
 	selected_card.add_child(selected_row)
+	catalog_previous_button = Button.new()
+	catalog_previous_button.text = "‹"
+	catalog_previous_button.tooltip_text = "Bloque anterior (flecha arriba)"
+	catalog_previous_button.custom_minimum_size = Vector2(32, 34)
+	catalog_previous_button.add_theme_font_size_override("font_size", 22)
+	catalog_previous_button.pressed.connect(_cycle_catalog_block.bind(-1))
+	selected_row.add_child(catalog_previous_button)
 	selected_block_preview = TextureRect.new()
 	selected_block_preview.custom_minimum_size = Vector2(42, 42)
 	selected_block_preview.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
@@ -654,20 +679,29 @@ func _build_interface() -> void:
 	selected_block_detail.add_theme_font_size_override("font_size", 14)
 	selected_block_detail.add_theme_color_override("font_color", Color("#ffffff"))
 	selected_info.add_child(selected_block_detail)
+	catalog_next_button = Button.new()
+	catalog_next_button.text = "›"
+	catalog_next_button.tooltip_text = "Bloque siguiente (flecha abajo)"
+	catalog_next_button.custom_minimum_size = Vector2(32, 34)
+	catalog_next_button.add_theme_font_size_override("font_size", 22)
+	catalog_next_button.pressed.connect(_cycle_catalog_block.bind(1))
+	selected_row.add_child(catalog_next_button)
 	search_field = LineEdit.new()
 	search_field.placeholder_text = "Buscar nombre o identificador..."
 	search_field.clear_button_enabled = true
 	search_field.custom_minimum_size = Vector2(0, 36)
 	search_field.text_changed.connect(_on_search_changed)
-	catalog_column.add_child(search_field)
+	search_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	catalog_controls.add_child(search_field)
 	catalog_count_label = Label.new()
 	catalog_count_label.add_theme_font_size_override("font_size", 11)
 	catalog_count_label.add_theme_color_override("font_color", Color("#aeb6c2"))
-	catalog_column.add_child(catalog_count_label)
+	catalog_controls.add_child(catalog_count_label)
 	block_list = ItemList.new()
 	block_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	block_list.icon_mode = ItemList.ICON_MODE_LEFT
 	block_list.fixed_icon_size = Vector2i(34, 34)
+	block_list.max_columns = 1
 	block_list.max_text_lines = 2
 	block_list.custom_minimum_size = Vector2(0, 120) if is_mobile else Vector2(0, 260)
 	block_list.add_theme_constant_override("h_separation", 10)
@@ -699,7 +733,6 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 	if root_layout == null or center_panel == null or catalog_panel == null:
 		return
 	is_mobile_landscape = mobile and landscape
-	root_layout.vertical = mobile and not landscape
 	if editor_margin != null:
 		var margin_value := 4 if mobile else 10
 		for item in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
@@ -711,17 +744,59 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 	viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	block_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
+	var docked_at_top := catalog_dock_position == "top" and not catalog_is_floating
+	if docked_at_top:
+		# The catalog becomes a compact horizontal shelf above the 3D workspace.
+		root_layout.vertical = true
+		root_layout.move_child(catalog_panel, 0)
+		root_layout.move_child(center_panel, 1)
+		catalog_panel.custom_minimum_size = Vector2(0, 174 if not mobile else 158)
+		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		catalog_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		catalog_controls.vertical = false
+		catalog_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		selected_block_preview.custom_minimum_size = Vector2(32, 32)
+		search_field.custom_minimum_size = Vector2(190 if not mobile else 120, 34)
+		catalog_count_label.custom_minimum_size = Vector2(90, 0)
+		block_list.icon_mode = ItemList.ICON_MODE_TOP
+		block_list.fixed_icon_size = Vector2i(28, 28)
+		block_list.max_columns = clampi(int(maxf(1.0, size.x) / 76.0), 4, 18)
+		block_list.max_text_lines = 1
+		block_list.custom_minimum_size = Vector2(0, 76)
+		block_list.size_flags_vertical = Control.SIZE_FILL
+		if catalog_hint != null:
+			catalog_hint.visible = false
+		if texture_status_label != null:
+			texture_status_label.visible = false
+		tool_panel_container.custom_minimum_size = Vector2(0, 108 if mobile else 120)
+		tool_scroll_container.custom_minimum_size = Vector2(0, 35 if mobile else 36)
+		options_scroll_container.custom_minimum_size = Vector2(0, 44)
+		if mobile_camera_controls != null:
+			mobile_camera_controls.custom_minimum_size = Vector2(0, 32 if not landscape else 30)
+		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
+			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 30 if landscape else 32)
+		root_layout.queue_sort()
+		call_deferred("_sync_subviewport_size")
+		return
+
+	root_layout.vertical = mobile and not landscape
+	if not catalog_is_floating:
+		root_layout.move_child(center_panel, 0)
+		root_layout.move_child(catalog_panel, 1)
+	catalog_controls.vertical = true
+	catalog_controls.size_flags_horizontal = Control.SIZE_FILL
+	block_list.icon_mode = ItemList.ICON_MODE_LEFT
+	block_list.fixed_icon_size = Vector2i(34, 34)
+	block_list.max_columns = 1
+	block_list.max_text_lines = 2
+
 	if mobile and landscape:
-		# Horizontal: visor ancho a la izquierda y biblioteca compacta a la derecha.
-		# El panel lateral se dimensiona según el ancho real, no con una medida fija.
 		var screen_width := maxf(1.0, size.x)
 		var side_width := clampf(screen_width * 0.30, 176.0, 236.0)
 		catalog_panel.custom_minimum_size = Vector2(side_width, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		viewport_container.custom_minimum_size = Vector2(1, 1)
-		viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		block_list.custom_minimum_size = Vector2(0, 72)
 		if catalog_hint != null:
 			catalog_hint.visible = false
@@ -736,8 +811,6 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
 			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 30)
 	elif mobile:
-		# Portrait is a dedicated stacked workspace: compact top bar, tall live viewport,
-		# touch strip, compact tools, and a short full-width block library below.
 		var screen_height := maxf(1.0, size.y)
 		var library_height := clampf(screen_height * 0.27, 180.0, 250.0)
 		catalog_panel.custom_minimum_size = Vector2(0, library_height)
@@ -758,7 +831,6 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
 			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 32)
 	else:
-		# Desktop layout remains workspace-left and block library-right.
 		catalog_panel.custom_minimum_size = Vector2(300, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -774,8 +846,7 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		options_scroll_container.custom_minimum_size = Vector2(0, 44)
 		if mobile_camera_controls != null:
 			mobile_camera_controls.custom_minimum_size = Vector2(0, 40)
-	if root_layout != null:
-		root_layout.queue_sort()
+	root_layout.queue_sort()
 	call_deferred("_sync_subviewport_size")
 
 func _sync_subviewport_size() -> void:
@@ -1168,6 +1239,7 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 					_begin_history_action()
 					mouse_painting = true
 					paint_last_cell = null
+					painted_mirror_cells.clear()
 					_handle_world_click(mouse_event.position, mouse_event.ctrl_pressed, mouse_event.shift_pressed, false)
 			else:
 				if mass_place_dragging:
@@ -1195,6 +1267,7 @@ func _on_viewport_gui_input(event: InputEvent) -> void:
 				if mouse_painting:
 					mouse_painting = false
 					paint_last_cell = null
+					painted_mirror_cells.clear()
 				_commit_history_action()
 			viewport_container.accept_event()
 	elif event is InputEventMouseMotion:
@@ -1274,8 +1347,9 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 		existing = hit["grid_pos"]
 	match current_tool:
 		"erase":
-			if is_block and (not is_drag or paint_last_cell != existing):
+			if is_block and (not is_drag or paint_last_cell != existing) and not _mirror_stroke_cell_processed(existing):
 				var removed_count := _remove_block_with_mirror(existing)
+				_mark_mirror_stroke_cells(existing)
 				paint_last_cell = existing
 				_set_status("Eliminados %d bloque(s), incluyendo sus copias en espejo." % removed_count)
 		"select":
@@ -1297,9 +1371,10 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 					paint_layer_y = target.y
 				else:
 					target.y = paint_layer_y
-			if not is_drag or paint_last_cell != target:
+			if (not is_drag or paint_last_cell != target) and not _mirror_stroke_cell_processed(target):
 				_place_block_with_mirror(target)
-				paint_last_cell = target
+				_mark_mirror_stroke_cells(target)
+			paint_last_cell = target
 	_update_hover_indicator(mouse_position)
 
 func _start_door_drag(mouse_position: Vector2) -> void:
@@ -1729,6 +1804,7 @@ func _apply_mass_placement(start: Vector3i, finish: Vector3i, height_layers: int
 	var placed_count := 0
 	var attempted := 0
 	var previous_block_id := ""
+	var processed_mirror_positions: Dictionary = {}
 	for layer in range(maxi(1, height_layers)):
 		for z in range(min_z, max_z + 1):
 			for x in range(min_x, max_x + 1):
@@ -1737,8 +1813,16 @@ func _apply_mass_placement(start: Vector3i, finish: Vector3i, height_layers: int
 				if not include_cell:
 					continue
 				var pos := Vector3i(x, start.y + layer * 2, z)
+				# A mirrored cell can also appear later in the selected rectangle.
+				# Process each symmetry group once so the brush is not rerolled on
+				# the opposite side of the mirror plane.
+				if processed_mirror_positions.has(pos):
+					continue
 				attempted += 1
-				for target in _mirror_positions(pos):
+				var mirror_targets := _mirror_positions(pos)
+				for target in mirror_targets:
+					processed_mirror_positions[target] = true
+				for target in mirror_targets:
 					var block_id := _choose_brush_block_id(previous_block_id)
 					var props: Dictionary = _default_properties_for_block(block_id)
 					if _place_block(target, block_id, props, false):
@@ -1784,6 +1868,16 @@ func _mirror_positions(pos: Vector3i) -> Array[Vector3i]:
 			seen[target] = true
 			unique.append(target)
 	return unique
+
+func _mirror_stroke_cell_processed(pos: Vector3i) -> bool:
+	return painted_mirror_cells.has(pos)
+
+func _mark_mirror_stroke_cells(pos: Vector3i) -> void:
+	for target in _mirror_positions(pos):
+		painted_mirror_cells[target] = true
+
+func _reset_mirror_stroke_cells() -> void:
+	painted_mirror_cells.clear()
 
 func _rotate_offset(dx: float, dz: float, turns: int) -> Vector2:
 	match posmod(turns, 4):
@@ -3073,10 +3167,19 @@ func _toggle_catalog_anchor() -> void:
 			catalog_panel.get_parent().remove_child(catalog_panel)
 		root_layout.add_child(catalog_panel)
 		catalog_panel.z_index = 0
-		catalog_panel.custom_minimum_size = Vector2(300, 0) if not OS.has_feature("mobile") else Vector2(0, 240)
 		if catalog_anchor_button != null:
 			catalog_anchor_button.text = "Desanclar"
-	_set_status("Biblioteca " + ("desanclada: puedes moverla y redimensionarla desde sus bordes." if catalog_is_floating else "anclada a la derecha."))
+		_set_responsive_layout(OS.has_feature("mobile"), OS.has_feature("mobile") and size.x > size.y)
+	_set_status("Biblioteca " + ("desanclada: puedes moverla y redimensionarla desde sus bordes." if catalog_is_floating else ("anclada arriba." if catalog_dock_position == "top" else "anclada a la derecha.")))
+
+func _toggle_catalog_dock_position() -> void:
+	catalog_dock_position = "top" if catalog_dock_position == "right" else "right"
+	if catalog_dock_button != null:
+		catalog_dock_button.text = "Derecha" if catalog_dock_position == "top" else "Arriba"
+		catalog_dock_button.tooltip_text = "Anclar la biblioteca a la derecha" if catalog_dock_position == "top" else "Anclar la biblioteca en la parte superior"
+	if not catalog_is_floating:
+		_set_responsive_layout(OS.has_feature("mobile"), OS.has_feature("mobile") and size.x > size.y)
+	_set_status("La biblioteca se anclará " + ("arriba." if catalog_dock_position == "top" else "a la derecha.") + (" Pulsa Anclar para colocarla." if catalog_is_floating else ""))
 
 func _on_catalog_panel_edge_input(event: InputEvent) -> void:
 	if not catalog_is_floating:
