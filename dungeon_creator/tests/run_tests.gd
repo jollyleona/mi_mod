@@ -27,6 +27,14 @@ func _run_tests() -> void:
 	var initial_project_count := (menu_instance.get("projects") as Array).size()
 	if not _check(initial_project_count >= 1, "La biblioteca no crea un proyecto inicial."):
 		return
+	if not _check(str(menu_instance.get("display_mode")) == "grid" and menu_instance.get("project_list") is GridContainer, "La biblioteca no inicia en cuadrícula con vistas previas."):
+		return
+	menu_instance.call("_set_display_mode", "list")
+	if not _check(menu_instance.get("project_list") is VBoxContainer, "La vista de lista no cambia el contenedor."):
+		return
+	menu_instance.call("_set_display_mode", "grid")
+	if not _check(menu_instance.get("project_list") is GridContainer, "La vista de cuadrícula no se puede recuperar."):
+		return
 	var test_project: Dictionary = menu_instance.call("_create_project_record", "Test Dungeon", ["ci", "stone"], "Pruebas", false)
 	menu_instance.call("_toggle_favorite", str(test_project.get("id", "")))
 	var saved_projects: Array = menu_instance.get("projects")
