@@ -188,35 +188,22 @@ func _run_tests() -> void:
 	if not _check(preview_window_found, "La ventana emergente no contiene una estructura 3D renderizable."):
 		return
 
-	print("TEST: mirror options visibility and Y axis")
-	var mirror_adjustments: HBoxContainer = editor.get("mirror_adjustments")
-	editor.call("_on_mirror_mode_changed", 0)
-	if not _check(not mirror_adjustments.visible, "Los ajustes del espejo siguen visibles estando desactivado."):
+	print("TEST: mirror has exactly three direct axis buttons")
+	var mirror_axis_buttons: Dictionary = editor.get("mirror_axis_buttons")
+	if not _check(mirror_axis_buttons.size() == 3, "El espejo no tiene exactamente tres botones de eje."):
 		return
-	editor.call("_on_mirror_mode_changed", 1)
-	if not _check(mirror_adjustments.visible, "Los ajustes del espejo no aparecen al activarlo."):
-		return
-	editor.call("_on_mirror_axis_changed", 1)
-	if not _check(int(editor.get("mirror_axis_value")) == 1, "La selección directa de eje no actualiza el eje activo."):
-		return
-	var mirror_mode_buttons_found := false
+	for axis in ["X", "Y", "Z"]:
+		var axis_button := mirror_axis_buttons.get(axis) as Button
+		if not _check(axis_button != null and axis_button.text == axis, "El botón del eje %s no existe o muestra texto adicional." % axis):
+			return
+		editor.call("_select_mirror_axis", axis)
+		var expected_axis := ["X", "Y", "Z"].find(axis)
+		if not _check(int(editor.get("mirror_mode_value")) == 1 and int(editor.get("mirror_axis_value")) == expected_axis and axis_button.button_pressed, "Pulsar %s no activa el espejo en ese eje." % axis):
+			return
 	for control in editor.find_children("*", "Button", true, false):
-		if (control as Button).text in ["No", "Eje", "X/Z", "Radial"]:
-			mirror_mode_buttons_found = true
-	if not _check(mirror_mode_buttons_found, "Faltan los botones para activar y elegir el modo de espejo."):
-		return
-	var coordinate_buttons: Dictionary = editor.get("mirror_coordinate_buttons")
-	var coordinate_adjusters: Dictionary = editor.get("mirror_coordinate_adjusters")
-	var coordinate_picker_found := false
-	for control in editor.find_children("*", "Button", true, false):
-		if (control as Button).text.contains("Cambiar coordenada"):
-			coordinate_picker_found = true
-	if not _check(not coordinate_picker_found and mirror_adjustments.get_child_count() == 3, "El selector Cambiar coordenadas sigue presente o no quedan únicamente los tres controles X/Y/Z."):
-		return
-	if not _check(coordinate_buttons.size() == 3 and coordinate_adjusters.size() == 3, "El espejo no muestra controles independientes para X, Y y Z."):
-		return
-	editor.call("_on_mirror_mode_changed", 1)
-	editor.call("_select_mirror_coordinate_axis", "X")
+		if (control as Button).text in ["No", "Eje", "X/Z", "Radial", "+", "−"]:
+			if not _check(false, "Quedó un botón antiguo del espejo: " + (control as Button).text):
+				return
 	editor.set("mirror_center", Vector2(2.0, 8.0))
 	var sample_template := {"size":[4,2,3], "origin":[0,0,0], "blocks":[{"pos":[0,0,1],"id":"minecraft:stone","properties":{},"layer":"Suelo"}]}
 	var mirrored_template: Dictionary = editor.call("_mirror_template_data", sample_template)
@@ -226,26 +213,13 @@ func _run_tests() -> void:
 		mirrored_positions[int(mirrored_pos[0])] = true
 	if not _check(mirrored_positions.has(0) and mirrored_positions.has(4) and mirrored_template.get("blocks", []).size() == 2, "El espejo X no utiliza la coordenada X configurada al aplicar la plantilla."):
 		return
-	editor.call("_on_mirror_mode_changed", 0)
-	var old_x := float(Vector2(editor.get("mirror_center")).x)
-	editor.call("_adjust_mirror_coordinate", "X", 1.0)
-	if not _check(is_equal_approx(float(Vector2(editor.get("mirror_center")).x), old_x + 1.0), "El botón + de X no desplaza el plano del espejo."):
-		return
-	var old_y := float(editor.get("mirror_center_y"))
-	editor.call("_adjust_mirror_coordinate", "Y", -1.0)
-	if not _check(is_equal_approx(float(editor.get("mirror_center_y")), old_y - 1.0), "El botón - de Y no desplaza el plano del espejo."):
-		return
-	var old_z := float(Vector2(editor.get("mirror_center")).y)
-	editor.call("_adjust_mirror_coordinate", "Z", 1.0)
-	if not _check(is_equal_approx(float(Vector2(editor.get("mirror_center")).y), old_z + 1.0), "El botón + de Z no desplaza el plano del espejo."):
-		return
 	var base_spin := editor.get("base_width_spin") as SpinBox
 	if not _check(base_spin.get_line_edit() != null and not base_spin.get_line_edit().select_all_on_focus, "Pulsar las flechas de un control numérico selecciona el texto del número."):
 		return
 	editor.set("mirror_center", Vector2(8.0, 8.0))
 	editor.set("mirror_center_y", 0.0)
-	editor.call("_refresh_mirror_coordinate_buttons")
-	if not _check(editor.get("mirror_mode_group") is ButtonGroup and editor.get("mirror_axis_group") is ButtonGroup and editor.get("slab_half_group") is ButtonGroup and editor.get("stair_facing_group") is ButtonGroup and editor.get("stair_half_group") is ButtonGroup, "Las opciones de losas y escaleras no usan botones directos."):
+	
+	if not _check(editor.get("mirror_axis_group") is ButtonGroup and editor.get("slab_half_group") is ButtonGroup and editor.get("stair_facing_group") is ButtonGroup and editor.get("stair_half_group") is ButtonGroup, "Las opciones de losas y escaleras no usan botones directos."):
 		return
 	editor.set("selected_block_id", "minecraft:stone")
 	editor.call("_refresh_block_property_controls")
@@ -266,8 +240,7 @@ func _run_tests() -> void:
 		return
 	editor.set("selected_block_id", "minecraft:stone")
 	editor.call("_refresh_block_property_controls")
-	editor.call("_on_mirror_mode_changed", 1)
-	editor.call("_on_mirror_axis_changed", 1)
+	editor.call("_select_mirror_axis", "Y")
 	var y_mirrored: Array = editor.call("_mirror_positions", Vector3i(3,4,5))
 	if not _check(y_mirrored.has(Vector3i(3,-4,5)), "El espejo en el eje Y no refleja alrededor del centro configurado."):
 		return
