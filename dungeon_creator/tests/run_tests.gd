@@ -546,6 +546,30 @@ func _run_tests() -> void:
 		return
 	if not _check(str(editor.call("_choose_brush_block_id")) == str(editor.get("selected_block_id")), "El pincel normal no respeta el bloque activo."):
 		return
+	print("TEST: brush uses different materials on mirrored copies")
+	var brush_probe_a := Vector3i(4, 0, 18)
+	var brush_probe_b := Vector3i(12, 0, 18)
+	editor.call("_remove_block", brush_probe_a)
+	editor.call("_remove_block", brush_probe_b)
+	editor.set("selected_block_id", "minecraft:stone")
+	editor.set("active_brush", [
+		{"id":"minecraft:stone", "weight":100.0},
+		{"id":"minecraft:granite", "weight":100.0}
+	])
+	editor.set("brush_random", true)
+	editor.set("mirror_center", Vector2(8.0, 8.0))
+	editor.set("mirror_axes", {"X":true, "Y":false, "Z":false})
+	editor.call("_place_block_with_mirror", brush_probe_a)
+	placed = editor.get("placed_blocks")
+	if not _check(placed.has(brush_probe_a) and placed.has(brush_probe_b), "El pincel no ha colocado las dos posiciones reflejadas."):
+		return
+	if not _check(str(placed[brush_probe_a].get("id")) != str(placed[brush_probe_b].get("id")), "El pincel debe poder asignar materiales distintos a los dos lados del espejo."):
+		return
+	editor.set("active_brush", [])
+	editor.set("brush_random", false)
+	editor.set("mirror_axes", {"X":false, "Y":false, "Z":false})
+	editor.call("_remove_block", brush_probe_a)
+	editor.call("_remove_block", brush_probe_b)
 	print("TEST: move and repeat selected pattern")
 	var selection: Dictionary = {}
 	selection[Vector3i(1,0,2)] = true
