@@ -1,8 +1,8 @@
-## Versión 0.8.8 — controles directos de espejo
+## Versión 0.8.9 — interruptores de espejo independientes
 
 - La previsualización emergente crea la cámara dentro de la escena 3D antes de orientarla, ajusta el encuadre a los bloques y muestra la geometría real de la plantilla, incluidas las losas.
-- El espejo se controla únicamente con tres botones: X, Y y Z. Al pulsar uno, se activa directamente la simetría en ese eje.
-- Se eliminan los modos No, Eje, X/Z y Radial, los ajustes +/− y la etiqueta «Modo:». Al aplicar una plantilla, se conserva la estructura original y se añade su reflejo en el eje seleccionado.
+- El espejo se controla únicamente con tres interruptores: X, Y y Z. Cada uno se activa o desactiva al pulsarlo y se pueden combinar varios ejes.
+- Al activar varios ejes, se generan todas las combinaciones de reflejo correspondientes y se muestran los planos activos. Al aplicar una plantilla, se conserva la estructura original y se añaden sus reflejos combinados.
 - El catálogo, los detalles y el selector de materiales muestran el nombre legible del bloque, sin exponer la ID. La ID sigue siendo la clave interna que se guarda en los archivos y exportaciones.
 
 ## Versión 0.8.6 — previsualización de plantillas y controles de espejo
