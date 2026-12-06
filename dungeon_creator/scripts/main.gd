@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.8"
+const APP_VERSION := "0.8.9"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -68,10 +68,10 @@ var brush_results_scroll: ScrollContainer
 var brush_add_found_button: Button
 var mirror_mode_value := 0
 var mirror_axis_value := 0
+var mirror_axes: Dictionary = {"X": false, "Y": false, "Z": false}
 var base_linked := true
 var stair_facing_value := "north"
 var stair_half_value := "bottom"
-var mirror_axis_group: ButtonGroup
 var mirror_axis_buttons: Dictionary = {}
 var slab_half_group: ButtonGroup
 var stair_facing_group: ButtonGroup
@@ -98,7 +98,7 @@ var panning := false
 var mirror_center := Vector2(8.0, 8.0)
 var mirror_center_y := 0.0
 var mirror_center_y_spin: SpinBox
-var mirror_plane_node: MeshInstance3D
+var mirror_plane_nodes: Dictionary = {}
 var selection_rect: Panel
 var selection_dragging := false
 var selection_drag_start := Vector2.ZERO
@@ -445,11 +445,14 @@ func _build_interface() -> void:
 	options.add_theme_constant_override("separation", 7)
 	options_scroll.add_child(options)
 	_add_small_label(options, "Espejo")
-	mirror_axis_group = ButtonGroup.new()
 	for axis in ["X", "Y", "Z"]:
-		var axis_button := _add_choice_button(options, axis, mirror_axis_group, _select_mirror_axis, axis)
+		var axis_button := Button.new()
+		axis_button.text = axis
+		axis_button.toggle_mode = true
 		axis_button.custom_minimum_size = Vector2(48, 34)
-		axis_button.button_pressed = mirror_mode_value == 1 and mirror_axis_value == ["X", "Y", "Z"].find(axis)
+		axis_button.button_pressed = bool(mirror_axes.get(axis, false))
+		axis_button.pressed.connect(_select_mirror_axis.bind(axis))
+		options.add_child(axis_button)
 		mirror_axis_buttons[axis] = axis_button
 	_add_small_label(options, "Base")
 	base_width_spin = _make_spinbox(4, 256, 48, 1)
@@ -1462,36 +1465,25 @@ func _place_block_with_mirror(pos: Vector3i, block_id: String, props: Dictionary
 	_set_status("Colocados %d bloque(s)." % count)
 
 func _mirror_positions(pos: Vector3i) -> Array[Vector3i]:
-	var result: Array[Vector3i] = [pos]
-	var mode := mirror_mode_value
-	var axis := mirror_axis_value
-	var cx := mirror_center.x
-	var cz := mirror_center.y
-	var dx := float(pos.x) - cx
-	var dz := float(pos.z) - cz
-	if mode == 1:
-		if axis == 0:
-			result.append(Vector3i(roundi(cx - dx), pos.y, pos.z))
-		elif axis == 1:
-			result.append(Vector3i(pos.x, roundi(mirror_center_y * 2.0 - float(pos.y)), pos.z))
-		else:
-			result.append(Vector3i(pos.x, pos.y, roundi(cz - dz)))
-	elif mode == 2:
-		result.append(Vector3i(roundi(cx - dx), pos.y, pos.z))
-		result.append(Vector3i(pos.x, pos.y, roundi(cz - dz)))
-		result.append(Vector3i(roundi(cx - dx), pos.y, roundi(cz - dz)))
-	elif mode == 3:
-		for turn in range(4):
-			var rotated := _rotate_offset(dx, dz, turn)
-			result.append(Vector3i(roundi(cx + rotated.x), pos.y, roundi(cz + rotated.y)))
-			var reflected := _rotate_offset(-dx, dz, turn)
-			result.append(Vector3i(roundi(cx + reflected.x), pos.y, roundi(cz + reflected.y)))
 	var unique: Array[Vector3i] = []
 	var seen: Dictionary = {}
-	for p in result:
-		if not seen.has(p):
-			seen[p] = true
-			unique.append(p)
+	for mask in range(8):
+		if (mask & 1) != 0 and not bool(mirror_axes.get("X", false)):
+			continue
+		if (mask & 2) != 0 and not bool(mirror_axes.get("Y", false)):
+			continue
+		if (mask & 4) != 0 and not bool(mirror_axes.get("Z", false)):
+			continue
+		var target := pos
+		if (mask & 1) != 0:
+			target.x = roundi(mirror_center.x * 2.0 - float(pos.x))
+		if (mask & 2) != 0:
+			target.y = roundi(mirror_center_y * 2.0 - float(pos.y))
+		if (mask & 4) != 0:
+			target.z = roundi(mirror_center.y * 2.0 - float(pos.z))
+		if not seen.has(target):
+			seen[target] = true
+			unique.append(target)
 	return unique
 
 func _rotate_offset(dx: float, dz: float, turns: int) -> Vector2:
@@ -1502,48 +1494,57 @@ func _rotate_offset(dx: float, dz: float, turns: int) -> Vector2:
 		_: return Vector2(dz, -dx)
 
 func _create_mirror_plane() -> void:
-	mirror_plane_node = MeshInstance3D.new()
-	mirror_plane_node.name = "MirrorCenterPlane"
-	var plane_mesh := PlaneMesh.new()
-	plane_mesh.size = Vector2(48.0, 48.0)
-	mirror_plane_node.mesh = plane_mesh
-	var plane_material := StandardMaterial3D.new()
-	plane_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	plane_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	plane_material.albedo_color = Color(0.22, 0.72, 1.0, 0.20)
-	plane_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	plane_material.no_depth_test = true
-	mirror_plane_node.material_override = plane_material
-	world_root.add_child(mirror_plane_node)
+	for axis in ["X", "Y", "Z"]:
+		var plane_node := MeshInstance3D.new()
+		plane_node.name = "MirrorPlane" + axis
+		var plane_mesh := PlaneMesh.new()
+		plane_mesh.size = Vector2(48.0, 48.0)
+		plane_node.mesh = plane_mesh
+		var plane_material := StandardMaterial3D.new()
+		plane_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		plane_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		plane_material.albedo_color = Color(0.22, 0.72, 1.0, 0.20)
+		plane_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		plane_material.no_depth_test = true
+		plane_node.material_override = plane_material
+		world_root.add_child(plane_node)
+		mirror_plane_nodes[axis] = plane_node
 	_update_mirror_plane()
 
 func _update_mirror_plane() -> void:
-	if mirror_plane_node == null:
-		return
-	var active := mirror_mode_value != 0
-	mirror_plane_node.visible = active
-	if not active:
-		return
-	var axis := mirror_axis_value
-	mirror_plane_node.position = Vector3(mirror_center.x, mirror_center_y, mirror_center.y)
-	mirror_plane_node.rotation = Vector3.ZERO
-	if axis == 0:
-		mirror_plane_node.rotation.z = PI * 0.5
-	elif axis == 2:
-		mirror_plane_node.rotation.x = PI * 0.5
+	for axis in ["X", "Y", "Z"]:
+		var plane_node := mirror_plane_nodes.get(axis) as MeshInstance3D
+		if plane_node == null:
+			continue
+		plane_node.visible = bool(mirror_axes.get(axis, false))
+		plane_node.position = Vector3(mirror_center.x, mirror_center_y, mirror_center.y)
+		plane_node.rotation = Vector3.ZERO
+		if axis == "X":
+			plane_node.rotation.z = PI * 0.5
+		elif axis == "Z":
+			plane_node.rotation.x = PI * 0.5
 
 func _select_mirror_axis(axis: String) -> void:
-	mirror_mode_value = 1
+	if not mirror_axes.has(axis):
+		return
+	mirror_axes[axis] = not bool(mirror_axes[axis])
+	mirror_mode_value = 1 if mirror_axes.values().has(true) else 0
 	match axis:
 		"X": mirror_axis_value = 0
 		"Y": mirror_axis_value = 1
 		"Z": mirror_axis_value = 2
-	for selected_axis in mirror_axis_buttons.keys():
-		var axis_button := mirror_axis_buttons[selected_axis] as Button
-		if axis_button != null:
-			axis_button.button_pressed = selected_axis == axis
+	var axis_button := mirror_axis_buttons.get(axis) as Button
+	if axis_button != null:
+		axis_button.button_pressed = bool(mirror_axes[axis])
 	_update_mirror_plane()
-	_set_status("Espejo activo en el eje %s." % axis)
+	_set_status("Espejo: " + (", ".join(_active_mirror_axes()) if mirror_mode_value != 0 else "desactivado") + ".")
+
+func _active_mirror_axes() -> Array[String]:
+	var active_axes: Array[String] = []
+	for axis in ["X", "Y", "Z"]:
+		if bool(mirror_axes.get(axis, false)):
+			active_axes.append(axis)
+	return active_axes
 
 func _on_slab_half_changed(index: int) -> void:
 	selected_slab_half = "bottom" if index == 0 else "top"
@@ -3313,56 +3314,27 @@ func _mirror_template_data(source_data: Dictionary) -> Dictionary:
 		var world_x := origin.x + x
 		var world_y_half := origin.y * 2 + y
 		var world_z := origin.z + z
-		var targets: Array = []
-		if mirror_mode_value == 1:
-			targets.append([x, y, z])
-			match mirror_axis_value:
-				0: targets.append([roundi(mirror_center.x * 2.0 - world_x) - origin.x, y, z])
-				1: targets.append([x, roundi(mirror_center_y * 2.0 - float(world_y_half)) - origin.y * 2, z])
-				2: targets.append([x, y, roundi(mirror_center.y * 2.0 - world_z) - origin.z])
-		elif mirror_mode_value == 2:
-			var reflected_x := roundi(mirror_center.x * 2.0 - world_x) - origin.x
-			var reflected_z := roundi(mirror_center.y * 2.0 - world_z) - origin.z
-			targets.append([x, y, z])
-			targets.append([reflected_x, y, z])
-			targets.append([x, y, reflected_z])
-			targets.append([reflected_x, y, reflected_z])
-		elif mirror_mode_value == 3:
-			var cx := mirror_center.x - float(origin.x)
-			var cz := mirror_center.y - float(origin.z)
-			for turn in range(4):
-				var offset := _rotate_offset(float(x) - cx, float(z) - cz, turn)
-				targets.append([roundi(cx + offset.x), y, roundi(cz + offset.y)])
-				var reflected_offset := _rotate_offset(-(float(x) - cx), float(z) - cz, turn)
-				targets.append([roundi(cx + reflected_offset.x), y, roundi(cz + reflected_offset.y)])
-		else:
-			targets.append([x, y, z])
-		for target_index in range(targets.size()):
-			var target: Array = targets[target_index]
-			var key := "%d:%d:%d" % [int(target[0]), int(target[1]), int(target[2])]
+		for mask in range(8):
+			if (mask & 1) != 0 and not bool(mirror_axes.get("X", false)):
+				continue
+			if (mask & 2) != 0 and not bool(mirror_axes.get("Y", false)):
+				continue
+			if (mask & 4) != 0 and not bool(mirror_axes.get("Z", false)):
+				continue
+			var target_x := roundi(mirror_center.x * 2.0 - world_x) - origin.x if (mask & 1) != 0 else x
+			var target_y := roundi(mirror_center_y * 2.0 - float(world_y_half)) - origin.y * 2 if (mask & 2) != 0 else y
+			var target_z := roundi(mirror_center.y * 2.0 - world_z) - origin.z if (mask & 4) != 0 else z
+			var key := "%d:%d:%d" % [target_x, target_y, target_z]
 			if seen.has(key):
 				continue
 			seen[key] = true
 			var clone: Dictionary = record.duplicate(true)
-			clone["pos"] = target
+			clone["pos"] = [target_x, target_y, target_z]
 			var props: Dictionary = clone.get("properties", {}).duplicate(true)
-			if mirror_mode_value == 1 and mirror_axis_value == 0 and target_index == 1:
+			if (mask & 1) != 0:
 				props = _transform_properties(props, "mirror_x")
-			elif mirror_mode_value == 1 and mirror_axis_value == 2 and target_index == 1:
+			if (mask & 4) != 0:
 				props = _transform_properties(props, "mirror_z")
-			elif mirror_mode_value == 2:
-				if target_index == 1:
-					props = _transform_properties(props, "mirror_x")
-				elif target_index == 2:
-					props = _transform_properties(props, "mirror_z")
-				elif target_index == 3:
-					props = _transform_properties(_transform_properties(props, "mirror_x"), "mirror_z")
-			elif mirror_mode_value == 3:
-				var turn := floori(float(target_index) / 2.0)
-				for _step in range(turn):
-					props = _transform_properties(props, "rotate")
-				if target_index % 2 == 1:
-					props = _transform_properties(props, "mirror_x")
 			clone["properties"] = props
 			mirrored_blocks.append(clone)
 	data["blocks"] = mirrored_blocks
