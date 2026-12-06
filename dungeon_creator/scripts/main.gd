@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.10"
+const APP_VERSION := "0.8.11"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -145,6 +145,8 @@ var active_brush: Array[Dictionary] = []
 var brush_random := false
 
 func _ready() -> void:
+	if OS.get_name() == "Windows":
+		get_window().content_scale_factor = 0.88
 	template_store = TemplateStoreScript.new()
 	template_store.ensure_defaults()
 	resized.connect(_on_editor_resized)
@@ -370,7 +372,7 @@ func _build_interface() -> void:
 	viewport_container = SubViewportContainer.new()
 	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	viewport_container.custom_minimum_size = Vector2(0, 220) if is_mobile else Vector2(0, 350)
+	viewport_container.custom_minimum_size = Vector2(0, 220) if is_mobile else Vector2(0, 310)
 	# El SubViewport se escala al rectángulo real del teléfono; nunca conserva
 	# una resolución fija que pueda sobresalir del contenedor en horizontal.
 	viewport_container.stretch = true
@@ -398,7 +400,7 @@ func _build_interface() -> void:
 
 	var toolbar_panel := PanelContainer.new()
 	tool_panel_container = toolbar_panel
-	toolbar_panel.custom_minimum_size = Vector2(0, 142) if is_mobile else Vector2(0, 176)
+	toolbar_panel.custom_minimum_size = Vector2(0, 142) if is_mobile else Vector2(0, 150)
 	toolbar_panel.add_theme_stylebox_override("panel", _panel_style("#222832", 10))
 	center.add_child(toolbar_panel)
 	var tool_column := VBoxContainer.new()
@@ -409,7 +411,7 @@ func _build_interface() -> void:
 	tool_scroll_container = tool_scroll
 	tool_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	tool_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	tool_scroll.custom_minimum_size = Vector2(0, 44)
+	tool_scroll.custom_minimum_size = Vector2(0, 40)
 	tool_column.add_child(tool_scroll)
 	var toolbar := HBoxContainer.new()
 	toolbar.name = "ToolButtonStrip"
