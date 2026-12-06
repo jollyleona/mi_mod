@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.23"
+const APP_VERSION := "0.8.24"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -55,7 +55,8 @@ var catalog_panel: PanelContainer
 var catalog_column: VBoxContainer
 var catalog_controls: BoxContainer
 var catalog_hint: Label
-var catalog_dock_button: Button
+var catalog_pin_button: Button
+var catalog_blocks_pinned := false
 var catalog_previous_button: Button
 var catalog_next_button: Button
 var catalog_dock_position := "right"
@@ -629,12 +630,12 @@ func _build_interface() -> void:
 	catalog_title.add_theme_font_size_override("font_size", 15)
 	catalog_title.add_theme_color_override("font_color", Color("#f1f3f5"))
 	catalog_title_row.add_child(catalog_title)
-	catalog_dock_button = Button.new()
-	catalog_dock_button.text = "Arriba"
-	catalog_dock_button.tooltip_text = "Anclar la biblioteca en la parte superior"
-	catalog_dock_button.custom_minimum_size = Vector2(78, 30)
-	catalog_dock_button.pressed.connect(_toggle_catalog_dock_position)
-	catalog_title_row.add_child(catalog_dock_button)
+	catalog_pin_button = Button.new()
+	catalog_pin_button.text = "Fijar bloques"
+	catalog_pin_button.tooltip_text = "Mostrar la lista de bloques de Minecraft en la parte superior de esta biblioteca"
+	catalog_pin_button.custom_minimum_size = Vector2(108, 30)
+	catalog_pin_button.pressed.connect(_toggle_catalog_blocks_pin)
+	catalog_title_row.add_child(catalog_pin_button)
 	catalog_anchor_button = Button.new()
 	catalog_anchor_button.text = "Desanclar"
 	catalog_anchor_button.tooltip_text = "Desanclar la biblioteca para moverla libremente"
@@ -732,9 +733,15 @@ func _on_editor_resized() -> void:
 func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 	if root_layout == null or center_panel == null or catalog_panel == null:
 		return
+	var available_size := get_viewport_rect().size
+	if size.x > 1.0 and size.y > 1.0:
+		available_size = size
+	var available_width := maxf(1.0, available_size.x)
+	var available_height := maxf(1.0, available_size.y)
+	var compact_layout := available_width < 860.0 or (mobile and not landscape)
 	is_mobile_landscape = mobile and landscape
+	var margin_value := 4 if mobile or compact_layout else 10
 	if editor_margin != null:
-		var margin_value := 4 if mobile else 10
 		for item in ["margin_left", "margin_top", "margin_right", "margin_bottom"]:
 			editor_margin.add_theme_constant_override(item, margin_value)
 
@@ -742,110 +749,73 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 	center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	viewport_container.custom_minimum_size = Vector2(1, 1)
+	block_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	block_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-
-	var docked_at_top := catalog_dock_position == "top" and not catalog_is_floating
-	if docked_at_top:
-		# The catalog becomes a compact horizontal shelf above the 3D workspace.
-		root_layout.vertical = true
-		root_layout.move_child(catalog_panel, 0)
-		root_layout.move_child(center_panel, 1)
-		catalog_panel.custom_minimum_size = Vector2(0, 174 if not mobile else 158)
-		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		catalog_panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		catalog_controls.vertical = false
-		catalog_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		selected_block_preview.custom_minimum_size = Vector2(32, 32)
-		search_field.custom_minimum_size = Vector2(190 if not mobile else 120, 34)
-		catalog_count_label.custom_minimum_size = Vector2(90, 0)
-		block_list.icon_mode = ItemList.ICON_MODE_TOP
-		block_list.fixed_icon_size = Vector2i(28, 28)
-		block_list.max_columns = clampi(int(maxf(1.0, size.x) / 76.0), 4, 18)
-		block_list.max_text_lines = 1
-		block_list.custom_minimum_size = Vector2(0, 76)
-		block_list.size_flags_vertical = Control.SIZE_FILL
-		if catalog_hint != null:
-			catalog_hint.visible = false
-		if texture_status_label != null:
-			texture_status_label.visible = false
-		tool_panel_container.custom_minimum_size = Vector2(0, 108 if mobile else 120)
-		tool_scroll_container.custom_minimum_size = Vector2(0, 35 if mobile else 36)
-		options_scroll_container.custom_minimum_size = Vector2(0, 44)
-		if mobile_camera_controls != null:
-			mobile_camera_controls.custom_minimum_size = Vector2(0, 32 if not landscape else 30)
-		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
-			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 30 if landscape else 32)
-		root_layout.queue_sort()
-		call_deferred("_sync_subviewport_size")
-		return
-
-	root_layout.vertical = mobile and not landscape
-	if not catalog_is_floating:
-		root_layout.move_child(center_panel, 0)
-		root_layout.move_child(catalog_panel, 1)
 	catalog_controls.vertical = true
-	catalog_controls.size_flags_horizontal = Control.SIZE_FILL
-	block_list.icon_mode = ItemList.ICON_MODE_LEFT
-	block_list.fixed_icon_size = Vector2i(34, 34)
-	block_list.max_columns = 1
-	block_list.max_text_lines = 2
+	catalog_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selected_block_preview.custom_minimum_size = Vector2(36, 36) if compact_layout else Vector2(42, 42)
 
-	if mobile and landscape:
-		var screen_width := maxf(1.0, size.x)
-		var side_width := clampf(screen_width * 0.30, 176.0, 236.0)
-		catalog_panel.custom_minimum_size = Vector2(side_width, 0)
-		catalog_panel.size_flags_horizontal = Control.SIZE_FILL
-		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		viewport_container.custom_minimum_size = Vector2(1, 1)
-		block_list.custom_minimum_size = Vector2(0, 72)
+	# The overall library stays beside or below the workspace. Only the Minecraft
+	# block list can be pinned to the top INSIDE the library.
+	root_layout.vertical = compact_layout
+	if not catalog_is_floating:
+		if compact_layout:
+			root_layout.move_child(center_panel, 0)
+			root_layout.move_child(catalog_panel, 1)
+		else:
+			root_layout.move_child(center_panel, 0)
+			root_layout.move_child(catalog_panel, 1)
+
+	if compact_layout:
+		var panel_height := clampf(available_height * (0.36 if mobile else 0.40), 176.0, 300.0)
+		catalog_panel.custom_minimum_size = Vector2(0, panel_height)
+		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		catalog_panel.size_flags_vertical = Control.SIZE_FILL
+		viewport_container.custom_minimum_size = Vector2(0, clampf(available_height * 0.22, 128.0, 240.0))
+		block_list.custom_minimum_size = Vector2(0, 88 if catalog_blocks_pinned else clampf(panel_height * 0.38, 72.0, 140.0))
+		search_field.custom_minimum_size = Vector2(0, 34)
+		catalog_count_label.custom_minimum_size = Vector2(0, 0)
 		if catalog_hint != null:
-			catalog_hint.visible = false
+			catalog_hint.visible = not mobile and available_height > 620.0
 		if texture_status_label != null:
-			texture_status_label.visible = false
-		selected_block_preview.custom_minimum_size = Vector2(36, 36)
-		tool_panel_container.custom_minimum_size = Vector2(0, 108)
+			texture_status_label.visible = not mobile and available_height > 620.0
+		tool_panel_container.custom_minimum_size = Vector2(0, 100 if available_height < 650.0 else 112)
 		tool_scroll_container.custom_minimum_size = Vector2(0, 32)
-		options_scroll_container.custom_minimum_size = Vector2(0, 44)
+		options_scroll_container.custom_minimum_size = Vector2(0, 40)
 		if mobile_camera_controls != null:
 			mobile_camera_controls.custom_minimum_size = Vector2(0, 30)
 		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
 			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 30)
-	elif mobile:
-		var screen_height := maxf(1.0, size.y)
-		var library_height := clampf(screen_height * 0.27, 180.0, 250.0)
-		catalog_panel.custom_minimum_size = Vector2(0, library_height)
-		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		catalog_panel.size_flags_vertical = Control.SIZE_FILL
-		viewport_container.custom_minimum_size = Vector2(0, clampf(screen_height * 0.25, 160.0, 250.0))
-		block_list.custom_minimum_size = Vector2(0, maxf(64.0, library_height - 128.0))
-		if catalog_hint != null:
-			catalog_hint.visible = false
-		if texture_status_label != null:
-			texture_status_label.visible = false
-		selected_block_preview.custom_minimum_size = Vector2(38, 38)
-		tool_panel_container.custom_minimum_size = Vector2(0, 112)
-		tool_scroll_container.custom_minimum_size = Vector2(0, 35)
-		options_scroll_container.custom_minimum_size = Vector2(0, 44)
-		if mobile_camera_controls != null:
-			mobile_camera_controls.custom_minimum_size = Vector2(0, 32)
-		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
-			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 32)
 	else:
-		catalog_panel.custom_minimum_size = Vector2(300, 0)
+		var panel_width := clampf(available_width * 0.27, 224.0, 340.0)
+		catalog_panel.custom_minimum_size = Vector2(panel_width, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		viewport_container.custom_minimum_size = Vector2(0, 400)
-		block_list.custom_minimum_size = Vector2(0, 300)
+		viewport_container.custom_minimum_size = Vector2(1, 1)
+		block_list.custom_minimum_size = Vector2(0, 88 if catalog_blocks_pinned else clampf(available_height * 0.38, 150.0, 340.0))
+		search_field.custom_minimum_size = Vector2(0, 36)
 		if catalog_hint != null:
-			catalog_hint.visible = true
+			catalog_hint.visible = available_height > 560.0
 		if texture_status_label != null:
-			texture_status_label.visible = true
-		selected_block_preview.custom_minimum_size = Vector2(42, 42)
-		tool_panel_container.custom_minimum_size = Vector2(0, 120)
+			texture_status_label.visible = available_height > 560.0
+		tool_panel_container.custom_minimum_size = Vector2(0, clampf(available_height * 0.19, 96.0, 128.0))
 		tool_scroll_container.custom_minimum_size = Vector2(0, 36)
 		options_scroll_container.custom_minimum_size = Vector2(0, 44)
 		if mobile_camera_controls != null:
-			mobile_camera_controls.custom_minimum_size = Vector2(0, 40)
+			mobile_camera_controls.custom_minimum_size = Vector2(0, 38)
+
+	if catalog_blocks_pinned:
+		block_list.icon_mode = ItemList.ICON_MODE_TOP
+		block_list.fixed_icon_size = Vector2i(28, 28)
+		block_list.max_columns = clampi(int(maxf(1.0, catalog_panel.size.x if catalog_panel.size.x > 1.0 else available_width) / 78.0), 3, 18)
+		block_list.max_text_lines = 1
+	else:
+		block_list.icon_mode = ItemList.ICON_MODE_LEFT
+		block_list.fixed_icon_size = Vector2i(34, 34)
+		block_list.max_columns = 1
+		block_list.max_text_lines = 2
+
 	root_layout.queue_sort()
 	call_deferred("_sync_subviewport_size")
 
@@ -3172,14 +3142,17 @@ func _toggle_catalog_anchor() -> void:
 		_set_responsive_layout(OS.has_feature("mobile"), OS.has_feature("mobile") and size.x > size.y)
 	_set_status("Biblioteca " + ("desanclada: puedes moverla y redimensionarla desde sus bordes." if catalog_is_floating else ("anclada arriba." if catalog_dock_position == "top" else "anclada a la derecha.")))
 
-func _toggle_catalog_dock_position() -> void:
-	catalog_dock_position = "top" if catalog_dock_position == "right" else "right"
-	if catalog_dock_button != null:
-		catalog_dock_button.text = "Derecha" if catalog_dock_position == "top" else "Arriba"
-		catalog_dock_button.tooltip_text = "Anclar la biblioteca a la derecha" if catalog_dock_position == "top" else "Anclar la biblioteca en la parte superior"
-	if not catalog_is_floating:
-		_set_responsive_layout(OS.has_feature("mobile"), OS.has_feature("mobile") and size.x > size.y)
-	_set_status("La biblioteca se anclará " + ("arriba." if catalog_dock_position == "top" else "a la derecha.") + (" Pulsa Anclar para colocarla." if catalog_is_floating else ""))
+func _toggle_catalog_blocks_pin() -> void:
+	if catalog_column == null or block_list == null:
+		return
+	catalog_blocks_pinned = not catalog_blocks_pinned
+	# Keep the title first; the block picker moves above all other library controls.
+	catalog_column.move_child(block_list, 1 if catalog_blocks_pinned else 2)
+	if catalog_pin_button != null:
+		catalog_pin_button.text = "Desfijar" if catalog_blocks_pinned else "Fijar bloques"
+		catalog_pin_button.tooltip_text = "Mostrar la lista debajo de los controles" if catalog_blocks_pinned else "Mostrar la lista de bloques de Minecraft en la parte superior de esta biblioteca"
+	_set_responsive_layout(OS.has_feature("mobile"), OS.has_feature("mobile") and size.x > size.y)
+	_set_status("Lista de bloques fijada en la parte superior de la biblioteca." if catalog_blocks_pinned else "Lista de bloques devuelta debajo de los controles.")
 
 func _on_catalog_panel_edge_input(event: InputEvent) -> void:
 	if not catalog_is_floating:

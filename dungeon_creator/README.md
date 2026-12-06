@@ -1,3 +1,11 @@
+## Versión 0.8.24 — lista de bloques fijable y diseño adaptable
+
+- Se elimina el botón «Arriba» que movía la biblioteca completa.
+- La biblioteca conserva su ubicación lateral/inferior o puede seguir flotando con el control existente.
+- Se añade «Fijar bloques»: la lista de bloques de Minecraft pasa a la parte superior interna de la biblioteca, en formato horizontal con iconos. «Desfijar» la devuelve debajo de los controles.
+- La distribución se recalcula usando el tamaño real disponible: ventanas estrechas pasan a una disposición compacta y ventanas amplias vuelven a la distribución lateral.
+- Se ajustan dinámicamente el ancho/alto del panel, el espacio del visor 3D, la lista de bloques y los controles para evitar tamaños mínimos rígidos en pantallas pequeñas.
+
 ## Versión 0.8.23 — biblioteca anclable arriba y simetría sin dobles pasadas
 
 - La biblioteca de bloques ahora puede anclarse arriba o a la derecha, además de mantenerse como panel flotante.

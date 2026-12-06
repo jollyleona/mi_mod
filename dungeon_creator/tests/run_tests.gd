@@ -274,13 +274,19 @@ func _run_tests() -> void:
 	editor.call("_on_base_length_changed", 48)
 
 
-	print("TEST: interface editing controls, top catalog dock and block arrows")
+	print("TEST: block list pinning inside library, arrows and responsive layouts")
 	var resize_button := editor.get("interface_resize_button") as Button
 	var anchor_button := editor.get("catalog_anchor_button") as Button
-	var dock_button := editor.get("catalog_dock_button") as Button
+	var pin_button := editor.get("catalog_pin_button") as Button
 	var previous_button := editor.get("catalog_previous_button") as Button
 	var next_button := editor.get("catalog_next_button") as Button
-	if not _check(resize_button != null and anchor_button != null and dock_button != null and previous_button != null and next_button != null and anchor_button.get_parent() is HBoxContainer, "Faltan controles del encabezado de la biblioteca de bloques."):
+	var catalog_panel: PanelContainer = editor.get("catalog_panel")
+	var catalog_column: VBoxContainer = editor.get("catalog_column")
+	var block_list: ItemList = editor.get("block_list")
+	var controls: BoxContainer = editor.get("catalog_controls")
+	if not _check(resize_button != null and anchor_button != null and pin_button != null and previous_button != null and next_button != null and catalog_column != null and block_list != null and controls != null and anchor_button.get_parent() is HBoxContainer, "Faltan controles de la biblioteca de bloques."):
+		return
+	if not _check(catalog_column.get_child(1) == controls and catalog_column.get_child(2) == block_list and not catalog_column.get_children().has(editor.get("catalog_dock_button")), "La biblioteca todavía contiene el control para mover todo el panel arriba."):
 		return
 	editor.call("_toggle_interface_resize")
 	if not _check(not bool(editor.get("interface_resize_enabled")), "El botón superior no desactiva el redimensionado de paneles."):
@@ -288,22 +294,16 @@ func _run_tests() -> void:
 	editor.call("_toggle_interface_resize")
 	if not _check(bool(editor.get("interface_resize_enabled")), "El botón superior no vuelve a activar el redimensionado de paneles."):
 		return
-	var original_catalog_parent := (editor.get("catalog_panel") as Control).get_parent()
+	var original_catalog_parent := catalog_panel.get_parent()
 	editor.call("_toggle_catalog_anchor")
-	if not _check(bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == editor, "La biblioteca no se puede desanclar como panel flotante."):
+	if not _check(bool(editor.get("catalog_is_floating")) and catalog_panel.get_parent() == editor, "La biblioteca no se puede desanclar como panel flotante."):
 		return
 	editor.call("_toggle_catalog_anchor")
-	if not _check(not bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == original_catalog_parent and str(anchor_button.text) == "Desanclar", "La biblioteca no vuelve a anclarse a su posición original."):
+	if not _check(not bool(editor.get("catalog_is_floating")) and catalog_panel.get_parent() == original_catalog_parent and str(anchor_button.text) == "Desanclar", "La biblioteca no vuelve a anclarse a su posición original."):
 		return
-	editor.call("_toggle_catalog_dock_position")
+	editor.call("_toggle_catalog_blocks_pin")
 	await process_frame
-	var root_layout: BoxContainer = editor.get("root_layout")
-	var top_catalog: PanelContainer = editor.get("catalog_panel")
-	var top_controls: BoxContainer = editor.get("catalog_controls")
-	var top_list: ItemList = editor.get("block_list")
-	if not _check(str(editor.get("catalog_dock_position")) == "top" and root_layout.vertical and top_catalog.get_parent() == root_layout and top_catalog.get_index() == 0 and top_controls != null and not top_controls.vertical and top_list.icon_mode == ItemList.ICON_MODE_TOP and top_list.max_columns > 1, "La biblioteca no se ancla arriba como una franja horizontal de bloques."):
-		return
-	if not _check(str(dock_button.text) == "Derecha", "El selector no ofrece volver a anclar la biblioteca a la derecha."):
+	if not _check(bool(editor.get("catalog_blocks_pinned")) and catalog_column.get_child(1) == block_list and str(pin_button.text) == "Desfijar" and block_list.icon_mode == ItemList.ICON_MODE_TOP and block_list.max_columns > 1, "La lista de bloques de Minecraft no aparece fijada en la parte superior de la biblioteca."):
 		return
 	var before_arrow_id := str(editor.get("selected_block_id"))
 	next_button.pressed.emit()
@@ -312,10 +312,24 @@ func _run_tests() -> void:
 	previous_button.pressed.emit()
 	if not _check(str(editor.get("selected_block_id")) == before_arrow_id, "La flecha izquierda no vuelve al bloque anterior."):
 		return
-	editor.call("_toggle_catalog_dock_position")
+	editor.call("_toggle_catalog_blocks_pin")
 	await process_frame
-	if not _check(str(editor.get("catalog_dock_position")) == "right" and not root_layout.vertical and top_catalog.get_index() == 1 and top_controls.vertical, "La biblioteca no vuelve a su distribución lateral."):
+	if not _check(not bool(editor.get("catalog_blocks_pinned")) and catalog_column.get_child(1) == controls and catalog_column.get_child(2) == block_list and str(pin_button.text) == "Fijar bloques", "La lista no vuelve a su posición normal dentro de la biblioteca."):
 		return
+	var original_size := editor.size
+	editor.size = Vector2(700, 500)
+	editor.call("_set_responsive_layout", false, false)
+	await process_frame
+	var root_layout: BoxContainer = editor.get("root_layout")
+	if not _check(root_layout.vertical and catalog_panel.size_flags_horizontal == Control.SIZE_EXPAND_FILL, "La interfaz no cambia a distribución compacta al reducir la ventana."):
+		return
+	editor.size = Vector2(1280, 720)
+	editor.call("_set_responsive_layout", false, false)
+	await process_frame
+	if not _check(not root_layout.vertical and catalog_panel.size_flags_horizontal == Control.SIZE_SHRINK_END and catalog_panel.custom_minimum_size.x >= 224.0, "La interfaz no recupera la distribución amplia al aumentar la ventana."):
+		return
+	editor.size = original_size
+	editor.call("_set_responsive_layout", OS.has_feature("mobile"), OS.has_feature("mobile") and editor.size.x > editor.size.y)
 	var before_cycle_id := str(editor.get("selected_block_id"))
 	editor.call("_cycle_catalog_block", 1)
 	if not _check(str(editor.get("selected_block_id")) != before_cycle_id, "La flecha abajo no cambia el bloque activo del catálogo."):
