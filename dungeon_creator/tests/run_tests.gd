@@ -163,7 +163,7 @@ func _run_tests() -> void:
 	for child in editor.get_children():
 		if child is Window and (child as Window).title == "Vista previa · Test preview":
 			preview_window_found = (child as Window).get_child_count() > 0
-				(child as Window).queue_free()
+			(child as Window).queue_free()
 	if not _check(preview_window_found, "No se abre la ventana emergente de previsualización 3D de la plantilla."):
 		return
 
