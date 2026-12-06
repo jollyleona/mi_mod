@@ -1,4 +1,9 @@
-## Versión 0.8.5 — controles de espejo, arrastre de herramientas y pinceles
+## Versión 0.8.6 — previsualización de plantillas y controles de espejo
+
+- Al seleccionar una plantilla se abre una ventana emergente con una previsualización 3D de su estructura, dimensiones y número de bloques; verla no la aplica.
+- Se elimina el botón para cambiar coordenadas del espejo; permanecen los tres controles X, Y y Z con sus ajustes +/−.
+
+## Versión 0.8.6 — controles de espejo, arrastre de herramientas y pinceles
 
 - Las flechas de los campos numéricos ya no seleccionan automáticamente el texto del valor al pulsarlas.
 - El espejo muestra tres controles independientes X, Y y Z; cada uno despliega botones + y − apilados para ajustar su coordenada. Al elegir el punto en el visor se actualizan las tres coordenadas.
