@@ -127,7 +127,12 @@ func _run_tests() -> void:
 	editor.size = Vector2(1280, 720)
 	editor.call("_set_responsive_layout", false, false)
 	await process_frame
-	if not _check(not mobile_layout.vertical and is_equal_approx(mobile_catalog.custom_minimum_size.x, 370.0), "El diseño de escritorio ha cambiado inesperadamente."):
+	if not _check(not mobile_layout.vertical and is_equal_approx(mobile_catalog.custom_minimum_size.x, 300.0), "El diseño de escritorio ha cambiado inesperadamente."):
+		return
+	var desktop_toolbar: PanelContainer = editor.get("tool_panel_container")
+	if not _check(desktop_toolbar != null and is_equal_approx(desktop_toolbar.custom_minimum_size.y, 112.0), "La barra inferior de escritorio no se ha compactado."):
+		return
+	if not _check(is_equal_approx(mobile_catalog.custom_minimum_size.x, 300.0), "La biblioteca lateral de escritorio no se ha estrechado."):
 		return
 
 	print("TEST: vanilla block registry and texture map")
