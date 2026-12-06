@@ -141,8 +141,6 @@ var brush_name_field: LineEdit
 var brush_material_search: LineEdit
 var brush_material_results: ItemList
 var brush_search_timer: Timer
-var mirror_pick_active := false
-var mirror_pick_button: Button
 var mirror_center_label: Label
 var gizmo_preview_added: Dictionary = {}
 var brush_presets: Dictionary = {}
@@ -1596,37 +1594,6 @@ func _adjust_mirror_coordinate(axis: String, amount: float) -> void:
 		"Z": mirror_center.y = clampf(mirror_center.y + amount, -256.0, 256.0)
 	_refresh_mirror_coordinate_buttons()
 	_update_mirror_plane()
-
-func _toggle_mirror_coordinate_pick() -> void:
-	mirror_pick_active = true
-	mirror_mode_value = 1
-	mirror_axis_value = 0
-	if mirror_pick_button != null:
-	_update_mirror_plane()
-	_set_status("Pulsa en el visor la coordenada donde quieres situar el plano de espejo.")
-
-func _set_mirror_center_from_screen(screen_position: Vector2) -> void:
-	if camera == null:
-		return
-	var ray_origin := camera.project_ray_origin(screen_position)
-	var ray_direction := camera.project_ray_normal(screen_position)
-	if absf(ray_direction.y) < 0.0001:
-		_set_status("No se pudo determinar la coordenada. Pulsa sobre una zona visible del suelo.")
-		return
-	var distance := -ray_origin.y / ray_direction.y
-	if distance < 0.0:
-		_set_status("Selecciona un punto visible del suelo.")
-		return
-	var hit := ray_origin + ray_direction * distance
-	mirror_center = Vector2(roundf(hit.x), roundf(hit.z))
-	mirror_center_y = roundf(hit.y)
-	_refresh_mirror_coordinate_buttons()
-	mirror_pick_active = false
-	mirror_mode_value = 1
-	if mirror_pick_button != null:
-	_refresh_mirror_coordinate_buttons()
-	_update_mirror_plane()
-	_set_status("Plano de espejo colocado en X %d, Z %d." % [roundi(mirror_center.x), roundi(mirror_center.y)])
 
 func _on_mirror_mode_changed(index: int) -> void:
 	mirror_mode_value = index
