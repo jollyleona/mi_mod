@@ -747,7 +747,7 @@ func _run_tests() -> void:
 	if not bool(editor.call("_mirror_stroke_cell_processed", half_center_reflection)):
 		editor.call("_place_block_with_mirror", half_center_reflection, false)
 	placed = editor.get("placed_blocks")
-	if not _check(placed.size() == half_center_baseline_count + 4, "Al recorrer ambos lados de la pareja, la colocación no debe procesar bloques adicionales."):
+	if not _check(placed.size() == half_center_baseline_count + 2, "Al recorrer ambos lados de la pareja, la colocación no debe procesar bloques adicionales."):
 		return
 	var half_center_removed: int = editor.call("_remove_block_with_mirror", half_center_source)
 	placed = editor.get("placed_blocks")
