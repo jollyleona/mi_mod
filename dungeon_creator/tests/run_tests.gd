@@ -554,11 +554,13 @@ func _run_tests() -> void:
 		if occupied_probe != null:
 			editor.call("_remove_block", occupied_probe)
 	editor.set("selected_block_id", "minecraft:stone")
-	editor.set("active_brush", [
+	var brush_test_materials: Array[Dictionary] = [
 		{"id":"minecraft:stone", "weight":100.0},
 		{"id":"minecraft:granite", "weight":100.0}
-	])
+	]
+	editor.set("active_brush", brush_test_materials)
 	editor.set("brush_random", true)
+	print("BRUSH STATE: active=%s random=%s choices=%s/%s mirrors=%s" % [str(editor.get("active_brush")), str(editor.get("brush_random")), str(editor.call("_choose_brush_block_id")), str(editor.call("_choose_brush_block_id", "minecraft:stone")), str(editor.call("_mirror_positions", brush_probe_a))])
 	editor.set("mirror_center", Vector2(8.0, 8.0))
 	editor.set("mirror_axes", {"X":true, "Y":false, "Z":false})
 	editor.call("_place_block_with_mirror", brush_probe_a)
