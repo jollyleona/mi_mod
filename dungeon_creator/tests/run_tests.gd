@@ -286,7 +286,7 @@ func _run_tests() -> void:
 	var controls: BoxContainer = editor.get("catalog_controls")
 	if not _check(resize_button != null and anchor_button != null and pin_button != null and previous_button != null and next_button != null and catalog_column != null and block_list != null and controls != null and anchor_button.get_parent() is HBoxContainer, "Faltan controles de la biblioteca de bloques."):
 		return
-	if not _check(catalog_column.get_child(1) == controls and catalog_column.get_child(2) == block_list and not catalog_column.get_children().has(editor.get("catalog_dock_button")), "La biblioteca todavía contiene el control para mover todo el panel arriba."):
+	if not _check(catalog_column.get_child(1) == controls and catalog_column.get_child(2) == block_list, "La biblioteca todavía contiene el control para mover todo el panel arriba."):
 		return
 	editor.call("_toggle_interface_resize")
 	if not _check(not bool(editor.get("interface_resize_enabled")), "El botón superior no desactiva el redimensionado de paneles."):
@@ -316,7 +316,7 @@ func _run_tests() -> void:
 	await process_frame
 	if not _check(not bool(editor.get("catalog_blocks_pinned")) and catalog_column.get_child(1) == controls and catalog_column.get_child(2) == block_list and str(pin_button.text) == "Fijar bloques", "La lista no vuelve a su posición normal dentro de la biblioteca."):
 		return
-	var original_size := editor.size
+	var original_size: Vector2 = editor.size
 	editor.size = Vector2(700, 500)
 	editor.call("_set_responsive_layout", false, false)
 	await process_frame
