@@ -1,3 +1,10 @@
+## Versión 0.8.13 — materiales independientes en pincel simétrico
+
+- El pincel realiza una selección de material independiente para cada posición generada por la simetría.
+- Cuando hay varios materiales habilitados, evita repetir el material de la posición reflejada inmediatamente anterior siempre que exista otra opción válida.
+- Se respetan los pesos/probabilidades configurados en el pincel entre las alternativas disponibles.
+- Los pinceles de un solo material mantienen el comportamiento anterior.
+
 ## Versión 0.8.12 — espacio de trabajo compacto en Windows
 
 - La barra inferior del editor de Windows se reduce de 176 a 112 px para ampliar el visor 3D.
