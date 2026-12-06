@@ -204,6 +204,7 @@ func _run_tests() -> void:
 		if (control as Button).text in ["No", "Eje", "X/Z", "Radial", "+", "−"]:
 			if not _check(false, "Quedó un botón antiguo del espejo: " + (control as Button).text):
 				return
+	editor.call("_select_mirror_axis", "X")
 	editor.set("mirror_center", Vector2(2.0, 8.0))
 	var sample_template := {"size":[4,2,3], "origin":[0,0,0], "blocks":[{"pos":[0,0,1],"id":"minecraft:stone","properties":{},"layer":"Suelo"}]}
 	var mirrored_template: Dictionary = editor.call("_mirror_template_data", sample_template)
