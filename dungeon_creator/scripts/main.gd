@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.16"
+const APP_VERSION := "0.8.17"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -1214,9 +1214,9 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 	match current_tool:
 		"erase":
 			if is_block and (not is_drag or paint_last_cell != existing):
-				_remove_block(existing)
+				var removed_count := _remove_block_with_mirror(existing)
 				paint_last_cell = existing
-				_set_status("Bloque eliminado.")
+				_set_status("Eliminados %d bloque(s), incluyendo sus copias en espejo." % removed_count)
 		"select":
 			if is_block:
 				_select_block(existing, ctrl_pressed, shift_pressed)
@@ -1473,6 +1473,15 @@ func _remove_block(pos: Vector3i) -> void:
 	if selected_grid_pos == pos:
 		selected_grid_pos = null
 	_refresh_selection_visuals()
+
+func _remove_block_with_mirror(pos: Vector3i) -> int:
+	var removed_count := 0
+	for target in _mirror_positions(pos):
+		if placed_blocks.has(target):
+			_remove_block(target)
+			removed_count += 1
+	_refresh_selection_visuals()
+	return removed_count
 
 func _replace_selection(new_id: String) -> void:
 	if selected_blocks.is_empty():
@@ -3020,9 +3029,9 @@ func _delete_block_under_mouse() -> void:
 		return
 	var pos: Vector3i = hit["grid_pos"]
 	_begin_history_action()
-	_remove_block(pos)
+	var removed_count := _remove_block_with_mirror(pos)
 	_commit_history_action()
-	_set_status("Bloque eliminado al instante: " + str(hit.get("collider").get_meta("block_id", "")))
+	_set_status("Eliminados %d bloque(s) con espejo: %s" % [removed_count, str(hit.get("collider").get_meta("block_id", ""))])
 
 func _new_room() -> void:
 	_begin_history_action()
