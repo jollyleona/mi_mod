@@ -52,6 +52,48 @@ func _run_tests() -> void:
 	await process_frame
 	await process_frame
 
+	print("TEST: independent mirror axis offset controls")
+	var mirror_axes: Dictionary = editor.get("mirror_axes")
+	var mirror_controls: Dictionary = editor.get("mirror_axis_adjust_buttons")
+	var mirror_center_before: Vector2 = editor.get("mirror_center")
+	var mirror_y_before: float = float(editor.get("mirror_center_y"))
+	for axis in ["X", "Y", "Z"]:
+		var axis_controls: Dictionary = mirror_controls.get(axis, {})
+		var minus_control := axis_controls.get("minus") as Button
+		var plus_control := axis_controls.get("plus") as Button
+		if not _check(minus_control != null and plus_control != null and not minus_control.visible and not plus_control.visible, "Los controles +/− deben estar ocultos mientras el eje %s está desactivado." % axis):
+			return
+	editor.call("_select_mirror_axis", "X")
+	var x_controls: Dictionary = mirror_controls.get("X", {})
+	var x_plus := x_controls.get("plus") as Button
+	var x_minus := x_controls.get("minus") as Button
+	if not _check(x_plus.visible and x_minus.visible, "Al activar X deben aparecer sus botones +/−."):
+		return
+	editor.call("_adjust_mirror_axis", "X", 1.0)
+	var mirror_center_after_x: Vector2 = editor.get("mirror_center")
+	if not _check(is_equal_approx(mirror_center_after_x.x, mirror_center_before.x + 1.0) and is_equal_approx(mirror_center_after_x.y, mirror_center_before.y), "El control X debe desplazar únicamente la coordenada X."):
+		return
+	editor.call("_select_mirror_axis", "Y")
+	var y_controls: Dictionary = mirror_controls.get("Y", {})
+	if not _check((y_controls.get("plus") as Button).visible, "Al activar Y deben aparecer sus botones +/−."):
+		return
+	editor.call("_adjust_mirror_axis", "Y", -1.0)
+	if not _check(is_equal_approx(float(editor.get("mirror_center_y")), mirror_y_before - 1.0), "El control Y debe desplazar únicamente la coordenada Y."):
+		return
+	editor.call("_select_mirror_axis", "Z")
+	var z_controls: Dictionary = mirror_controls.get("Z", {})
+	editor.call("_adjust_mirror_axis", "Z", 1.0)
+	var mirror_center_after_z: Vector2 = editor.get("mirror_center")
+	if not _check(is_equal_approx(mirror_center_after_z.y, mirror_center_before.y + 1.0), "El control Z debe desplazar únicamente la coordenada Z."):
+		return
+	if not _check(bool(mirror_axes["X"]) and bool(mirror_axes["Y"]) and bool(mirror_axes["Z"]), "Los tres ejes deben poder permanecer activos simultáneamente."):
+		return
+	editor.call("_select_mirror_axis", "X")
+	if not _check(not (x_plus.visible or x_minus.visible) and (y_controls.get("plus") as Button).visible and (z_controls.get("plus") as Button).visible, "Desactivar X debe ocultar solo sus controles y conservar Y/Z."):
+		return
+	editor.call("_select_mirror_axis", "Y")
+	editor.call("_select_mirror_axis", "Z")
+
 	print("TEST: portrait/landscape mobile layout and sensor rotation")
 	editor.size = Vector2(900, 400)
 	var mobile_layout: BoxContainer = editor.get("root_layout")
