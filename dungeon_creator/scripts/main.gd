@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.9"
+const APP_VERSION := "0.8.10"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -73,6 +73,7 @@ var base_linked := true
 var stair_facing_value := "north"
 var stair_half_value := "bottom"
 var mirror_axis_buttons: Dictionary = {}
+var mirror_axis_adjust_buttons: Dictionary = {}
 var slab_half_group: ButtonGroup
 var stair_facing_group: ButtonGroup
 var stair_half_group: ButtonGroup
@@ -449,11 +450,26 @@ func _build_interface() -> void:
 		var axis_button := Button.new()
 		axis_button.text = axis
 		axis_button.toggle_mode = true
-		axis_button.custom_minimum_size = Vector2(48, 34)
+		axis_button.custom_minimum_size = Vector2(42, 34)
 		axis_button.button_pressed = bool(mirror_axes.get(axis, false))
 		axis_button.pressed.connect(_select_mirror_axis.bind(axis))
 		options.add_child(axis_button)
 		mirror_axis_buttons[axis] = axis_button
+		var minus_button := Button.new()
+		minus_button.text = "−"
+		minus_button.custom_minimum_size = Vector2(30, 34)
+		minus_button.tooltip_text = "Desplazar el plano del eje %s en sentido negativo" % axis
+		minus_button.pressed.connect(_adjust_mirror_axis.bind(axis, -1.0))
+		options.add_child(minus_button)
+		var plus_button := Button.new()
+		plus_button.text = "+"
+		plus_button.custom_minimum_size = Vector2(30, 34)
+		plus_button.tooltip_text = "Desplazar el plano del eje %s en sentido positivo" % axis
+		plus_button.pressed.connect(_adjust_mirror_axis.bind(axis, 1.0))
+		options.add_child(plus_button)
+		mirror_axis_adjust_buttons[axis] = {"minus": minus_button, "plus": plus_button}
+		minus_button.visible = bool(mirror_axes.get(axis, false))
+		plus_button.visible = bool(mirror_axes.get(axis, false))
 	_add_small_label(options, "Base")
 	base_width_spin = _make_spinbox(4, 256, 48, 1)
 	base_width_spin.prefix = "X "
@@ -1536,6 +1552,11 @@ func _select_mirror_axis(axis: String) -> void:
 	var axis_button := mirror_axis_buttons.get(axis) as Button
 	if axis_button != null:
 		axis_button.button_pressed = bool(mirror_axes[axis])
+	var adjust_buttons: Dictionary = mirror_axis_adjust_buttons.get(axis, {})
+	for button_key in ["minus", "plus"]:
+		var adjust_button := adjust_buttons.get(button_key) as Button
+		if adjust_button != null:
+			adjust_button.visible = bool(mirror_axes[axis])
 	_update_mirror_plane()
 	_set_status("Espejo: " + (", ".join(_active_mirror_axes()) if mirror_mode_value != 0 else "desactivado") + ".")
 
@@ -1545,6 +1566,26 @@ func _active_mirror_axes() -> Array[String]:
 		if bool(mirror_axes.get(axis, false)):
 			active_axes.append(axis)
 	return active_axes
+
+func _adjust_mirror_axis(axis: String, amount: float) -> void:
+	if not bool(mirror_axes.get(axis, false)):
+		return
+	match axis:
+		"X":
+			mirror_center.x += amount
+		"Y":
+			mirror_center_y += amount
+		"Z":
+			mirror_center.y += amount
+	_update_mirror_plane()
+	_set_status("Plano de espejo %s: %s." % [axis, str(_mirror_axis_coordinate(axis))])
+
+func _mirror_axis_coordinate(axis: String) -> float:
+	match axis:
+		"X": return mirror_center.x
+		"Y": return mirror_center_y
+		"Z": return mirror_center.y
+	return 0.0
 
 func _on_slab_half_changed(index: int) -> void:
 	selected_slab_half = "bottom" if index == 0 else "top"
