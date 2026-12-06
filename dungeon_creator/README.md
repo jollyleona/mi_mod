@@ -1,3 +1,12 @@
+## Versión 0.8.11 — biblioteca visual y escala de Windows
+
+- Se elimina el panel azul informativo de la biblioteca para dar más espacio a los proyectos.
+- La biblioteca ofrece vista de lista y vista de cuadrícula con previsualizaciones 3D generadas a partir de los bloques guardados en cada proyecto.
+- Se añaden criterios de ordenación por modificación reciente, nombre ascendente/descendente, antigüedad y cantidad de bloques.
+- La vista y el criterio de ordenación se guardan en la biblioteca y se conservan al reiniciar.
+- La interfaz de Windows usa una escala compacta independiente de Android y una ventana inicial de escritorio más contenida.
+- Se mantienen la creación, apertura, edición, duplicado, eliminación, búsqueda, grupos, etiquetas y favoritos.
+
 ## Versión 0.8.10 — desplazamiento independiente de los planos de espejo
 
 - Cada eje X, Y y Z mantiene su interruptor independiente y permite activar varios ejes simultáneamente.
