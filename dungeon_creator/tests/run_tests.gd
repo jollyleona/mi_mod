@@ -575,6 +575,33 @@ func _run_tests() -> void:
 	editor.set("mirror_axes", {"X":false, "Y":false, "Z":false})
 	editor.call("_remove_block", brush_probe_a)
 	editor.call("_remove_block", brush_probe_b)
+	print("TEST: brush-aware mass placement and undo")
+	var mass_probe_positions: Array[Vector3i] = []
+	for z in range(18, 20):
+		for x in range(18, 21):
+			var mass_probe := Vector3i(x, 0, z)
+			var occupied_mass: Variant = editor.call("_find_block_in_cell", x, 0, z)
+			if occupied_mass != null:
+				editor.call("_remove_block", occupied_mass)
+			mass_probe_positions.append(mass_probe)
+	editor.set("active_brush", [{"id":"minecraft:granite", "weight":100.0}])
+	editor.set("brush_random", true)
+	editor.set("mirror_axes", {"X":false, "Y":false, "Z":false})
+	var mass_undo_before: int = (editor.get("undo_stack") as Array).size()
+	editor.call("_apply_mass_placement", Vector3i(18, 0, 18), Vector3i(20, 0, 19))
+	placed = editor.get("placed_blocks")
+	for mass_probe in mass_probe_positions:
+		if not _check(placed.has(mass_probe) and str(placed[mass_probe].get("id", "")) == "minecraft:granite", "La colocación masiva no ha aplicado el material activo del pincel en todas las celdas."):
+			return
+	if not _check((editor.get("undo_stack") as Array).size() == mass_undo_before + 1, "La colocación masiva debe agruparse en una sola acción de deshacer."):
+		return
+	editor.call("_undo")
+	placed = editor.get("placed_blocks")
+	for mass_probe in mass_probe_positions:
+		if not _check(not placed.has(mass_probe), "Deshacer no ha revertido toda la colocación masiva."):
+			return
+	editor.set("active_brush", [])
+	editor.set("brush_random", false)
 	print("TEST: move and repeat selected pattern")
 	var selection: Dictionary = {}
 	selection[Vector3i(1,0,2)] = true
