@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.6"
+const APP_VERSION := "0.8.7"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -455,13 +455,20 @@ func _build_interface() -> void:
 	mirror_adjustments.add_theme_constant_override("separation", 8)
 	mirror_adjustments.visible = false
 	options.add_child(mirror_adjustments)
+	_add_small_label(options, "Modo:")
+	var mirror_mode_buttons := HBoxContainer.new()
+	mirror_mode_buttons.add_theme_constant_override("separation", 3)
+	options.add_child(mirror_mode_buttons)
+	for mode_option in [{"label":"No","value":0},{"label":"Eje","value":1},{"label":"X/Z","value":2},{"label":"Radial","value":3}]:
+		var mode_button := _add_choice_button(mirror_mode_buttons, str(mode_option.label), mirror_mode_group, _on_mirror_mode_changed, int(mode_option.value))
+		mode_button.button_pressed = int(mode_option.value) == mirror_mode_value
 	for coordinate in ["X", "Y", "Z"]:
 		var coordinate_group := HBoxContainer.new()
 		coordinate_group.add_theme_constant_override("separation", 3)
 		var coordinate_button := Button.new()
 		coordinate_button.text = coordinate + ": " + str(_get_mirror_coordinate(coordinate))
 		coordinate_button.custom_minimum_size = Vector2(76, 34)
-		coordinate_button.pressed.connect(_toggle_mirror_coordinate_adjuster.bind(coordinate))
+		coordinate_button.pressed.connect(_select_mirror_coordinate_axis.bind(coordinate))
 		coordinate_group.add_child(coordinate_button)
 		mirror_coordinate_buttons[coordinate] = coordinate_button
 		var adjuster_column := VBoxContainer.new()
@@ -535,7 +542,7 @@ func _build_interface() -> void:
 	selected_block_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	selected_block_label.add_theme_color_override("font_color", Color("#e8edf4"))
 	selected_block_label.clip_text = true
-	selected_block_label.text = "Bloque activo: " + selected_block_id
+	selected_block_label.text = "Bloque activo: " + selected_block_name
 	footer.add_child(selected_block_label)
 	target_block_label = Label.new()
 	target_block_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1574,10 +1581,16 @@ func _refresh_mirror_coordinate_buttons() -> void:
 		if coordinate_button != null:
 			coordinate_button.text = axis + ": " + str(_get_mirror_coordinate(axis))
 
-func _toggle_mirror_coordinate_adjuster(axis: String) -> void:
-	var adjuster := mirror_coordinate_adjusters.get(axis) as Control
-	if adjuster != null:
-		adjuster.visible = not adjuster.visible
+func _select_mirror_coordinate_axis(axis: String) -> void:
+	match axis:
+		"X": mirror_axis_value = 0
+		"Y": mirror_axis_value = 1
+		"Z": mirror_axis_value = 2
+	for coordinate in ["X", "Y", "Z"]:
+		var adjuster := mirror_coordinate_adjusters.get(coordinate) as Control
+		if adjuster != null:
+			adjuster.visible = coordinate == axis
+	_update_mirror_plane()
 
 func _adjust_mirror_coordinate(axis: String, amount: float) -> void:
 	match axis:
@@ -2260,7 +2273,7 @@ func _refresh_catalog() -> void:
 			var display_name := name
 			if str(entry.get("category", "")) == "Mi Mod":
 				display_name = "Mi Mod · " + name
-			var index := block_list.add_item(display_name + "\n" + id, _icon_for_block(id))
+			var index := block_list.add_item(display_name, _icon_for_block(id))
 			block_list.set_item_tooltip(index, _block_tooltip(entry))
 			block_list.set_item_metadata(index, id)
 			visible_catalog.append(entry)
@@ -2275,7 +2288,7 @@ func _block_tooltip(entry: Dictionary) -> String:
 	for state in entry.get("states", []):
 		if state is Dictionary:
 			names.append(str(state.get("name", "")))
-	var description := str(entry.get("name","")) + "\n" + str(entry.get("id",""))
+	var description := str(entry.get("name",""))
 	description += "\nCategoría: " + str(entry.get("category","Bloques"))
 	if not names.is_empty():
 		description += "\nPropiedades: " + ", ".join(names)
@@ -2579,7 +2592,7 @@ func _refresh_brush_material_results() -> void:
 		var entry: Dictionary = match.entry
 		var id := str(entry.get("id", ""))
 		var category := str(entry.get("category", "Bloques"))
-		brush_material_results.add_item("[%s] %s · %s" % [category, str(entry.get("name", id)), id])
+		brush_material_results.add_item("[%s] %s" % [category, str(entry.get("name", id))])
 		brush_material_results.set_item_metadata(brush_material_results.item_count - 1, id)
 	if brush_material_results.item_count > 0:
 		brush_material_results.select(0)
@@ -2724,13 +2737,13 @@ func _on_catalog_item_selected(index: int) -> void:
 	selected_block_name = str(entry.get("name",selected_block_id))
 	_refresh_block_property_controls()
 	_update_selected_block_label()
-	_set_status("Bloque seleccionado: " + selected_block_id)
+	_set_status("Bloque seleccionado: " + selected_block_name)
 
 func _update_selected_block_label() -> void:
 	if selected_block_label != null:
-		selected_block_label.text = "Bloque activo: " + selected_block_name + "  ·  " + selected_block_id
+		selected_block_label.text = "Bloque activo: " + selected_block_name
 	if selected_block_detail != null:
-		selected_block_detail.text = selected_block_name + "\n" + selected_block_id
+		selected_block_detail.text = selected_block_name
 	if selected_block_preview != null:
 		selected_block_preview.texture = _icon_for_block(selected_block_id)
 
@@ -3210,8 +3223,9 @@ func _show_template_preview(template_id: String) -> void:
 func _open_template_preview(template_name: String, data: Dictionary) -> void:
 	var preview_window := Window.new()
 	preview_window.title = "Vista previa · " + template_name
-	preview_window.size = Vector2i(380, 420) if OS.has_feature("mobile") else Vector2i(720, 540)
-	preview_window.min_size = Vector2i(300, 340)
+	preview_window.size = Vector2i(420, 460) if OS.has_feature("mobile") else Vector2i(760, 580)
+	preview_window.min_size = Vector2i(340, 380)
+	preview_window.transient = true
 	add_child(preview_window)
 
 	var margin := MarginContainer.new()
@@ -3238,41 +3252,86 @@ func _open_template_preview(template_name: String, data: Dictionary) -> void:
 	column.add_child(info)
 
 	var preview_container := SubViewportContainer.new()
+	preview_container.name = "TemplatePreviewContainer"
+	preview_container.custom_minimum_size = Vector2(320, 280)
 	preview_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_container.stretch = true
 	column.add_child(preview_container)
 	var preview_viewport := SubViewport.new()
+	preview_viewport.name = "TemplatePreviewViewport"
 	preview_viewport.size = Vector2i(900, 600)
 	preview_viewport.own_world_3d = true
+	preview_viewport.transparent_bg = false
 	preview_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	preview_container.add_child(preview_viewport)
 
 	var scene := Node3D.new()
+	scene.name = "TemplatePreviewScene"
 	preview_viewport.add_child(scene)
 	var dimensions := Vector3(
 		float(size_data[0]) if size_data.size() > 0 else 8.0,
 		float(size_data[1]) if size_data.size() > 1 else 4.0,
 		float(size_data[2]) if size_data.size() > 2 else 8.0
 	)
-	var center := Vector3(dimensions.x * 0.5, dimensions.y * 0.5, dimensions.z * 0.5)
-	var distance := maxf(maxf(maxf(dimensions.x, dimensions.y), dimensions.z) * 1.65, 12.0)
+	var bounds_min := Vector3.ZERO
+	var bounds_max := dimensions
+	if not blocks.is_empty():
+		bounds_min = Vector3(INF, INF, INF)
+		bounds_max = Vector3(-INF, -INF, -INF)
+		for record in blocks:
+			if record is Dictionary:
+				var p: Array = record.get("pos", [])
+				if p.size() >= 3:
+					var block_id := str(record.get("id", "minecraft:stone"))
+					var props: Dictionary = record.get("properties", {})
+					var block_height := 1.0
+					var y_offset := 0.5
+					if _is_slab(block_id):
+						var slab_type := str(props.get("type", "bottom"))
+						block_height = 1.0 if slab_type == "double" else 0.5
+						y_offset = 0.5 if slab_type == "top" else 0.0
+					var block_pos := Vector3(float(p[0]), float(p[1]) * 0.5 + y_offset, float(p[2]))
+					bounds_min.x = minf(bounds_min.x, block_pos.x)
+					bounds_min.y = minf(bounds_min.y, block_pos.y)
+					bounds_min.z = minf(bounds_min.z, block_pos.z)
+					bounds_max.x = maxf(bounds_max.x, block_pos.x + 1.0)
+					bounds_max.y = maxf(bounds_max.y, block_pos.y + block_height)
+					bounds_max.z = maxf(bounds_max.z, block_pos.z + 1.0)
+	var center := (bounds_min + bounds_max) * 0.5
+	var extent := bounds_max - bounds_min
+	var largest := maxf(maxf(extent.x, extent.y), extent.z)
+	var distance := maxf(largest * 2.0, 10.0)
+
 	var preview_camera := Camera3D.new()
+	preview_camera.name = "TemplatePreviewCamera"
 	preview_camera.current = true
-	preview_camera.fov = 48.0
-	preview_camera.position = center + Vector3(distance, distance * 0.78, distance)
-	preview_camera.look_at(center, Vector3.UP)
+	preview_camera.fov = 42.0
 	scene.add_child(preview_camera)
+	preview_camera.position = center + Vector3(distance, distance * 0.82, distance)
+	preview_camera.look_at(center, Vector3.UP)
 
 	var key_light := DirectionalLight3D.new()
 	key_light.rotation_degrees = Vector3(-52, -35, 0)
-	key_light.light_energy = 1.25
+	key_light.light_energy = 1.4
 	scene.add_child(key_light)
 	var fill_light := DirectionalLight3D.new()
 	fill_light.rotation_degrees = Vector3(-25, 145, 0)
-	fill_light.light_energy = 0.45
+	fill_light.light_energy = 0.55
 	scene.add_child(fill_light)
 
+	var ground := MeshInstance3D.new()
+	var ground_mesh := PlaneMesh.new()
+	ground_mesh.size = Vector2(maxf(extent.x + 8.0, 12.0), maxf(extent.z + 8.0, 12.0))
+	ground.mesh = ground_mesh
+	ground.position = Vector3(center.x, bounds_min.y - 0.08, center.z)
+	var ground_material := StandardMaterial3D.new()
+	ground_material.albedo_color = Color("#343d49")
+	ground_material.roughness = 1.0
+	ground.material_override = ground_material
+	scene.add_child(ground)
+
+	var rendered_blocks := 0
 	for block_record in blocks:
 		if not (block_record is Dictionary):
 			continue
@@ -3280,16 +3339,24 @@ func _open_template_preview(template_name: String, data: Dictionary) -> void:
 		if pos.size() < 3:
 			continue
 		var block_id := str(block_record.get("id", "minecraft:stone"))
-		var block_height := 0.5 if block_id.ends_with("_slab") else 1.0
+		if block_id in AIR_IDS:
+			continue
+		var properties: Dictionary = block_record.get("properties", {})
+		var block_height := 1.0
+		var y_offset := 0.5
+		if _is_slab(block_id):
+			var slab_type := str(properties.get("type", "bottom"))
+			block_height = 1.0 if slab_type == "double" else 0.5
+			y_offset = 0.5 if slab_type == "top" else 0.0
 		var cube := BoxMesh.new()
 		cube.size = Vector3(1.0, block_height, 1.0)
 		var block_mesh := MeshInstance3D.new()
 		block_mesh.mesh = cube
-		block_mesh.position = Vector3(float(pos[0]) + 0.5, float(pos[1]) * 0.5 + block_height * 0.5, float(pos[2]) + 0.5)
-		var block_material := _material_for_block(block_id, false)
-		if block_material != null:
-			block_mesh.material_override = block_material
+		block_mesh.position = Vector3(float(pos[0]) + 0.5, float(pos[1]) * 0.5 + y_offset + block_height * 0.5, float(pos[2]) + 0.5)
+		block_mesh.material_override = _material_for_block(block_id, false)
 		scene.add_child(block_mesh)
+		rendered_blocks += 1
+	info.text += "  ·  %d visibles" % rendered_blocks
 
 	var close_button := Button.new()
 	close_button.text = "Cerrar"
@@ -3304,6 +3371,76 @@ func _selected_template_id(list: ItemList) -> String:
 		return ""
 	return str(list.get_item_metadata(list.get_selected_items()[0]))
 
+func _mirror_template_data(source_data: Dictionary) -> Dictionary:
+	var data := source_data.duplicate(true)
+	var size_data: Array = data.get("size", [1, 1, 1])
+	var width := int(size_data[0]) if size_data.size() > 0 else 1
+	var height := int(size_data[1]) if size_data.size() > 1 else 1
+	var depth := int(size_data[2]) if size_data.size() > 2 else 1
+	var source_blocks: Array = data.get("blocks", [])
+	var mirrored_blocks: Array = []
+	var seen: Dictionary = {}
+	for record in source_blocks:
+		if not (record is Dictionary):
+			continue
+		var pos: Array = record.get("pos", [0, 0, 0])
+		if pos.size() < 3:
+			continue
+		var x := int(pos[0])
+		var y := int(pos[1])
+		var z := int(pos[2])
+		var targets: Array = []
+		if mirror_mode_value == 1:
+			match mirror_axis_value:
+				0: targets.append([width - 1 - x, y, z])
+				1: targets.append([x, height * 2 - 1 - y, z])
+				2: targets.append([x, y, depth - 1 - z])
+		elif mirror_mode_value == 2:
+			targets.append([width - 1 - x, y, z])
+			targets.append([x, y, depth - 1 - z])
+			targets.append([width - 1 - x, y, depth - 1 - z])
+		elif mirror_mode_value == 3:
+			var cx := (float(width) - 1.0) * 0.5
+			var cz := (float(depth) - 1.0) * 0.5
+			for turn in range(4):
+				var offset := _rotate_offset(float(x) - cx, float(z) - cz, turn)
+				targets.append([roundi(cx + offset.x), y, roundi(cz + offset.y)])
+				var reflected_offset := _rotate_offset(-(float(x) - cx), float(z) - cz, turn)
+				targets.append([roundi(cx + reflected_offset.x), y, roundi(cz + reflected_offset.y)])
+		else:
+			targets.append([x, y, z])
+		for target_index in range(targets.size()):
+			var target: Array = targets[target_index]
+			var key := "%d:%d:%d" % [int(target[0]), int(target[1]), int(target[2])]
+			if seen.has(key):
+				continue
+			seen[key] = true
+			var clone: Dictionary = record.duplicate(true)
+			clone["pos"] = target
+			var props: Dictionary = clone.get("properties", {}).duplicate(true)
+			if mirror_mode_value == 1 and mirror_axis_value == 0:
+				props = _transform_properties(props, "mirror_x")
+			elif mirror_mode_value == 1 and mirror_axis_value == 2:
+				props = _transform_properties(props, "mirror_z")
+			elif mirror_mode_value == 2:
+				if target_index == 1:
+					props = _transform_properties(props, "mirror_x")
+				elif target_index == 2:
+					props = _transform_properties(props, "mirror_z")
+				elif target_index == 3:
+					props = _transform_properties(_transform_properties(props, "mirror_x"), "mirror_z")
+			elif mirror_mode_value == 3:
+				var turn := floori(float(target_index) / 2.0)
+				for _step in range(turn):
+					props = _transform_properties(props, "rotate")
+				if target_index % 2 == 1:
+					props = _transform_properties(props, "mirror_x")
+			clone["properties"] = props
+			mirrored_blocks.append(clone)
+	data["blocks"] = mirrored_blocks
+	return data
+
+
 func _apply_selected_template(list: ItemList) -> void:
 	var selected_id := _selected_template_id(list)
 	if selected_id.is_empty():
@@ -3316,7 +3453,10 @@ func _apply_selected_template(list: ItemList) -> void:
 			if file == null:
 				_set_status("No se pudo preparar la plantilla.")
 				return
-			file.store_string(JSON.stringify(item.get("data", {})))
+			var template_data: Dictionary = item.get("data", {}).duplicate(true)
+			if mirror_mode_value != 0:
+				template_data = _mirror_template_data(template_data)
+			file.store_string(JSON.stringify(template_data))
 			file.close()
 			_load_room_from_path(ProjectSettings.globalize_path(temp_path))
 			_set_status("Plantilla aplicada: " + str(item.get("name", "")))
