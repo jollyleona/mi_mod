@@ -3391,11 +3391,13 @@ func _mirror_template_data(source_data: Dictionary) -> Dictionary:
 		var z := int(pos[2])
 		var targets: Array = []
 		if mirror_mode_value == 1:
+			targets.append([x, y, z])
 			match mirror_axis_value:
 				0: targets.append([width - 1 - x, y, z])
 				1: targets.append([x, height * 2 - 1 - y, z])
 				2: targets.append([x, y, depth - 1 - z])
 		elif mirror_mode_value == 2:
+			targets.append([x, y, z])
 			targets.append([width - 1 - x, y, z])
 			targets.append([x, y, depth - 1 - z])
 			targets.append([width - 1 - x, y, depth - 1 - z])
@@ -3418,9 +3420,9 @@ func _mirror_template_data(source_data: Dictionary) -> Dictionary:
 			var clone: Dictionary = record.duplicate(true)
 			clone["pos"] = target
 			var props: Dictionary = clone.get("properties", {}).duplicate(true)
-			if mirror_mode_value == 1 and mirror_axis_value == 0:
+			if mirror_mode_value == 1 and mirror_axis_value == 0 and target_index == 1:
 				props = _transform_properties(props, "mirror_x")
-			elif mirror_mode_value == 1 and mirror_axis_value == 2:
+			elif mirror_mode_value == 1 and mirror_axis_value == 2 and target_index == 1:
 				props = _transform_properties(props, "mirror_z")
 			elif mirror_mode_value == 2:
 				if target_index == 1:
