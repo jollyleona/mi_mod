@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.19"
+const APP_VERSION := "0.8.20"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -456,10 +456,11 @@ func _build_interface() -> void:
 	var options := HBoxContainer.new()
 	options.add_theme_constant_override("separation", 7)
 	options_scroll.add_child(options)
-	_add_small_label(options, "Espejo")
+	_add_small_label(options, "Espejo · mundo")
 	for axis in ["X", "Y", "Z"]:
 		var axis_button := Button.new()
 		axis_button.text = axis
+		axis_button.tooltip_text = "Espejo del eje %s en coordenadas mundiales; 0 es el origen global" % axis
 		axis_button.toggle_mode = true
 		axis_button.custom_minimum_size = Vector2(42, 34)
 		axis_button.button_pressed = bool(mirror_axes.get(axis, false))
@@ -978,6 +979,7 @@ func _update_base_geometry() -> void:
 	if floor_shape != null and floor_shape.shape is BoxShape3D:
 		(floor_shape.shape as BoxShape3D).size = Vector3(base_width, 0.2, base_length)
 	_rebuild_grid_mesh()
+	_update_mirror_plane()
 	_set_status("Base: %d × %d bloques." % [int(base_width), int(base_length)])
 
 func _rebuild_grid_mesh() -> void:
@@ -1754,7 +1756,7 @@ func _create_mirror_plane() -> void:
 		var plane_material := StandardMaterial3D.new()
 		plane_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		plane_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		plane_material.albedo_color = Color(0.22, 0.72, 1.0, 0.20)
+		plane_material.albedo_color = Color(0.22, 0.72, 1.0, 0.12)
 		plane_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		plane_material.no_depth_test = true
 		plane_node.material_override = plane_material
@@ -1763,17 +1765,28 @@ func _create_mirror_plane() -> void:
 	_update_mirror_plane()
 
 func _update_mirror_plane() -> void:
+	# Tangential placement stays at the geometric center of the build base.
+	# Each mirror's normal coordinate is independent: changing X must not
+	# translate the Y/Z planes, and the same applies to the other axes.
+	var min_x := floorf(BASE_CENTER.x - base_width * 0.5)
+	var min_z := floorf(BASE_CENTER.y - base_length * 0.5)
+	var base_center_x := min_x + base_width * 0.5
+	var base_center_z := min_z + base_length * 0.5
 	for axis in ["X", "Y", "Z"]:
 		var plane_node := mirror_plane_nodes.get(axis) as MeshInstance3D
 		if plane_node == null:
 			continue
 		plane_node.visible = bool(mirror_axes.get(axis, false))
-		plane_node.position = Vector3(mirror_center.x, mirror_center_y, mirror_center.y)
 		plane_node.rotation = Vector3.ZERO
-		if axis == "X":
-			plane_node.rotation.z = PI * 0.5
-		elif axis == "Z":
-			plane_node.rotation.x = PI * 0.5
+		match axis:
+			"X":
+				plane_node.position = Vector3(mirror_center.x, 0.0, base_center_z)
+				plane_node.rotation.z = PI * 0.5
+			"Y":
+				plane_node.position = Vector3(base_center_x, mirror_center_y, base_center_z)
+			"Z":
+				plane_node.position = Vector3(base_center_x, 0.0, mirror_center.y)
+				plane_node.rotation.x = PI * 0.5
 
 func _select_mirror_axis(axis: String) -> void:
 	if not mirror_axes.has(axis):
@@ -1816,7 +1829,7 @@ func _adjust_mirror_axis(axis: String, amount: float) -> void:
 		"Z":
 			mirror_center.y += amount
 	_update_mirror_plane()
-	_set_status("Plano de espejo %s: %s." % [axis, str(_mirror_axis_coordinate(axis))])
+	_set_status("Plano de espejo %s (coordenada mundial): %s." % [axis, str(_mirror_axis_coordinate(axis))])
 
 func _center_mirrors() -> void:
 	# Use the same integer-aligned base origin as the floor and grid. Odd
@@ -1825,7 +1838,7 @@ func _center_mirrors() -> void:
 	var min_z := floorf(BASE_CENTER.y - base_length * 0.5)
 	mirror_center = Vector2(min_x + base_width * 0.5, min_z + base_length * 0.5)
 	_update_mirror_plane()
-	_set_status("Espejos X/Z centrados en la base: X %s · Z %s." % [str(mirror_center.x), str(mirror_center.y)])
+	_set_status("Espejos X/Z centrados en la base (coordenadas mundiales): X %s · Z %s." % [str(mirror_center.x), str(mirror_center.y)])
 
 func _mirror_axis_coordinate(axis: String) -> float:
 	match axis:
