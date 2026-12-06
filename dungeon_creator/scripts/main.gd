@@ -738,7 +738,7 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		available_size = size
 	var available_width := maxf(1.0, available_size.x)
 	var available_height := maxf(1.0, available_size.y)
-	var compact_layout := available_width < 860.0 or (mobile and not landscape)
+	var compact_layout := (mobile and not landscape) or (not mobile and available_width < 860.0) or available_width < 560.0
 	is_mobile_landscape = mobile and landscape
 	var margin_value := 4 if mobile or compact_layout else 10
 	if editor_margin != null:
@@ -788,7 +788,7 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		if center_panel.get_child_count() > 0 and center_panel.get_child(0) is ScrollContainer:
 			(center_panel.get_child(0) as ScrollContainer).custom_minimum_size = Vector2(0, 30)
 	else:
-		var panel_width := clampf(available_width * 0.27, 224.0, 340.0)
+		var panel_width := clampf(available_width * (0.26 if mobile else 0.235), 176.0 if mobile else 224.0, 236.0 if mobile else 300.0)
 		catalog_panel.custom_minimum_size = Vector2(panel_width, 0)
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -799,7 +799,7 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 			catalog_hint.visible = available_height > 560.0
 		if texture_status_label != null:
 			texture_status_label.visible = available_height > 560.0
-		tool_panel_container.custom_minimum_size = Vector2(0, clampf(available_height * 0.19, 96.0, 128.0))
+		tool_panel_container.custom_minimum_size = Vector2(0, clampf(available_height * 0.19, 96.0, 120.0))
 		tool_scroll_container.custom_minimum_size = Vector2(0, 36)
 		options_scroll_container.custom_minimum_size = Vector2(0, 44)
 		if mobile_camera_controls != null:
@@ -825,8 +825,11 @@ func _sync_subviewport_size() -> void:
 	var target_size := viewport_container.size
 	if target_size.x <= 1.0 or target_size.y <= 1.0:
 		return
-	# Con stretch=true el SubViewport y el contenedor comparten exactamente
-	# el mismo rectángulo, incluso en teléfonos estrechos o con barras del sistema.
+	# With stretch enabled, SubViewportContainer owns the viewport dimensions.
+	# Manually setting SubViewport.size here would generate warnings and fight
+	# the automatic scaling on every resize.
+	if viewport_container.stretch:
+		return
 	world_viewport.size = Vector2i(maxi(1, roundi(target_size.x)), maxi(1, roundi(target_size.y)))
 
 func _on_file_menu_action(id: int) -> void:
