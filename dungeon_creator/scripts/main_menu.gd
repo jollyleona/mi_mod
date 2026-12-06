@@ -1,6 +1,6 @@
 extends Control
 
-const APP_VERSION := "0.8.7"
+const APP_VERSION := "0.8.8"
 const REPOSITORY_URL := "https://github.com/jollyleona/mi_mod"
 const PROJECT_ROOT := "user://dungeon_creator/projects"
 const PROJECT_INDEX := "user://dungeon_creator/projects/index.json"
