@@ -80,22 +80,44 @@ func _run_tests() -> void:
 	var x_adjust_stack := x_controls.get("stack") as VBoxContainer
 	if not _check(x_adjust_stack != null and x_adjust_stack.get_child_count() == 2 and x_adjust_stack.get_child(0) == x_plus and x_adjust_stack.get_child(1) == x_minus, "Los botones + y − deben quedar apilados verticalmente, con + encima de −."):
 		return
+	var mirror_planes: Dictionary = editor.get("mirror_plane_nodes")
+	var x_plane := mirror_planes.get("X") as MeshInstance3D
+	var y_plane := mirror_planes.get("Y") as MeshInstance3D
+	var z_plane := mirror_planes.get("Z") as MeshInstance3D
+	var x_plane_before := x_plane.position
+	var y_plane_before_x := y_plane.position
+	var z_plane_before_x := z_plane.position
+	var mirror_material := x_plane.material_override as StandardMaterial3D
+	if not _check(mirror_material != null and is_equal_approx(mirror_material.albedo_color.a, 0.12), "Los planos de espejo deben usar la nueva opacidad más baja."):
+		return
 	editor.call("_adjust_mirror_axis", "X", 1.0)
 	var mirror_center_after_x: Vector2 = editor.get("mirror_center")
 	if not _check(is_equal_approx(mirror_center_after_x.x, mirror_center_before.x + 1.0) and is_equal_approx(mirror_center_after_x.y, mirror_center_before.y), "El control X debe desplazar únicamente la coordenada X."):
+		return
+	if not _check(is_equal_approx(x_plane.position.x, x_plane_before.x + 1.0) and y_plane.position.is_equal_approx(y_plane_before_x) and z_plane.position.is_equal_approx(z_plane_before_x), "Mover el espejo X no debe desplazar visualmente los planos Y/Z."):
 		return
 	editor.call("_select_mirror_axis", "Y")
 	var y_controls: Dictionary = mirror_controls.get("Y", {})
 	if not _check((y_controls.get("plus") as Button).visible, "Al activar Y deben aparecer sus botones +/−."):
 		return
+	var x_plane_before_y := x_plane.position
+	var y_plane_before_y := y_plane.position
+	var z_plane_before_y := z_plane.position
 	editor.call("_adjust_mirror_axis", "Y", -1.0)
 	if not _check(is_equal_approx(float(editor.get("mirror_center_y")), mirror_y_before - 1.0), "El control Y debe desplazar únicamente la coordenada Y."):
 		return
+	if not _check(x_plane.position.is_equal_approx(x_plane_before_y) and is_equal_approx(y_plane.position.y, y_plane_before_y.y - 1.0) and z_plane.position.is_equal_approx(z_plane_before_y), "Mover el espejo Y no debe desplazar visualmente los planos X/Z."):
+		return
 	editor.call("_select_mirror_axis", "Z")
 	var z_controls: Dictionary = mirror_controls.get("Z", {})
+	var x_plane_before_z := x_plane.position
+	var y_plane_before_z := y_plane.position
+	var z_plane_before_z := z_plane.position
 	editor.call("_adjust_mirror_axis", "Z", 1.0)
 	var mirror_center_after_z: Vector2 = editor.get("mirror_center")
 	if not _check(is_equal_approx(mirror_center_after_z.y, mirror_center_before.y + 1.0), "El control Z debe desplazar únicamente la coordenada Z."):
+		return
+	if not _check(x_plane.position.is_equal_approx(x_plane_before_z) and y_plane.position.is_equal_approx(y_plane_before_z) and is_equal_approx(z_plane.position.z, z_plane_before_z.z + 1.0), "Mover el espejo Z no debe desplazar visualmente los planos X/Y."):
 		return
 	if not _check(bool(mirror_axes["X"]) and bool(mirror_axes["Y"]) and bool(mirror_axes["Z"]), "Los tres ejes deben poder permanecer activos simultáneamente."):
 		return
