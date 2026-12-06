@@ -188,22 +188,29 @@ func _run_tests() -> void:
 	if not _check(preview_window_found, "La ventana emergente no contiene una estructura 3D renderizable."):
 		return
 
-	print("TEST: mirror has exactly three direct axis buttons")
+	print("TEST: mirror axis switches toggle independently and combine")
 	var mirror_axis_buttons: Dictionary = editor.get("mirror_axis_buttons")
-	if not _check(mirror_axis_buttons.size() == 3, "El espejo no tiene exactamente tres botones de eje."):
+	if not _check(mirror_axis_buttons.size() == 3, "El espejo no tiene exactamente tres interruptores de eje."):
 		return
 	for axis in ["X", "Y", "Z"]:
 		var axis_button := mirror_axis_buttons.get(axis) as Button
-		if not _check(axis_button != null and axis_button.text == axis, "El botón del eje %s no existe o muestra texto adicional." % axis):
+		if not _check(axis_button != null and axis_button.text == axis and axis_button.toggle_mode, "El control %s no es un interruptor independiente." % axis):
 			return
 		editor.call("_select_mirror_axis", axis)
-		var expected_axis := ["X", "Y", "Z"].find(axis)
-		if not _check(int(editor.get("mirror_mode_value")) == 1 and int(editor.get("mirror_axis_value")) == expected_axis and axis_button.button_pressed, "Pulsar %s no activa el espejo en ese eje." % axis):
+		if not _check(bool(editor.get("mirror_axes").get(axis, false)) and axis_button.button_pressed, "Pulsar %s no lo activa." % axis):
 			return
-	for control in editor.find_children("*", "Button", true, false):
-		if (control as Button).text in ["No", "Eje", "X/Z", "Radial", "+", "−"]:
-			if not _check(false, "Quedó un botón antiguo del espejo: " + (control as Button).text):
-				return
+	if not _check(int(editor.get("mirror_mode_value")) == 1 and editor.call("_active_mirror_axes").size() == 3, "No se pueden mantener los tres ejes activos a la vez."):
+		return
+	var triple_mirrored: Array = editor.call("_mirror_positions", Vector3i(3,4,5))
+	if not _check(triple_mirrored.size() == 8, "Activar X, Y y Z no genera las ocho combinaciones de simetría."):
+		return
+	editor.call("_select_mirror_axis", "Y")
+	if not _check(not bool(editor.get("mirror_axes").get("Y", true)) and not (mirror_axis_buttons["Y"] as Button).button_pressed and editor.call("_active_mirror_axes").size() == 2, "Pulsar Y por segunda vez no lo desactiva de forma independiente."):
+		return
+	editor.call("_select_mirror_axis", "X")
+	editor.call("_select_mirror_axis", "Z")
+	if not _check(int(editor.get("mirror_mode_value")) == 0 and editor.call("_active_mirror_axes").is_empty(), "El espejo no se desactiva al apagar el último eje."):
+		return
 	editor.call("_select_mirror_axis", "X")
 	editor.set("mirror_center", Vector2(2.0, 8.0))
 	var sample_template := {"size":[4,2,3], "origin":[0,0,0], "blocks":[{"pos":[0,0,1],"id":"minecraft:stone","properties":{},"layer":"Suelo"}]}
@@ -220,7 +227,7 @@ func _run_tests() -> void:
 	editor.set("mirror_center", Vector2(8.0, 8.0))
 	editor.set("mirror_center_y", 0.0)
 	
-	if not _check(editor.get("mirror_axis_group") is ButtonGroup and editor.get("slab_half_group") is ButtonGroup and editor.get("stair_facing_group") is ButtonGroup and editor.get("stair_half_group") is ButtonGroup, "Las opciones de losas y escaleras no usan botones directos."):
+	if not _check(editor.get("slab_half_group") is ButtonGroup and editor.get("stair_facing_group") is ButtonGroup and editor.get("stair_half_group") is ButtonGroup, "Las opciones de losas y escaleras no usan botones directos."):
 		return
 	editor.set("selected_block_id", "minecraft:stone")
 	editor.call("_refresh_block_property_controls")
