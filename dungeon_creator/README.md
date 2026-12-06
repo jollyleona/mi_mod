@@ -1,3 +1,10 @@
+## Versión 0.8.17 — borrado con simetría
+
+- La herramienta Borrar elimina el bloque señalado y todas sus copias calculadas por los ejes de espejo activos.
+- Supr y Backspace aplican el mismo borrado simétrico.
+- El borrado sigue formando parte de una sola acción del historial, por lo que Ctrl+Z restaura todas las piezas eliminadas.
+- Se añade una prueba automática para comprobar el borrado del original y su reflejo en el eje X.
+
 ## Versión 0.8.16 — colocación masiva vertical configurable
 
 - La herramienta Masa ya no confirma la construcción al soltar el ratón: abre una configuración previa con vista 3D.
