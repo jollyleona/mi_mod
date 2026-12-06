@@ -93,6 +93,13 @@
 
 # Mi Mod — Dungeon Creator
 
+## Versión 0.8.15 — alineación exacta de cuadrículas impares
+
+- Las bases de ancho o largo impar se alinean a límites de bloque enteros; se elimina el desplazamiento de medio bloque entre la cuadrícula visible y las coordenadas de colocación.
+- El suelo, la colisión, los límites de construcción y la malla de cuadrícula comparten el mismo origen calculado.
+- La colocación normal, la simetría y la colocación masiva conservan posiciones de celda coherentes en bases pares e impares.
+- Se añaden pruebas automáticas para bases de 5 × 7 bloques y selección de celdas.
+
 ## Versión 0.7.0 — Android y página de proyectos
 
 - Nueva pantalla principal con tarjetas para abrir Dungeon Creator y acceder al repositorio de Mi Mod.
