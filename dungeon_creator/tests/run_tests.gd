@@ -737,6 +737,7 @@ func _run_tests() -> void:
 	placed = editor.get("placed_blocks")
 	if not _check(placed.has(half_center_source) and placed.has(half_center_reflection) and not placed.has(guard_left) and not placed.has(guard_right), "Colocar en un espejo centrado en 0.5 no debe salir de la pareja simétrica inmediata."):
 		return
+	var half_center_baseline_count := placed.size()
 	editor.call("_place_block", guard_left, "minecraft:granite", {})
 	editor.call("_place_block", guard_right, "minecraft:granite", {})
 	editor.call("_reset_mirror_stroke_cells")
@@ -746,7 +747,7 @@ func _run_tests() -> void:
 	if not bool(editor.call("_mirror_stroke_cell_processed", half_center_reflection)):
 		editor.call("_place_block_with_mirror", half_center_reflection, false)
 	placed = editor.get("placed_blocks")
-	if not _check(placed.size() == 4, "Al recorrer ambos lados de la pareja, la colocación no debe procesar bloques adicionales."):
+	if not _check(placed.size() == half_center_baseline_count + 4, "Al recorrer ambos lados de la pareja, la colocación no debe procesar bloques adicionales."):
 		return
 	var half_center_removed: int = editor.call("_remove_block_with_mirror", half_center_source)
 	placed = editor.get("placed_blocks")
