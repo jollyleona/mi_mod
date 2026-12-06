@@ -217,13 +217,14 @@ func _run_tests() -> void:
 		return
 	editor.call("_on_mirror_mode_changed", 1)
 	editor.call("_select_mirror_coordinate_axis", "X")
-	var sample_template := {"size":[4,2,3], "blocks":[{"pos":[0,0,1],"id":"minecraft:stone","properties":{},"layer":"Suelo"}]}
+	editor.set("mirror_center", Vector2(2.0, 8.0))
+	var sample_template := {"size":[4,2,3], "origin":[0,0,0], "blocks":[{"pos":[0,0,1],"id":"minecraft:stone","properties":{},"layer":"Suelo"}]}
 	var mirrored_template: Dictionary = editor.call("_mirror_template_data", sample_template)
 	var mirrored_positions: Dictionary = {}
 	for mirrored_record in mirrored_template.get("blocks", []):
 		var mirrored_pos: Array = mirrored_record.get("pos", [])
 		mirrored_positions[int(mirrored_pos[0])] = true
-	if not _check(mirrored_positions.has(0) and mirrored_positions.has(3) and mirrored_template.get("blocks", []).size() == 2, "El espejo X no conserva la plantilla original y su copia reflejada al aplicarla."):
+	if not _check(mirrored_positions.has(0) and mirrored_positions.has(4) and mirrored_template.get("blocks", []).size() == 2, "El espejo X no utiliza la coordenada X configurada al aplicar la plantilla."):
 		return
 	editor.call("_on_mirror_mode_changed", 0)
 	var old_x := float(Vector2(editor.get("mirror_center")).x)
