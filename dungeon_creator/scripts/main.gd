@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.14"
+const APP_VERSION := "0.8.15"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -908,7 +908,9 @@ func _create_floor_and_grid() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(base_width, base_length)
 	floor_mesh_instance.mesh = plane
-	floor_mesh_instance.position = Vector3(BASE_CENTER.x, -0.07, BASE_CENTER.y)
+	var initial_min_x := floorf(BASE_CENTER.x - base_width * 0.5)
+	var initial_min_z := floorf(BASE_CENTER.y - base_length * 0.5)
+	floor_mesh_instance.position = Vector3(initial_min_x + base_width * 0.5, -0.07, initial_min_z + base_length * 0.5)
 	var floor_material := StandardMaterial3D.new()
 	floor_material.albedo_color = Color("#8b929b")
 	floor_material.roughness = 1.0
@@ -916,7 +918,7 @@ func _create_floor_and_grid() -> void:
 	world_root.add_child(floor_mesh_instance)
 	floor_body = StaticBody3D.new()
 	floor_body.name = "BuildFloor"
-	floor_body.position = Vector3(BASE_CENTER.x, -0.1, BASE_CENTER.y)
+	floor_body.position = Vector3(initial_min_x + base_width * 0.5, -0.1, initial_min_z + base_length * 0.5)
 	floor_shape = CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
 	box_shape.size = Vector3(base_width, 0.2, base_length)
@@ -941,6 +943,13 @@ func _on_base_length_changed(value: float) -> void:
 	_update_base_geometry()
 
 func _update_base_geometry() -> void:
+	var min_x := floorf(BASE_CENTER.x - base_width * 0.5)
+	var min_z := floorf(BASE_CENTER.y - base_length * 0.5)
+	var aligned_center := Vector3(min_x + base_width * 0.5, 0.0, min_z + base_length * 0.5)
+	if floor_mesh_instance != null:
+		floor_mesh_instance.position = Vector3(aligned_center.x, -0.07, aligned_center.z)
+	if floor_body != null:
+		floor_body.position = Vector3(aligned_center.x, -0.1, aligned_center.z)
 	if base_width_spin != null and not is_equal_approx(base_width_spin.value, base_width):
 		base_width_spin.set_value_no_signal(base_width)
 	if base_length_spin != null and not is_equal_approx(base_length_spin.value, base_length):
@@ -964,10 +973,10 @@ func _rebuild_grid_mesh() -> void:
 	grid_material.albedo_color = Color(0.18, 0.21, 0.25, 0.72)
 	grid_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	grid_mesh.surface_begin(Mesh.PRIMITIVE_LINES, grid_material)
-	var min_x := BASE_CENTER.x - base_width * 0.5
-	var max_x := BASE_CENTER.x + base_width * 0.5
-	var min_z := BASE_CENTER.y - base_length * 0.5
-	var max_z := BASE_CENTER.y + base_length * 0.5
+	var min_x := floorf(BASE_CENTER.x - base_width * 0.5)
+	var max_x := min_x + base_width
+	var min_z := floorf(BASE_CENTER.y - base_length * 0.5)
+	var max_z := min_z + base_length
 	var steps_x := ceili(base_width / grid_spacing)
 	var steps_z := ceili(base_length / grid_spacing)
 	for i in range(steps_x + 1):
