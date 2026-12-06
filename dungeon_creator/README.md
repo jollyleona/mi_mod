@@ -1,3 +1,8 @@
+## Versión 0.8.18 — cierre de la ventana de plantillas
+
+- Se conecta la señal `close_requested` de la ventana «Plantillas de habitaciones» para que el botón X cierre la ventana correctamente.
+- Se añade una prueba automática que abre el gestor, simula la pulsación de la X y comprueba que la ventana se libera.
+
 ## Versión 0.8.17 — borrado con simetría
 
 - La herramienta Borrar elimina el bloque señalado y todas sus copias calculadas por los ejes de espejo activos.
