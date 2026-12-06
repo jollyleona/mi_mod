@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.7"
+const APP_VERSION := "0.8.8"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -64,8 +64,6 @@ var texture_status_label: Label
 var status_label: Label
 var toolbar_buttons: Dictionary = {}
 var toolbar_drag_suppress_click := false
-var mirror_coordinate_buttons: Dictionary = {}
-var mirror_coordinate_adjusters: Dictionary = {}
 var brush_results_scroll: ScrollContainer
 var brush_add_found_button: Button
 var mirror_mode_value := 0
@@ -73,8 +71,8 @@ var mirror_axis_value := 0
 var base_linked := true
 var stair_facing_value := "north"
 var stair_half_value := "bottom"
-var mirror_mode_group: ButtonGroup
 var mirror_axis_group: ButtonGroup
+var mirror_axis_buttons: Dictionary = {}
 var slab_half_group: ButtonGroup
 var stair_facing_group: ButtonGroup
 var stair_half_group: ButtonGroup
@@ -99,7 +97,6 @@ var orbiting := false
 var panning := false
 var mirror_center := Vector2(8.0, 8.0)
 var mirror_center_y := 0.0
-var mirror_adjustments: HBoxContainer
 var mirror_center_y_spin: SpinBox
 var mirror_plane_node: MeshInstance3D
 var selection_rect: Panel
@@ -141,7 +138,6 @@ var brush_name_field: LineEdit
 var brush_material_search: LineEdit
 var brush_material_results: ItemList
 var brush_search_timer: Timer
-var mirror_center_label: Label
 var gizmo_preview_added: Dictionary = {}
 var brush_presets: Dictionary = {}
 var active_brush: Array[Dictionary] = []
@@ -449,44 +445,12 @@ func _build_interface() -> void:
 	options.add_theme_constant_override("separation", 7)
 	options_scroll.add_child(options)
 	_add_small_label(options, "Espejo")
-	mirror_mode_group = ButtonGroup.new()
-	mirror_axis_group = ButtonGroup.new() # retained for compatibility with the editor test harness
-	mirror_adjustments = HBoxContainer.new()
-	mirror_adjustments.add_theme_constant_override("separation", 8)
-	mirror_adjustments.visible = false
-	options.add_child(mirror_adjustments)
-	_add_small_label(options, "Modo:")
-	var mirror_mode_buttons := HBoxContainer.new()
-	mirror_mode_buttons.add_theme_constant_override("separation", 3)
-	options.add_child(mirror_mode_buttons)
-	for mode_option in [{"label":"No","value":0},{"label":"Eje","value":1},{"label":"X/Z","value":2},{"label":"Radial","value":3}]:
-		var mode_button := _add_choice_button(mirror_mode_buttons, str(mode_option.label), mirror_mode_group, _on_mirror_mode_changed, int(mode_option.value))
-		mode_button.button_pressed = int(mode_option.value) == mirror_mode_value
-	for coordinate in ["X", "Y", "Z"]:
-		var coordinate_group := HBoxContainer.new()
-		coordinate_group.add_theme_constant_override("separation", 3)
-		var coordinate_button := Button.new()
-		coordinate_button.text = coordinate + ": " + str(_get_mirror_coordinate(coordinate))
-		coordinate_button.custom_minimum_size = Vector2(76, 34)
-		coordinate_button.pressed.connect(_select_mirror_coordinate_axis.bind(coordinate))
-		coordinate_group.add_child(coordinate_button)
-		mirror_coordinate_buttons[coordinate] = coordinate_button
-		var adjuster_column := VBoxContainer.new()
-		adjuster_column.add_theme_constant_override("separation", 1)
-		var plus_button := Button.new()
-		plus_button.text = "+"
-		plus_button.custom_minimum_size = Vector2(34, 17)
-		plus_button.pressed.connect(_adjust_mirror_coordinate.bind(coordinate, 1.0))
-		adjuster_column.add_child(plus_button)
-		var minus_button := Button.new()
-		minus_button.text = "−"
-		minus_button.custom_minimum_size = Vector2(34, 17)
-		minus_button.pressed.connect(_adjust_mirror_coordinate.bind(coordinate, -1.0))
-		adjuster_column.add_child(minus_button)
-		coordinate_group.add_child(adjuster_column)
-		mirror_adjustments.add_child(coordinate_group)
-		mirror_coordinate_adjusters[coordinate] = adjuster_column
-		adjuster_column.visible = false
+	mirror_axis_group = ButtonGroup.new()
+	for axis in ["X", "Y", "Z"]:
+		var axis_button := _add_choice_button(options, axis, mirror_axis_group, _select_mirror_axis, axis)
+		axis_button.custom_minimum_size = Vector2(48, 34)
+		axis_button.button_pressed = mirror_mode_value == 1 and mirror_axis_value == ["X", "Y", "Z"].find(axis)
+		mirror_axis_buttons[axis] = axis_button
 	_add_small_label(options, "Base")
 	base_width_spin = _make_spinbox(4, 256, 48, 1)
 	base_width_spin.prefix = "X "
@@ -1568,63 +1532,18 @@ func _update_mirror_plane() -> void:
 	elif axis == 2:
 		mirror_plane_node.rotation.x = PI * 0.5
 
-func _get_mirror_coordinate(axis: String) -> int:
-	match axis:
-		"X": return roundi(mirror_center.x)
-		"Y": return roundi(mirror_center_y)
-		"Z": return roundi(mirror_center.y)
-	return 0
-
-func _refresh_mirror_coordinate_buttons() -> void:
-	for axis in ["X", "Y", "Z"]:
-		var coordinate_button := mirror_coordinate_buttons.get(axis) as Button
-		if coordinate_button != null:
-			coordinate_button.text = axis + ": " + str(_get_mirror_coordinate(axis))
-
-func _select_mirror_coordinate_axis(axis: String) -> void:
+func _select_mirror_axis(axis: String) -> void:
+	mirror_mode_value = 1
 	match axis:
 		"X": mirror_axis_value = 0
 		"Y": mirror_axis_value = 1
 		"Z": mirror_axis_value = 2
-	for coordinate in ["X", "Y", "Z"]:
-		var adjuster := mirror_coordinate_adjusters.get(coordinate) as Control
-		if adjuster != null:
-			adjuster.visible = coordinate == axis
+	for selected_axis in mirror_axis_buttons.keys():
+		var axis_button := mirror_axis_buttons[selected_axis] as Button
+		if axis_button != null:
+			axis_button.button_pressed = selected_axis == axis
 	_update_mirror_plane()
-
-func _adjust_mirror_coordinate(axis: String, amount: float) -> void:
-	match axis:
-		"X": mirror_center.x = clampf(mirror_center.x + amount, -256.0, 256.0)
-		"Y": mirror_center_y = clampf(mirror_center_y + amount, -128.0, 128.0)
-		"Z": mirror_center.y = clampf(mirror_center.y + amount, -256.0, 256.0)
-	_refresh_mirror_coordinate_buttons()
-	_update_mirror_plane()
-
-func _on_mirror_mode_changed(index: int) -> void:
-	mirror_mode_value = index
-	if mirror_adjustments != null:
-		mirror_adjustments.visible = mirror_mode_value != 0
-	_update_mirror_plane()
-	_set_status("Modo espejo actualizado.")
-
-func _on_mirror_axis_changed(index: int) -> void:
-	mirror_axis_value = index
-	_update_mirror_plane()
-
-func _on_mirror_center_y_changed(value: float) -> void:
-	mirror_center_y = value
-	_refresh_mirror_coordinate_buttons()
-	_update_mirror_plane()
-
-func _on_mirror_center_x_changed(value: float) -> void:
-	mirror_center.x = value
-	_refresh_mirror_coordinate_buttons()
-	_update_mirror_plane()
-
-func _on_mirror_center_z_changed(value: float) -> void:
-	mirror_center.y = value
-	_refresh_mirror_coordinate_buttons()
-	_update_mirror_plane()
+	_set_status("Espejo activo en el eje %s." % axis)
 
 func _on_slab_half_changed(index: int) -> void:
 	selected_slab_half = "bottom" if index == 0 else "top"
