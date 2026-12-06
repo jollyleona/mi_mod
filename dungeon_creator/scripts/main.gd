@@ -151,6 +151,19 @@ var gizmo_preview_added: Dictionary = {}
 var brush_presets: Dictionary = {}
 var active_brush: Array[Dictionary] = []
 var brush_random := false
+var interface_resize_enabled := true
+var window_move_enabled := false
+var catalog_is_floating := false
+var catalog_drag_active := false
+var catalog_drag_offset := Vector2.ZERO
+var catalog_resize_active := false
+var tool_resize_active := false
+var catalog_resize_grip: Button
+var tool_resize_grip: Button
+var interface_resize_button: Button
+var interface_move_button: Button
+var catalog_anchor_button: Button
+var selection_outline_instance: MeshInstance3D
 
 func _ready() -> void:
 	if OS.get_name() == "Windows":
@@ -361,6 +374,25 @@ func _build_interface() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
+	_add_header_button(header, "Deshacer", _undo)
+	_add_header_button(header, "Rehacer", _redo)
+	interface_resize_button = Button.new()
+	interface_resize_button.text = "Editar interfaces: ON"
+	interface_resize_button.tooltip_text = "Activa o desactiva los controles para estirar o encoger los paneles"
+	interface_resize_button.pressed.connect(_toggle_interface_resize)
+	header.add_child(interface_resize_button)
+	interface_move_button = Button.new()
+	interface_move_button.text = "Desanclar ventanas"
+	interface_move_button.tooltip_text = "Permite mover ventanas arrastrando sus controles"
+	interface_move_button.toggle_mode = true
+	interface_move_button.pressed.connect(_toggle_window_movement)
+	header.add_child(interface_move_button)
+	catalog_anchor_button = Button.new()
+	catalog_anchor_button.text = "Desanclar bloques"
+	catalog_anchor_button.tooltip_text = "Suelta la biblioteca de bloques para moverla libremente"
+	catalog_anchor_button.pressed.connect(_toggle_catalog_anchor)
+	header.add_child(catalog_anchor_button)
+	_add_header_button(header, "Bloques", _toggle_catalog_visibility)
 	_add_header_button(header, "Inicio", _go_home)
 	var file_menu_button := MenuButton.new()
 	file_menu_button.text = "Archivo"
@@ -580,6 +612,9 @@ func _build_interface() -> void:
 	catalog_column.add_theme_constant_override("separation", 5)
 	catalog_panel.add_child(catalog_column)
 	var catalog_title := Label.new()
+	catalog_title.name = "CatalogDragHandle"
+	catalog_title.mouse_filter = Control.MOUSE_FILTER_STOP
+	catalog_title.gui_input.connect(_on_catalog_title_input)
 	catalog_title.text = "BIBLIOTECA DE BLOQUES"
 	catalog_title.add_theme_font_size_override("font_size", 15)
 	catalog_title.add_theme_color_override("font_color", Color("#f1f3f5"))
@@ -637,6 +672,28 @@ func _build_interface() -> void:
 	catalog_hint.add_theme_font_size_override("font_size", 10)
 	catalog_hint.add_theme_color_override("font_color", Color("#8793a2"))
 	catalog_column.add_child(catalog_hint)
+	var catalog_resize_row := HBoxContainer.new()
+	var catalog_resize_spacer := Control.new()
+	catalog_resize_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	catalog_resize_row.add_child(catalog_resize_spacer)
+	catalog_resize_grip = Button.new()
+	catalog_resize_grip.name = "CatalogResizeGrip"
+	catalog_resize_grip.text = "↔"
+	catalog_resize_grip.tooltip_text = "Arrastra horizontalmente para cambiar el ancho de la biblioteca"
+	catalog_resize_grip.custom_minimum_size = Vector2(42, 28)
+	catalog_resize_grip.visible = interface_resize_enabled
+	catalog_resize_grip.gui_input.connect(_on_catalog_resize_input)
+	catalog_resize_row.add_child(catalog_resize_grip)
+	catalog_column.add_child(catalog_resize_row)
+	var footer_resize_grip := Button.new()
+	footer_resize_grip.name = "ToolResizeGrip"
+	footer_resize_grip.text = "↕"
+	footer_resize_grip.tooltip_text = "Arrastra verticalmente para cambiar la altura de la barra de herramientas"
+	footer_resize_grip.custom_minimum_size = Vector2(36, 24)
+	footer_resize_grip.visible = interface_resize_enabled
+	footer_resize_grip.gui_input.connect(_on_tool_resize_input)
+	footer.add_child(footer_resize_grip)
+	tool_resize_grip = footer_resize_grip
 	call_deferred("_on_editor_resized")
 
 func _on_editor_resized() -> void:
@@ -1756,7 +1813,7 @@ func _create_mirror_plane() -> void:
 		var plane_material := StandardMaterial3D.new()
 		plane_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		plane_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		plane_material.albedo_color = Color(0.22, 0.72, 1.0, 0.12)
+		plane_material.albedo_color = Color(0.22, 0.72, 1.0, 0.075)
 		plane_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		plane_material.no_depth_test = true
 		plane_node.material_override = plane_material
@@ -2121,39 +2178,51 @@ func _material_for_block(block_id: String, is_selected: bool) -> StandardMateria
 	return material
 
 func _refresh_selection_visuals() -> void:
-	for key in block_nodes.keys():
-		var body: StaticBody3D = block_nodes[key]
-		var mesh_node := body.get_node_or_null("MeshInstance3D") as MeshInstance3D
-		if mesh_node == null:
-			continue
-		var record: Dictionary = placed_blocks.get(key, {})
-		mesh_node.material_override = _material_for_block(str(record.get("id", "minecraft:stone")), false)
-		var outline := body.get_node_or_null("SelectionOutline") as Node3D
-		if selected_blocks.has(key):
-			if outline == null:
-				outline = Node3D.new()
-				outline.name = "SelectionOutline"
-				var slab_height := (mesh_node.mesh as BoxMesh).size.y
-				var half_y := slab_height * 0.5 + 0.012
-				var edge_material := StandardMaterial3D.new()
-				edge_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				edge_material.albedo_color = Color("#ffe45c")
-				edge_material.emission_enabled = true
-				edge_material.emission = Color("#ffb000")
-				edge_material.emission_energy_multiplier = 2.2
-				edge_material.render_priority = 3
-				for y_sign in [-1.0, 1.0]:
-					for z_sign in [-1.0, 1.0]:
-						_add_selection_edge(outline, Vector3(1.045, 0.035, 0.035), Vector3(0, y_sign * half_y, z_sign * 0.507), edge_material)
-					for x_sign in [-1.0, 1.0]:
-						_add_selection_edge(outline, Vector3(0.035, 0.035, 1.045), Vector3(x_sign * 0.507, y_sign * half_y, 0), edge_material)
-				for x_sign in [-1.0, 1.0]:
-					for z_sign in [-1.0, 1.0]:
-						_add_selection_edge(outline, Vector3(0.035, slab_height + 0.035, 0.035), Vector3(x_sign * 0.507, 0, z_sign * 0.507), edge_material)
-				body.add_child(outline)
-		else:
-			if outline != null:
-				outline.queue_free()
+	# Build all selected outlines into one ImmediateMesh. This avoids walking
+	# every placed block and allocating twelve scene nodes per selected block.
+	if world_root != null:
+		if selection_outline_instance == null or not is_instance_valid(selection_outline_instance):
+			selection_outline_instance = MeshInstance3D.new()
+			selection_outline_instance.name = "SelectionOutlines"
+			selection_outline_instance.top_level = true
+			world_root.add_child(selection_outline_instance)
+		var outline_mesh := ImmediateMesh.new()
+		var edge_material := StandardMaterial3D.new()
+		edge_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		edge_material.no_depth_test = true
+		edge_material.albedo_color = Color("#ffe45c")
+		edge_material.emission_enabled = true
+		edge_material.emission = Color("#ffb000")
+		edge_material.emission_energy_multiplier = 2.2
+		edge_material.render_priority = 3
+		outline_mesh.surface_begin(Mesh.PRIMITIVE_LINES, edge_material)
+		var edges := [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]
+		var has_edges := false
+		for key in selected_blocks.keys():
+			if not block_nodes.has(key):
+				continue
+			var body := block_nodes[key] as StaticBody3D
+			var mesh_node := body.get_node_or_null("MeshInstance3D") as MeshInstance3D
+			if mesh_node == null or not (mesh_node.mesh is BoxMesh):
+				continue
+			var box := mesh_node.mesh as BoxMesh
+			var center := body.global_position
+			var hx := box.size.x * 0.5 + 0.012
+			var hy := box.size.y * 0.5 + 0.012
+			var hz := box.size.z * 0.5 + 0.012
+			var corners := [
+				center + Vector3(-hx,-hy,-hz), center + Vector3(hx,-hy,-hz),
+				center + Vector3(hx,-hy,hz), center + Vector3(-hx,-hy,hz),
+				center + Vector3(-hx,hy,-hz), center + Vector3(hx,hy,-hz),
+				center + Vector3(hx,hy,hz), center + Vector3(-hx,hy,hz)
+			]
+			for edge in edges:
+				outline_mesh.surface_add_vertex(corners[edge[0]])
+				outline_mesh.surface_add_vertex(corners[edge[1]])
+			has_edges = true
+		outline_mesh.surface_end()
+		selection_outline_instance.mesh = outline_mesh if has_edges else null
+		selection_outline_instance.visible = has_edges
 	if selection_actions_container != null:
 		selection_actions_container.visible = not selected_blocks.is_empty()
 	_update_selection_gizmo()
@@ -2585,6 +2654,7 @@ func _build_brush_editor() -> void:
 	brush_window.min_size = Vector2i(300, 300) if mobile_brush else Vector2i(420, 360)
 	brush_window.transient = true
 	brush_window.exclusive = true
+	brush_window.unresizable = not interface_resize_enabled
 	add_child(brush_window)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -2735,6 +2805,8 @@ func _attach_toolbar_drag_handle(control: Control, target_scroll: ScrollContaine
 func _attach_window_drag_handle(control: Control, target_window: Window) -> void:
 	var drag_state := {"active": false, "moved": false}
 	control.gui_input.connect(func(event: InputEvent) -> void:
+		if not window_move_enabled:
+			return
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				drag_state.active = true
@@ -2750,6 +2822,7 @@ func _attach_window_drag_handle(control: Control, target_window: Window) -> void
 	)
 
 func _attach_window_resize_grip(grip: Button, target_window: Window) -> void:
+	grip.visible = interface_resize_enabled
 	var resize_state := {"active": false}
 	grip.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -2985,6 +3058,109 @@ func _set_tool(name: String) -> void:
 	for key in toolbar_buttons:
 		(toolbar_buttons[key] as Button).button_pressed = str(key) == name
 	_set_status("Herramienta activa: " + name)
+
+func _toggle_interface_resize() -> void:
+	interface_resize_enabled = not interface_resize_enabled
+	if interface_resize_button != null:
+		interface_resize_button.text = "Editar interfaces: ON" if interface_resize_enabled else "Editar interfaces: OFF"
+	if catalog_resize_grip != null:
+		catalog_resize_grip.visible = interface_resize_enabled
+	if tool_resize_grip != null:
+		tool_resize_grip.visible = interface_resize_enabled
+	_set_window_resize_state(self, interface_resize_enabled)
+	_set_status("Redimensionado de interfaces " + ("activado." if interface_resize_enabled else "desactivado."))
+
+func _set_window_resize_state(node: Node, enabled: bool) -> void:
+	for child in node.get_children():
+		if child is Window:
+			(child as Window).unresizable = not enabled
+		_set_window_resize_state(child, enabled)
+
+func _toggle_window_movement() -> void:
+	window_move_enabled = not window_move_enabled
+	if interface_move_button != null:
+		interface_move_button.text = "Volver a anclar ventanas" if window_move_enabled else "Desanclar ventanas"
+	_set_status("Movimiento libre de ventanas " + ("activado: arrastra sus controles." if window_move_enabled else "desactivado."))
+
+func _toggle_catalog_visibility() -> void:
+	if catalog_panel == null:
+		return
+	catalog_panel.visible = not catalog_panel.visible
+	_set_status("Biblioteca de bloques " + ("visible a la derecha." if catalog_panel.visible else "oculta."))
+
+func _toggle_catalog_anchor() -> void:
+	if catalog_panel == null or root_layout == null:
+		return
+	catalog_is_floating = not catalog_is_floating
+	if catalog_is_floating:
+		if catalog_panel.get_parent() != null:
+			catalog_panel.get_parent().remove_child(catalog_panel)
+		add_child(catalog_panel)
+		catalog_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		catalog_panel.position = Vector2(maxf(12.0, size.x - 330.0), 62.0)
+		catalog_panel.size = Vector2(320.0, maxf(260.0, size.y - 90.0))
+		catalog_panel.custom_minimum_size = Vector2(280.0, 260.0)
+		catalog_panel.z_index = 80
+		catalog_panel.visible = true
+		if catalog_anchor_button != null:
+			catalog_anchor_button.text = "Anclar bloques"
+	else:
+		if catalog_panel.get_parent() != null:
+			catalog_panel.get_parent().remove_child(catalog_panel)
+		root_layout.add_child(catalog_panel)
+		catalog_panel.z_index = 0
+		catalog_panel.custom_minimum_size = Vector2(300, 0) if not OS.has_feature("mobile") else Vector2(0, 240)
+		if catalog_anchor_button != null:
+			catalog_anchor_button.text = "Desanclar bloques"
+	_set_status("Biblioteca " + ("desanclada: arrastra su título para moverla." if catalog_is_floating else "anclada a la derecha."))
+
+func _on_catalog_title_input(event: InputEvent) -> void:
+	if not catalog_is_floating:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		catalog_drag_active = event.pressed
+		if event.pressed:
+			catalog_drag_offset = get_global_mouse_position() - catalog_panel.global_position
+		catalog_panel.accept_event()
+	elif event is InputEventMouseMotion and catalog_drag_active:
+		catalog_panel.global_position = get_global_mouse_position() - catalog_drag_offset
+		catalog_panel.accept_event()
+
+func _on_catalog_resize_input(event: InputEvent) -> void:
+	if not interface_resize_enabled:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		catalog_resize_active = event.pressed
+	elif event is InputEventMouseMotion and catalog_resize_active:
+		var motion := event as InputEventMouseMotion
+		var new_width := clampf(catalog_panel.size.x + motion.relative.x, 220.0, maxf(240.0, size.x * 0.65))
+		catalog_panel.custom_minimum_size.x = new_width
+		if catalog_is_floating:
+			catalog_panel.size.x = new_width
+		catalog_resize_grip.accept_event()
+
+func _on_tool_resize_input(event: InputEvent) -> void:
+	if not interface_resize_enabled:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		tool_resize_active = event.pressed
+	elif event is InputEventMouseMotion and tool_resize_active:
+		var motion := event as InputEventMouseMotion
+		tool_panel_container.custom_minimum_size.y = clampf(tool_panel_container.custom_minimum_size.y + motion.relative.y, 72.0, 280.0)
+		tool_resize_grip.accept_event()
+
+func _cycle_catalog_block(direction: int) -> void:
+	if visible_catalog.is_empty():
+		return
+	var current_index := -1
+	for index in range(visible_catalog.size()):
+		if str(visible_catalog[index].get("id", "")) == selected_block_id:
+			current_index = index
+			break
+	var next_index := posmod(current_index + direction, visible_catalog.size())
+	block_list.select(next_index)
+	block_list.ensure_current_is_visible()
+	_on_catalog_item_selected(next_index)
 
 func _set_status(message: String) -> void:
 	if status_label != null:
@@ -3395,6 +3571,7 @@ func _open_template_manager() -> void:
 	window.min_size = Vector2i(380, 360) if not OS.has_feature("mobile") else Vector2i(300, 320)
 	add_child(window)
 	window.close_requested.connect(func() -> void: window.queue_free())
+	window.unresizable = not interface_resize_enabled
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 12)
@@ -3460,6 +3637,7 @@ func _open_template_preview(template_name: String, data: Dictionary) -> void:
 	preview_window.size = Vector2i(420, 460) if OS.has_feature("mobile") else Vector2i(760, 580)
 	preview_window.min_size = Vector2i(340, 380)
 	preview_window.transient = true
+	preview_window.unresizable = not interface_resize_enabled
 	add_child(preview_window)
 
 	var margin := MarginContainer.new()
@@ -3741,6 +3919,7 @@ func _open_layer_manager() -> void:
 	layer_window.size = Vector2i(340, 470) if OS.has_feature("mobile") else Vector2i(420, 470)
 	layer_window.min_size = Vector2i(300, 300)
 	add_child(layer_window)
+	layer_window.unresizable = not interface_resize_enabled
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 12)
@@ -3751,10 +3930,6 @@ func _open_layer_manager() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	margin.add_child(column)
-	var note := Label.new()
-	note.text = "Activa una capa para construir en ella. Oculta capas para aislar partes de la habitación."
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(note)
 	var active_row := HBoxContainer.new()
 	column.add_child(active_row)
 	active_row.add_child(_make_layer_label("Capa activa"))
@@ -3946,7 +4121,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey): return
 	var key := event as InputEventKey
 	if not key.pressed or key.echo: return
-	if get_viewport().gui_get_focus_owner() is LineEdit: return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit or focus is SpinBox: return
+	if key.keycode == KEY_UP:
+		_cycle_catalog_block(-1)
+		return
+	if key.keycode == KEY_DOWN:
+		_cycle_catalog_block(1)
+		return
 	if key.keycode == KEY_DELETE or key.keycode == KEY_BACKSPACE:
 		_delete_block_under_mouse()
 		return

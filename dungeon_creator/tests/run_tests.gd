@@ -88,7 +88,7 @@ func _run_tests() -> void:
 	var y_plane_before_x := y_plane.position
 	var z_plane_before_x := z_plane.position
 	var mirror_material := x_plane.material_override as StandardMaterial3D
-	if not _check(mirror_material != null and is_equal_approx(mirror_material.albedo_color.a, 0.12), "Los planos de espejo deben usar la nueva opacidad más baja."):
+	if not _check(mirror_material != null and is_equal_approx(mirror_material.albedo_color.a, 0.075), "Los planos de espejo deben usar la nueva opacidad más baja."):
 		return
 	editor.call("_adjust_mirror_axis", "X", 1.0)
 	var mirror_center_after_x: Vector2 = editor.get("mirror_center")
@@ -272,6 +272,35 @@ func _run_tests() -> void:
 	editor.call("_remove_block", Vector3i(23,0,23))
 	editor.call("_on_base_width_changed", 48)
 	editor.call("_on_base_length_changed", 48)
+
+
+	print("TEST: interface editing controls and keyboard block cycling")
+	var resize_button := editor.get("interface_resize_button") as Button
+	var move_button := editor.get("interface_move_button") as Button
+	var anchor_button := editor.get("catalog_anchor_button") as Button
+	var catalog_grip := editor.get("catalog_resize_grip") as Button
+	if not _check(resize_button != null and move_button != null and anchor_button != null and catalog_grip != null, "Faltan controles superiores para redimensionar y desanclar interfaces."):
+		return
+	editor.call("_toggle_interface_resize")
+	if not _check(not bool(editor.get("interface_resize_enabled")) and not catalog_grip.visible, "El botón superior no desactiva el redimensionado de paneles."):
+		return
+	editor.call("_toggle_interface_resize")
+	if not _check(bool(editor.get("interface_resize_enabled")) and catalog_grip.visible, "El botón superior no vuelve a activar el redimensionado de paneles."):
+		return
+	var original_catalog_parent := (editor.get("catalog_panel") as Control).get_parent()
+	editor.call("_toggle_catalog_anchor")
+	if not _check(bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == editor, "La biblioteca no se puede desanclar como panel flotante."):
+		return
+	editor.call("_toggle_catalog_anchor")
+	if not _check(not bool(editor.get("catalog_is_floating")) and (editor.get("catalog_panel") as Control).get_parent() == original_catalog_parent, "La biblioteca no vuelve a anclarse a la derecha."):
+		return
+	var before_cycle_id := str(editor.get("selected_block_id"))
+	editor.call("_cycle_catalog_block", 1)
+	if not _check(str(editor.get("selected_block_id")) != before_cycle_id, "La flecha abajo no cambia el bloque activo del catálogo."):
+		return
+	editor.call("_cycle_catalog_block", -1)
+	if not _check(str(editor.get("selected_block_id")) == before_cycle_id, "La flecha arriba no vuelve al bloque anterior del catálogo."):
+		return
 
 	print("TEST: rectangle selection and three-axis gizmo")
 	var selection_probe: Dictionary = {Vector3i(1,0,2): true, Vector3i(2,0,2): true}
@@ -497,7 +526,10 @@ func _run_tests() -> void:
 	var block_nodes: Dictionary = editor.get("block_nodes")
 	var first_selected: StaticBody3D = block_nodes[Vector3i(1,0,2)]
 	editor.call("_refresh_selection_visuals")
-	if not _check(first_selected.get_node_or_null("SelectionOutline") != null, "Los bloques seleccionados no muestran un reborde visible."):
+	var aggregate_outline := editor.get("selection_outline_instance") as MeshInstance3D
+	if not _check(aggregate_outline != null and aggregate_outline.mesh is ImmediateMesh and aggregate_outline.visible, "La selección múltiple no genera el contorno agregado de bajo coste."):
+		return
+	if not _check(first_selected.get_node_or_null("SelectionOutline") == null, "La selección sigue creando nodos de contorno individuales por bloque."):
 		return
 	var catalog_list: ItemList = editor.get("block_list")
 	var preview: TextureRect = editor.get("selected_block_preview")

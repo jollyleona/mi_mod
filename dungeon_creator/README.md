@@ -1,3 +1,13 @@
+## Versión 0.8.21 — interfaces ajustables y selección optimizada
+
+- Se recuperan los botones Deshacer y Rehacer en la barra superior.
+- Se añade un control superior para activar o desactivar el redimensionado de interfaces; los paneles principales se pueden estirar o encoger con sus tiradores.
+- La biblioteca de bloques puede desanclarse, moverse arrastrando su título y volver a anclarse a la derecha.
+- El catálogo permanece accesible desde la parte superior y las flechas arriba/abajo recorren los bloques visibles y cambian el bloque activo.
+- Se elimina el texto introductorio «Activa una capa...» de la ventana de capas.
+- La selección múltiple deja de recorrer todos los bloques y crear doce nodos por bloque seleccionado en cada actualización: ahora dibuja los contornos en una única malla dinámica.
+- Los planos de espejo se hacen algo más transparentes y los desplazamientos X/Y/Z siguen siendo independientes.
+
 ## Versión 0.8.20 — espejos independientes y mayor transparencia
 
 - Cada plano de espejo se mueve únicamente a lo largo de su propio eje; ajustar X no desplaza los planos Y/Z, y viceversa.
