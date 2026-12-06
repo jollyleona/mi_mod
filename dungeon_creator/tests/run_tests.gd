@@ -591,6 +591,7 @@ func _run_tests() -> void:
 	editor.call("_begin_history_action")
 	editor.call("_apply_mass_placement", Vector3i(18, 0, 18), Vector3i(20, 0, 19))
 	placed = editor.get("placed_blocks")
+	print("MASS PLACE DEBUG: base=%s/%s active=%s random=%s inside=%s blocks=%s" % [str(editor.get("base_width")), str(editor.get("base_length")), str(editor.get("active_brush")), str(editor.get("brush_random")), str(editor.call("_is_inside_build_base", Vector3i(18,0,18))), str(mass_probe_positions.map(func(p): return str(placed.get(p, {}))))])
 	for mass_probe in mass_probe_positions:
 		if not _check(placed.has(mass_probe) and str(placed[mass_probe].get("id", "")) == "minecraft:granite", "La colocación masiva no ha aplicado el material activo del pincel en todas las celdas."):
 			return
