@@ -180,7 +180,11 @@ func _run_tests() -> void:
 		return
 	var coordinate_buttons: Dictionary = editor.get("mirror_coordinate_buttons")
 	var coordinate_adjusters: Dictionary = editor.get("mirror_coordinate_adjusters")
-	if not _check(editor.get("mirror_pick_button") == null and mirror_adjustments.get_child_count() == 3, "El selector Cambiar coordenadas sigue presente o no quedan únicamente los tres controles X/Y/Z."):
+	var coordinate_picker_found := false
+	for control in editor.find_children("*", "Button", true, false):
+		if (control as Button).text.contains("Cambiar coordenada"):
+			coordinate_picker_found = true
+	if not _check(not coordinate_picker_found and mirror_adjustments.get_child_count() == 3, "El selector Cambiar coordenadas sigue presente o no quedan únicamente los tres controles X/Y/Z."):
 		return
 	if not _check(coordinate_buttons.size() == 3 and coordinate_adjusters.size() == 3, "El espejo no muestra controles independientes para X, Y y Z."):
 		return
