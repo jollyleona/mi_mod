@@ -277,7 +277,7 @@ func _run_tests() -> void:
 	print("TEST: interface editing controls and keyboard block cycling")
 	var resize_button := editor.get("interface_resize_button") as Button
 	var anchor_button := editor.get("catalog_anchor_button") as Button
-	if not _check(resize_button != null and anchor_button != null and anchor_button.get_parent() != null and anchor_button.get_parent().name == "HBoxContainer", "El control de desanclaje debe estar dentro del encabezado de Bloques."):
+	if not _check(resize_button != null and anchor_button != null and anchor_button.get_parent() != null and anchor_button.get_parent() is HBoxContainer, "El control de desanclaje debe estar dentro del encabezado de Bloques."):
 		return
 	editor.call("_toggle_interface_resize")
 	if not _check(not bool(editor.get("interface_resize_enabled")), "El botón superior no desactiva el redimensionado de paneles."):

@@ -2184,8 +2184,8 @@ func _refresh_selection_visuals() -> void:
 		edge_material.emission = Color("#ffb000")
 		edge_material.emission_energy_multiplier = 2.2
 		edge_material.render_priority = 3
-		outline_mesh.surface_begin(Mesh.PRIMITIVE_LINES, edge_material)
 		var edges := [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]
+		var vertices := PackedVector3Array()
 		var has_edges := false
 		for key in selected_blocks.keys():
 			if not block_nodes.has(key):
@@ -2206,10 +2206,14 @@ func _refresh_selection_visuals() -> void:
 				center + Vector3(hx,hy,hz), center + Vector3(-hx,hy,hz)
 			]
 			for edge in edges:
-				outline_mesh.surface_add_vertex(corners[edge[0]])
-				outline_mesh.surface_add_vertex(corners[edge[1]])
+				vertices.append(corners[edge[0]])
+				vertices.append(corners[edge[1]])
 			has_edges = true
-		outline_mesh.surface_end()
+		if has_edges:
+			outline_mesh.surface_begin(Mesh.PRIMITIVE_LINES, edge_material)
+			for vertex in vertices:
+				outline_mesh.surface_add_vertex(vertex)
+			outline_mesh.surface_end()
 		selection_outline_instance.mesh = outline_mesh if has_edges else null
 		selection_outline_instance.visible = has_edges
 	if selection_actions_container != null:
