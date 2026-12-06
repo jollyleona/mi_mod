@@ -392,6 +392,8 @@ func _build_interface() -> void:
 	interface_resize_button = Button.new()
 	interface_resize_button.text = "Editar"
 	interface_resize_button.tooltip_text = "Activar o desactivar el redimensionado de las interfaces desde sus bordes"
+	interface_resize_button.toggle_mode = true
+	interface_resize_button.button_pressed = interface_resize_enabled
 	interface_resize_button.pressed.connect(_toggle_interface_resize)
 	header.add_child(interface_resize_button)
 	_add_header_button(header, "Inicio", _go_home)
@@ -3080,8 +3082,10 @@ func _on_catalog_panel_edge_input(event: InputEvent) -> void:
 			var local := (event as InputEventMouseButton).position
 			var rect := catalog_panel.get_rect()
 			var edge := 10.0
-			catalog_edge_resize_active = interface_resize_enabled and (local.x >= rect.size.x - edge or local.y >= rect.size.y - edge)
-			catalog_edge_move_active = not catalog_edge_resize_active
+			var on_right_or_bottom := local.x >= rect.size.x - edge or local.y >= rect.size.y - edge
+			var on_any_edge := local.x <= edge or local.y <= edge or on_right_or_bottom
+			catalog_edge_resize_active = interface_resize_enabled and on_right_or_bottom
+			catalog_edge_move_active = on_any_edge and not catalog_edge_resize_active
 			catalog_edge_anchor = get_global_mouse_position()
 			catalog_edge_start_size = catalog_panel.size
 		else:
