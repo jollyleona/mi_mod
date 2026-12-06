@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.12"
+const APP_VERSION := "0.8.13"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -1200,9 +1200,7 @@ func _handle_world_click(mouse_position: Vector2, ctrl_pressed: bool = false, sh
 				else:
 					target.y = paint_layer_y
 			if not is_drag or paint_last_cell != target:
-				var brush_id := _choose_brush_block_id()
-				var brush_props: Dictionary = _default_properties_for_block(brush_id)
-				_place_block_with_mirror(target, brush_id, brush_props)
+				_place_block_with_mirror(target)
 				paint_last_cell = target
 	_update_hover_indicator(mouse_position)
 
@@ -1475,11 +1473,18 @@ func _replace_block(pos: Vector3i, new_id: String) -> void:
 		_refresh_selection_visuals()
 		_set_status("Bloque sustituido por " + new_id + ".")
 
-func _place_block_with_mirror(pos: Vector3i, block_id: String, props: Dictionary) -> void:
+func _place_block_with_mirror(pos: Vector3i) -> void:
 	var count := 0
+	var previous_block_id := ""
 	for target in _mirror_positions(pos):
+		# Roll the brush independently for every mirrored position. When possible,
+		# avoid repeating the immediately previous material so symmetry can create
+		# visibly different blocks on opposite sides.
+		var block_id := _choose_brush_block_id(previous_block_id)
+		var props: Dictionary = _default_properties_for_block(block_id)
 		if _place_block(target, block_id, props):
 			count += 1
+		previous_block_id = block_id
 	_set_status("Colocados %d bloque(s)." % count)
 
 func _mirror_positions(pos: Vector3i) -> Array[Vector3i]:
@@ -2677,20 +2682,32 @@ func _deactivate_brush() -> void:
 	brush_window.hide()
 	_set_status("Pincel aleatorio desactivado; se usa el bloque activo.")
 
-func _choose_brush_block_id() -> String:
+func _choose_brush_block_id(excluded_id: String = "") -> String:
 	if not brush_random or active_brush.is_empty():
 		return selected_block_id
+	var candidates: Array[Dictionary] = []
 	var total := 0.0
 	for entry in active_brush:
-		total += maxf(0.0, float(entry.get("weight", 0.0)))
+		var id := str(entry.get("id", selected_block_id))
+		var weight := maxf(0.0, float(entry.get("weight", 0.0)))
+		if weight <= 0.0:
+			continue
+		if not excluded_id.is_empty() and id == excluded_id:
+			continue
+		candidates.append({"id": id, "weight": weight})
+		total += weight
+	# If every enabled material was excluded (e.g. a one-material brush),
+	# fall back to the full brush so it continues to work normally.
+	if candidates.is_empty() and not excluded_id.is_empty():
+		return _choose_brush_block_id()
 	if total <= 0.0:
 		return selected_block_id
 	var roll := randf() * total
-	for entry in active_brush:
-		roll -= maxf(0.0, float(entry.get("weight", 0.0)))
+	for entry in candidates:
+		roll -= float(entry["weight"])
 		if roll <= 0.0:
-			return str(entry.get("id", selected_block_id))
-	return str(active_brush.back().get("id", selected_block_id))
+			return str(entry["id"])
+	return str(candidates.back().get("id", selected_block_id))
 
 func _on_catalog_item_selected(index: int) -> void:
 	if index < 0 or index >= visible_catalog.size():
