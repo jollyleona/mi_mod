@@ -135,6 +135,31 @@ func _run_tests() -> void:
 	if not _check(is_equal_approx(mobile_catalog.custom_minimum_size.x, 300.0), "La biblioteca lateral de escritorio no se ha estrechado."):
 		return
 
+	print("TEST: odd-sized build base keeps whole-block grid alignment")
+	var old_width := float(editor.get("base_width"))
+	var old_length := float(editor.get("base_length"))
+	editor.set("base_width", 5.0)
+	editor.set("base_length", 7.0)
+	editor.call("_update_base_geometry")
+	var odd_floor: MeshInstance3D = editor.get("floor_mesh_instance")
+	var odd_body: StaticBody3D = editor.get("floor_body")
+	var odd_min_x := floorf(8.0 - 2.5)
+	var odd_min_z := floorf(8.0 - 3.5)
+	if not _check(is_equal_approx(odd_floor.position.x - 2.5, odd_min_x) and is_equal_approx(odd_floor.position.z - 3.5, odd_min_z), "La base impar debe comenzar en coordenadas enteras."):
+		return
+	if not _check(odd_body.position.is_equal_approx(odd_floor.position + Vector3(0.0, -0.03, 0.0)), "La colisión debe coincidir con el suelo de la cuadrícula impar."):
+		return
+	var first_cell := bool(editor.call("_is_inside_build_base", Vector3i(int(odd_min_x), 0, int(odd_min_z))) )
+	var outside_cell := bool(editor.call("_is_inside_build_base", Vector3i(int(odd_min_x + 5.0), 0, int(odd_min_z))))
+	if not _check(first_cell and not outside_cell, "Los límites de la base impar deben coincidir con las celdas."):
+		return
+	var target: Vector3i = editor.call("_target_position_from_hit", Vector3(odd_min_x + 1.99, 0.0, odd_min_z + 2.99), Vector3.UP, false)
+	if not _check(target == Vector3i(int(odd_min_x + 1.0), 0, int(odd_min_z + 2.0)), "El cursor debe elegir una única celda completa."):
+		return
+	editor.set("base_width", old_width)
+	editor.set("base_length", old_length)
+	editor.call("_update_base_geometry")
+
 	print("TEST: vanilla block registry and texture map")
 	var catalog_value: Variant = editor.get("block_catalog")
 	if not _check(catalog_value is Array, "La escena no inicializó el catálogo; el script principal puede no haber cargado."):
