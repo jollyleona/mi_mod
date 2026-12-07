@@ -290,7 +290,6 @@ func _run_tests() -> void:
 	var pinned_ids: Dictionary = editor.get("pinned_block_ids")
 	if not _check(pinned_ids.is_empty(), "La lista empieza con bloques fijados inesperadamente."):
 		return
-	var search_control := editor.get("search_field") as LineEdit
 	search_control.text = "minecraft:stone"
 	editor.call("_refresh_catalog")
 	if not _check(block_list.item_count == 1 and block_list.get_item_text(0) == "📍 Stone", "La chincheta individual no aparece junto al nombre del bloque."):
