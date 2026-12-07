@@ -228,7 +228,7 @@ func _run_tests() -> void:
 	var visible_block_list := editor.get("block_list") as ItemList
 	search_control.text = "minecraft:stone"
 	editor.call("_refresh_catalog")
-	if not _check(visible_block_list.get_item_count() > 0 and visible_block_list.get_item_text(0) == "Stone", "El catálogo muestra la ID junto al nombre del bloque."):
+	if not _check(visible_block_list.get_item_count() > 0 and visible_block_list.get_item_text(0) == "📍 Stone", "El catálogo muestra la ID junto al nombre del bloque."):
 		return
 	if not _check(str(visible_block_list.get_item_metadata(0)) == "minecraft:stone", "El catálogo no conserva la ID como dato interno del bloque."):
 		return
@@ -274,19 +274,54 @@ func _run_tests() -> void:
 	editor.call("_on_base_length_changed", 48)
 
 
-	print("TEST: block list pinning inside library, arrows and responsive layouts")
+	print("TEST: individual block pins, arrows and responsive layouts")
 	var resize_button := editor.get("interface_resize_button") as Button
 	var anchor_button := editor.get("catalog_anchor_button") as Button
-	var pin_button := editor.get("catalog_pin_button") as Button
 	var previous_button := editor.get("catalog_previous_button") as Button
 	var next_button := editor.get("catalog_next_button") as Button
 	var catalog_panel: PanelContainer = editor.get("catalog_panel")
 	var catalog_column: VBoxContainer = editor.get("catalog_column")
 	var block_list: ItemList = editor.get("block_list")
 	var controls: BoxContainer = editor.get("catalog_controls")
-	if not _check(resize_button != null and anchor_button != null and pin_button != null and previous_button != null and next_button != null and catalog_column != null and block_list != null and controls != null and anchor_button.get_parent() is HBoxContainer, "Faltan controles de la biblioteca de bloques."):
+	if not _check(resize_button != null and anchor_button != null and previous_button != null and next_button != null and catalog_column != null and block_list != null and controls != null and anchor_button.get_parent() is HBoxContainer, "Faltan controles de la biblioteca de bloques."):
 		return
-	if not _check(catalog_column.get_child(1) == controls and catalog_column.get_child(2) == block_list, "La biblioteca todavía contiene el control para mover todo el panel arriba."):
+	if not _check(catalog_column.get_child(1) == controls and catalog_column.get_child(2) == block_list, "La biblioteca no mantiene la lista debajo de los controles o conserva el botón global de fijación."):
+		return
+	var pinned_ids: Dictionary = editor.get("pinned_block_ids")
+	if not _check(pinned_ids.is_empty(), "La lista empieza con bloques fijados inesperadamente."):
+		return
+	var search_control := editor.get("search_field") as LineEdit
+	search_control.text = "minecraft:stone"
+	editor.call("_refresh_catalog")
+	if not _check(block_list.item_count == 1 and block_list.get_item_text(0) == "📍 Stone", "La chincheta individual no aparece junto al nombre del bloque."):
+		return
+	editor.call("_on_catalog_item_clicked", 0, Vector2(50, 5), MOUSE_BUTTON_LEFT, 0)
+	pinned_ids = editor.get("pinned_block_ids")
+	if not _check(bool(pinned_ids.get("minecraft:stone", false)) and block_list.get_item_text(0) == "📌 Stone", "Pulsar la chincheta no fija el bloque seleccionado."):
+		return
+	search_control.text = ""
+	editor.call("_refresh_catalog")
+	if not _check(block_list.item_count > 0 and str(block_list.get_item_metadata(0)) == "minecraft:stone", "El bloque fijado no aparece al principio de la lista."):
+		return
+	editor.call("_on_catalog_item_clicked", 0, Vector2(50, 5), MOUSE_BUTTON_LEFT, 0)
+	pinned_ids = editor.get("pinned_block_ids")
+	if not _check(not pinned_ids.has("minecraft:stone"), "Pulsar de nuevo la chincheta no desfija el bloque."):
+		return
+	var stone_original_index := -1
+	for item_index in range(block_list.item_count):
+		if str(block_list.get_item_metadata(item_index)) == "minecraft:stone":
+			stone_original_index = item_index
+			break
+	search_control.text = "minecraft:stone"
+	editor.call("_refresh_catalog")
+	search_control.text = ""
+	editor.call("_refresh_catalog")
+	var stone_restored_index := -1
+	for item_index in range(block_list.item_count):
+		if str(block_list.get_item_metadata(item_index)) == "minecraft:stone":
+			stone_restored_index = item_index
+			break
+	if not _check(stone_original_index >= 0 and stone_restored_index == stone_original_index, "El bloque desfijado no recupera su posición original."):
 		return
 	editor.call("_toggle_interface_resize")
 	if not _check(not bool(editor.get("interface_resize_enabled")), "El botón superior no desactiva el redimensionado de paneles."):
@@ -301,20 +336,12 @@ func _run_tests() -> void:
 	editor.call("_toggle_catalog_anchor")
 	if not _check(not bool(editor.get("catalog_is_floating")) and catalog_panel.get_parent() == original_catalog_parent and str(anchor_button.text) == "Desanclar", "La biblioteca no vuelve a anclarse a su posición original."):
 		return
-	editor.call("_toggle_catalog_blocks_pin")
-	await process_frame
-	if not _check(bool(editor.get("catalog_blocks_pinned")) and catalog_column.get_child(1) == block_list and str(pin_button.text) == "Desfijar" and block_list.icon_mode == ItemList.ICON_MODE_TOP and block_list.max_columns > 1, "La lista de bloques de Minecraft no aparece fijada en la parte superior de la biblioteca."):
-		return
 	var before_arrow_id := str(editor.get("selected_block_id"))
 	next_button.pressed.emit()
 	if not _check(str(editor.get("selected_block_id")) != before_arrow_id, "La flecha derecha no cambia al siguiente bloque."):
 		return
 	previous_button.pressed.emit()
 	if not _check(str(editor.get("selected_block_id")) == before_arrow_id, "La flecha izquierda no vuelve al bloque anterior."):
-		return
-	editor.call("_toggle_catalog_blocks_pin")
-	await process_frame
-	if not _check(not bool(editor.get("catalog_blocks_pinned")) and catalog_column.get_child(1) == controls and catalog_column.get_child(2) == block_list and str(pin_button.text) == "Fijar bloques", "La lista no vuelve a su posición normal dentro de la biblioteca."):
 		return
 	var original_size: Vector2 = editor.size
 	editor.size = Vector2(700, 500)
@@ -574,7 +601,7 @@ func _run_tests() -> void:
 	var mod_category_visible := false
 	for item_index in range(catalog_list.item_count):
 		if str(catalog_list.get_item_metadata(item_index)) == "mi_mod:mine_ore_marker":
-			mod_category_visible = catalog_list.get_item_text(item_index).begins_with("Mi Mod · ")
+			mod_category_visible = catalog_list.get_item_text(item_index).contains("Mi Mod · ")
 	if not _check(mod_category_visible, "Mena Tier I no se muestra visualmente bajo la categoría Mi Mod en la biblioteca."):
 		return
 	if not _check(preview != null and preview.texture != null, "La previsualización del bloque activo no aparece en el selector."):
