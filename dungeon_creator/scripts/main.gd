@@ -2,7 +2,7 @@ extends Control
 
 const CATALOG_PATH := "res://data/blocks_1_21_1.json"
 const TEXTURE_MAP_PATH := "res://data/block_texture_map.json"
-const APP_VERSION := "0.8.24"
+const APP_VERSION := "0.8.25"
 const MINECRAFT_VERSION := "1.21.1"
 const MINECRAFT_DATA_VERSION := 3955
 const AIR_IDS := ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"]
@@ -55,8 +55,7 @@ var catalog_panel: PanelContainer
 var catalog_column: VBoxContainer
 var catalog_controls: BoxContainer
 var catalog_hint: Label
-var catalog_pin_button: Button
-var catalog_blocks_pinned := false
+var pinned_block_ids: Dictionary = {}
 var catalog_previous_button: Button
 var catalog_next_button: Button
 var catalog_dock_position := "right"
@@ -630,12 +629,6 @@ func _build_interface() -> void:
 	catalog_title.add_theme_font_size_override("font_size", 15)
 	catalog_title.add_theme_color_override("font_color", Color("#f1f3f5"))
 	catalog_title_row.add_child(catalog_title)
-	catalog_pin_button = Button.new()
-	catalog_pin_button.text = "Fijar bloques"
-	catalog_pin_button.tooltip_text = "Mostrar la lista de bloques de Minecraft en la parte superior de esta biblioteca"
-	catalog_pin_button.custom_minimum_size = Vector2(108, 30)
-	catalog_pin_button.pressed.connect(_toggle_catalog_blocks_pin)
-	catalog_title_row.add_child(catalog_pin_button)
 	catalog_anchor_button = Button.new()
 	catalog_anchor_button.text = "Desanclar"
 	catalog_anchor_button.tooltip_text = "Desanclar la biblioteca para moverla libremente"
@@ -710,6 +703,7 @@ func _build_interface() -> void:
 	block_list.select_mode = ItemList.SELECT_SINGLE
 	block_list.add_theme_font_size_override("font_size", 12)
 	block_list.item_selected.connect(_on_catalog_item_selected)
+	block_list.item_clicked.connect(_on_catalog_item_clicked)
 	catalog_column.add_child(block_list)
 	catalog_hint = Label.new()
 	catalog_hint.text = "Catálogo de bloques de Minecraft Java 1.21.1."
@@ -773,7 +767,7 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		catalog_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		catalog_panel.size_flags_vertical = Control.SIZE_FILL
 		viewport_container.custom_minimum_size = Vector2(0, clampf(available_height * 0.22, 128.0, 240.0))
-		block_list.custom_minimum_size = Vector2(0, 88 if catalog_blocks_pinned else clampf(panel_height * 0.38, 72.0, 140.0))
+		block_list.custom_minimum_size = Vector2(0, clampf(panel_height * 0.38, 72.0, 140.0))
 		search_field.custom_minimum_size = Vector2(0, 34)
 		catalog_count_label.custom_minimum_size = Vector2(0, 0)
 		if catalog_hint != null:
@@ -793,7 +787,7 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		catalog_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
 		catalog_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		viewport_container.custom_minimum_size = Vector2(1, 1)
-		block_list.custom_minimum_size = Vector2(0, 88 if catalog_blocks_pinned else clampf(available_height * 0.38, 150.0, 340.0))
+		block_list.custom_minimum_size = Vector2(0, clampf(available_height * 0.38, 150.0, 340.0))
 		search_field.custom_minimum_size = Vector2(0, 36)
 		if catalog_hint != null:
 			catalog_hint.visible = available_height > 560.0
@@ -805,16 +799,10 @@ func _set_responsive_layout(mobile: bool, landscape: bool) -> void:
 		if mobile_camera_controls != null:
 			mobile_camera_controls.custom_minimum_size = Vector2(0, 38)
 
-	if catalog_blocks_pinned:
-		block_list.icon_mode = ItemList.ICON_MODE_TOP
-		block_list.fixed_icon_size = Vector2i(28, 28)
-		block_list.max_columns = clampi(int(maxf(1.0, catalog_panel.size.x if catalog_panel.size.x > 1.0 else available_width) / 78.0), 3, 18)
-		block_list.max_text_lines = 1
-	else:
-		block_list.icon_mode = ItemList.ICON_MODE_LEFT
-		block_list.fixed_icon_size = Vector2i(34, 34)
-		block_list.max_columns = 1
-		block_list.max_text_lines = 2
+	block_list.icon_mode = ItemList.ICON_MODE_LEFT
+	block_list.fixed_icon_size = Vector2i(34, 34)
+	block_list.max_columns = 1
+	block_list.max_text_lines = 2
 
 	root_layout.queue_sort()
 	call_deferred("_sync_subviewport_size")
@@ -2615,23 +2603,53 @@ func _refresh_catalog() -> void:
 	block_list.clear()
 	visible_catalog.clear()
 	var query := search_field.text.strip_edges().to_lower() if search_field != null else ""
+	var matching_entries: Array = []
 	for entry in block_catalog:
 		var id := str(entry.get("id", ""))
 		var name := str(entry.get("name", ""))
 		var searchable := (id + " " + name + " " + str(entry.get("category", ""))).to_lower()
 		if query.is_empty() or searchable.contains(query):
-			var display_name := name
-			if str(entry.get("category", "")) == "Mi Mod":
-				display_name = "Mi Mod · " + name
-			var index := block_list.add_item(display_name, _icon_for_block(id))
-			block_list.set_item_tooltip(index, _block_tooltip(entry))
-			block_list.set_item_metadata(index, id)
-			visible_catalog.append(entry)
-	catalog_count_label.text = "%d bloques registrados · %d resultados" % [block_catalog.size(), visible_catalog.size()]
+			matching_entries.append(entry)
+	# Promote pinned blocks while preserving the original order in each group.
+	matching_entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var a_pinned := bool(pinned_block_ids.get(str(a.get("id", "")), false))
+		var b_pinned := bool(pinned_block_ids.get(str(b.get("id", "")), false))
+		return a_pinned and not b_pinned
+	)
+	for entry in matching_entries:
+		var id := str(entry.get("id", ""))
+		var name := str(entry.get("name", ""))
+		var display_name := name
+		if str(entry.get("category", "")) == "Mi Mod":
+			display_name = "Mi Mod · " + name
+		var is_pinned := bool(pinned_block_ids.get(id, false))
+		display_name += "     " + ("📌" if is_pinned else "📍")
+		var index := block_list.add_item(display_name, _icon_for_block(id))
+		block_list.set_item_tooltip(index, _block_tooltip(entry) + ("\nFijado: aparece al principio de la lista" if is_pinned else "\nPulsa la chincheta al final de la fila para fijar este bloque"))
+		block_list.set_item_metadata(index, id)
+		visible_catalog.append(entry)
+	catalog_count_label.text = "%d bloques registrados · %d resultados · %d fijados" % [block_catalog.size(), visible_catalog.size(), pinned_block_ids.size()]
 	for i in range(visible_catalog.size()):
 		if str(visible_catalog[i].get("id", "")) == selected_block_id:
 			block_list.select(i)
 			break
+
+func _on_catalog_item_clicked(index: int, at_position: Vector2, mouse_button_index: int, _mouse_index: int) -> void:
+	if mouse_button_index != MOUSE_BUTTON_LEFT or index < 0 or index >= visible_catalog.size():
+		return
+	var item_width := block_list.get_item_rect(index).size.x
+	if at_position.x < item_width - 44.0:
+		return
+	var block_id := str(visible_catalog[index].get("id", ""))
+	if block_id.is_empty():
+		return
+	if bool(pinned_block_ids.get(block_id, false)):
+		pinned_block_ids.erase(block_id)
+		_set_status("Bloque quitado de los fijados.")
+	else:
+		pinned_block_ids[block_id] = true
+		_set_status("Bloque fijado al principio de la lista.")
+	_refresh_catalog()
 
 func _block_tooltip(entry: Dictionary) -> String:
 	var names: Array[String] = []
@@ -3144,18 +3162,6 @@ func _toggle_catalog_anchor() -> void:
 			catalog_anchor_button.text = "Desanclar"
 		_set_responsive_layout(OS.has_feature("mobile"), OS.has_feature("mobile") and size.x > size.y)
 	_set_status("Biblioteca " + ("desanclada: puedes moverla y redimensionarla desde sus bordes." if catalog_is_floating else ("anclada arriba." if catalog_dock_position == "top" else "anclada a la derecha.")))
-
-func _toggle_catalog_blocks_pin() -> void:
-	if catalog_column == null or block_list == null:
-		return
-	catalog_blocks_pinned = not catalog_blocks_pinned
-	# Keep the title first; the block picker moves above all other library controls.
-	catalog_column.move_child(block_list, 1 if catalog_blocks_pinned else 2)
-	if catalog_pin_button != null:
-		catalog_pin_button.text = "Desfijar" if catalog_blocks_pinned else "Fijar bloques"
-		catalog_pin_button.tooltip_text = "Mostrar la lista debajo de los controles" if catalog_blocks_pinned else "Mostrar la lista de bloques de Minecraft en la parte superior de esta biblioteca"
-	_set_responsive_layout(OS.has_feature("mobile"), OS.has_feature("mobile") and size.x > size.y)
-	_set_status("Lista de bloques fijada en la parte superior de la biblioteca." if catalog_blocks_pinned else "Lista de bloques devuelta debajo de los controles.")
 
 func _on_catalog_panel_edge_input(event: InputEvent) -> void:
 	if not catalog_is_floating:
