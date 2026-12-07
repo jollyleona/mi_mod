@@ -1,3 +1,11 @@
+## Versión 0.8.25 — fijación individual de bloques
+
+- Se elimina el botón general «Fijar bloques» del encabezado de la biblioteca.
+- Cada fila del catálogo muestra su propia chincheta; al pulsarla, ese bloque se mueve al principio de la lista.
+- Al volver a pulsar la chincheta, el bloque deja de estar fijado y recupera su posición normal.
+- La fijación individual respeta los filtros de búsqueda y conserva el orden original dentro de los bloques fijados y no fijados.
+- Se mantiene la presentación vertical y el diseño adaptable de la biblioteca.
+
 ## Versión 0.8.24 — lista de bloques fijable y diseño adaptable
 
 - Se elimina el botón «Arriba» que movía la biblioteca completa.
