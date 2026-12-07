@@ -2610,12 +2610,15 @@ func _refresh_catalog() -> void:
 		var searchable := (id + " " + name + " " + str(entry.get("category", ""))).to_lower()
 		if query.is_empty() or searchable.contains(query):
 			matching_entries.append(entry)
-	# Promote pinned blocks while preserving the original order in each group.
-	matching_entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var a_pinned := bool(pinned_block_ids.get(str(a.get("id", "")), false))
-		var b_pinned := bool(pinned_block_ids.get(str(b.get("id", "")), false))
-		return a_pinned and not b_pinned
-	)
+	# Stable partition: preserve the catalog's original order within both groups.
+	var ordered_entries: Array = []
+	for entry in matching_entries:
+		if bool(pinned_block_ids.get(str(entry.get("id", "")), false)):
+			ordered_entries.append(entry)
+	for entry in matching_entries:
+		if not bool(pinned_block_ids.get(str(entry.get("id", "")), false)):
+			ordered_entries.append(entry)
+	matching_entries = ordered_entries
 	for entry in matching_entries:
 		var id := str(entry.get("id", ""))
 		var name := str(entry.get("name", ""))
