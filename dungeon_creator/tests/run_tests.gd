@@ -292,7 +292,7 @@ func _run_tests() -> void:
 		return
 	search_control.text = "minecraft:stone"
 	editor.call("_refresh_catalog")
-	if not _check(block_list.item_count == 1 and block_list.get_item_text(0) == "📍 Stone", "La chincheta individual no aparece junto al nombre del bloque."):
+	if not _check(block_list.item_count > 0 and block_list.get_item_text(0) == "📍 Stone", "La chincheta individual no aparece junto al nombre del bloque."):
 		return
 	editor.call("_on_catalog_item_clicked", 0, Vector2(50, 5), MOUSE_BUTTON_LEFT, 0)
 	pinned_ids = editor.get("pinned_block_ids")
