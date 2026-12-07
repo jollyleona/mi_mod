@@ -2623,9 +2623,9 @@ func _refresh_catalog() -> void:
 		if str(entry.get("category", "")) == "Mi Mod":
 			display_name = "Mi Mod · " + name
 		var is_pinned := bool(pinned_block_ids.get(id, false))
-		display_name += "     " + ("📌" if is_pinned else "📍")
+		display_name = ("📌 " if is_pinned else "📍 ") + display_name
 		var index := block_list.add_item(display_name, _icon_for_block(id))
-		block_list.set_item_tooltip(index, _block_tooltip(entry) + ("\nFijado: aparece al principio de la lista" if is_pinned else "\nPulsa la chincheta al final de la fila para fijar este bloque"))
+		block_list.set_item_tooltip(index, _block_tooltip(entry) + ("\nFijado: aparece al principio de la lista. Pulsa la chincheta para quitarlo." if is_pinned else "\nPulsa la chincheta junto al nombre para fijar este bloque"))
 		block_list.set_item_metadata(index, id)
 		visible_catalog.append(entry)
 	catalog_count_label.text = "%d bloques registrados · %d resultados · %d fijados" % [block_catalog.size(), visible_catalog.size(), pinned_block_ids.size()]
@@ -2637,8 +2637,8 @@ func _refresh_catalog() -> void:
 func _on_catalog_item_clicked(index: int, at_position: Vector2, mouse_button_index: int, _mouse_index: int) -> void:
 	if mouse_button_index != MOUSE_BUTTON_LEFT or index < 0 or index >= visible_catalog.size():
 		return
-	var item_width := block_list.get_item_rect(index).size.x
-	if at_position.x < item_width - 44.0:
+	# The pin glyph is the first text element, immediately after the block thumbnail.
+	if at_position.x < 34.0 or at_position.x > 86.0:
 		return
 	var block_id := str(visible_catalog[index].get("id", ""))
 	if block_id.is_empty():
